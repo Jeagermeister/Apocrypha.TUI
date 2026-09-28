@@ -1,0 +1,82 @@
+# Analysis 05 — Networking, Mod Sources, Stores & Platform Features
+
+> Source: `/home/sirjeager/Source/Apocrypha`. Paths relative to repo root.
+> All networking is headless-capable, wired into DI by `App/Services.cs AddApp (:59-111)`.
+
+## 1. Nexus integration
+
+### 1.1 Authentication — OAuth2 authorization-code + PKCE (browser-based, TUI-compatible)
+- `Networking.NexusWebApi/OAuthJob.cs (:47-77)`: RFC 7636 PKCE (base64 UUID verifier, S256 challenge, random state). Constants: client id `"nma"`, redirect `nxm://oauth/callback` — **fixed server-side** (`Auth/OAuth.cs:19-22`); scope `openid profile email` (`:139`); authorize URL `https://users.nexusmods.com/oauth/authorize` (`:134-148`, `ClientConfig.cs:25`, env-overridable `NMA_NEXUS_MODS_*`).
+- **Interactivity:** `_os.OpenUri(uri)` opens system browser (`OAuthJob.cs:70`; Linux = XDG Desktop Portal), then waits **≤3 min** for the callback — which arrives **not** via local HTTP listener but as an `nxm://oauth/callback?code=…&state=…` **protocol-handler invocation** (second process → TCP IPC → main): `App.Cli/Types/IpcHandlers/NxmIpcProtocolHandler.cs:73-75` → `OAuth.AddUrl` (`OAuth.cs:68-71`) → `BehaviorSubject<NXMOAuthUrl>` filtered on state (`OAuthJob.cs:63-67`). URL parsing: `Abstractions.NexusWebApi/Types/NXMUrl.cs:76-116`, `NXMOAuthUrl.cs`. Token exchange POST `{OAuthUrl}/token` (`OAuth.cs:113-132`). **No device-code flow, no CAPTCHA.**
+- **The TUI hook already exists:** `IOAuthJob.LoginUriSubject` (`Abstractions.NexusWebApi/IOAuthJob.cs:11`) — GUI overlay just displays it (`App.UI/Overlays/Login/NexusLoginOverlayViewModel.cs:12-17`).
+- Tokens: `Auth/JWTToken.cs` — MnemonicDB singleton entity (AccessToken/RefreshToken/ExpiresAt, 5-min skew `:79`), persisted in the RocksDB datastore (`$XDG_DATA_HOME/Apocrypha/DataModel/MnemonicDB.rocksdb`). **Not the OS keyring.**
+- Refresh/lifecycle (`Auth/OAuth2MessageFactory.cs`): rotating refresh tokens, serialized under SemaphoreSlim w/ double-check (`:57-124`); 4xx → `OAuthSessionExpiredException` (`OAuth.cs:95-108`) → tokens deleted+excised + one-shot `OAuthMessages.SessionExpired` on the event bus (`:132-149`; GUI reacts `MainWindowViewModel.cs:209-222`).
+- `LoginManager.cs`: `LoginAsync (:244-278)` = OAuth job → commit JWTToken; `Logout (:283-296)`; `EnsureLoggedIn (:299-308)`; UserInfo cached 60 min w/ 59-min refresh + 3-retry backoff; observes JWTToken datom for logged-in state; mirrors user into DB.
+- **API-key fallback (fully headless):** `Auth/ApiKeyMessageFactory.cs` — `apikey` header; key from MnemonicDB `ApiKey` entity or env `NEXUS_API_KEY` (`:15-17`); selected at DI time when env set (`Services.cs:30-43`); verbs `nexus-api-key`, `nexus-login`, `nexus-logout` (`LoginVerbs.cs:14-35`).
+
+### 1.2 API client
+- REST v1: `NexusApiClient.cs` — Validate, GetOAuthUserInfo, DownloadLinksAsync (premium + free-user key/expires overloads), CollectionDownloadLinksAsync, ModUpdatesAsync (`updated.json?period=1d|1w|1m`). Interface `Abstractions.NexusWebApi/INexusApiClient.cs`.
+- Message factories: `BaseHttpMessageFactory` (Application-Name/Version headers per Nexus AUP `:10-22`) + OAuth2/ApiKey factories (`IAuthenticatingMessageFactory`).
+- GraphQL v2: StrawberryShake-generated client from `GraphQL/*.graphql` (queries: categories, collection revision upload URLs, media upload, game by id/domain, mod, mod file(s), collection id/revision/download-link/revision-numbers; mutations in `mutations.graphql`); endpoint `https://api.nexusmods.com/v2/graphql`; dedicated named HttpClient w/ traffic monitor (`Services.cs:84-105`).
+- Game domain↔id mapping: embedded snapshot `Assets/games.json` (vendored for offline builds) parsed by `V1Interop/LocalMappingCache.cs` + GraphQL-backed persisted fallback cache (`GameDomainToGameIdMappingCache.cs`).
+- Library facade: `NexusModsLibrary.cs` — GetOrAddModPage (GraphQL), GetOrAddFile, IsAlreadyDownloaded, CreateDownloadJob overloads; metadata models in `Abstractions.NexusModsLibrary/`.
+
+### 1.3 Download links
+`NexusModsLibrary.GetDownloadUri (:128-163)`: free users pass NXMKey+expiry from the `nxm://` URL; premium calls plain endpoint; **first (CDN) link always chosen**. `CreateDownloadJob (:182-213)` wraps `HttpDownloadJob` in `NexusModsDownloadJob` stamping metadata on completion (`AddMetadata :98-113`). NXM entry point: `NxmIpcProtocolHandler.HandleModUrl (:152-208)` — requires login, requires game *managed*, skips already-downloaded, temp download → `ILibraryService.AddDownload`.
+
+### 1.4 Collections
+Manifest download: `NexusModsCollectionDownloadJob (:92-98)` → `CollectionDownloadLinksAsync` (GraphQL link → HTTP). Ingestion: `NexusModsLibrary.Collections.cs GetOrAddCollectionRevision (:303-331)` parses `collection.json` (`Abstractions.Collections.Json.CollectionRoot`), resolves every mod/file into DB, records download rules (`:394-430+`). Upload/publish: presigned URLs for media + revision archives (`:31-120`). Link parsing: `CollectionUrlParser` (nxm:// + website URLs, optional `/revisions/{n}`). Bulk parallelism: `CollectionDownloader.cs:273` (`MaxParallelDownloads`, default max(cpu,16)). Headless handling of collection NXM links: `NxmIpcProtocolHandler.HandleCollectionUrl (:94-150)`.
+
+### 1.5 Rate limiting
+**No client-side throttle.** Server budget observed: `x-rl-daily-*`/`x-rl-hourly-*`/`x-runtime` → `ResponseMetadata` (`Abstractions.NexusWebApi/DTOs/ResponseMetadata.cs:50-87`), logged per call (`NexusApiClient.cs:175-183`). `HttpTrafficMonitor` (fork addition): per-endpoint counters, 200-request summaries, warnings on 429 / budget <25 (`:26-137`). Soft limiters: 30 s update-check cooldown (`ModUpdateService.cs:21,145-155`), SemaphoreSlim(16) page-refresh fan-out (`RunUpdateCheck.cs:62-75`), 250 ms spacing in requirements backfill.
+
+## 2. Thunderstore (fork addition)
+- API: `Networking.Thunderstore/ThunderstoreApiClient.cs` — anonymous read-only; per-package/per-version endpoints + bulk community index streaming. URLs in `Abstractions.Thunderstore/ThunderstoreUrls.cs` (download `https://thunderstore.io/package/download/{ns}/{name}/{version}/` 302→CDN; index `https://thunderstore.io/c/{community}/api/v1/package/`).
+- `ror2mm://`: parser `Abstractions.Thunderstore/Ror2mmUrl.cs`; handler `App.Cli/Types/IpcHandlers/Ror2mmIpcProtocolHandler.cs` — gated by `ThunderstoreSettings.EnableThunderstore` (default: debug builds only); resolves dependency closure, filters already-downloaded, parallel downloads (8-wide `:27`), static in-flight dedupe (`:35-42`), reports via EventBus `CliMessages`.
+- Dependency resolution: `ThunderstoreDependencyResolver.cs` — BFS over exact-version strings; **pins treated as floors** (r2modman parity `:108-129`); higher version wins; switches to bulk index >15 packages (`IndexFetchThreshold :31`, 10-min cache); cap 512.
+- Library: `ThunderstoreLibrary.cs` (models in `Abstractions.Thunderstore/Models/`); `ThunderstoreDownloadJob.cs` = record subclass of HttpDownloadJob (job *is* the transfer, `InnerJob => null :20-37`).
+- **CLI verbs (TUI-ready today):** `thunderstore resolve` / `thunderstore download` (`CLI/Verbs.cs`).
+- Game mapping: `IThunderstoreCommunityGame` implemented by the data-driven BepInEx family (`Games.BepInEx/Schema/EcosystemSchemaParser.cs:22-44`, `GenericBepInExGame.cs:25-34`). Startup backfill: `ThunderstoreCommunityBackfill.cs` (15 s delay).
+
+## 3. Other sources
+- **mod.io** (`Networking.ModIo` + `Abstractions.ModIo`, fork addition): read-only `api_key` query param stored in JSON settings `ModIoSettings.ApiKey (:24)`; set via verb `modio set-api-key` (`CLI/Verbs.cs:18-37`) or GUI dialog; free key at `https://mod.io/me/access`. Client: legacy `api.mod.io/v1/games` for slug→id only; game-scoped `g-{gameId}.modapi.io/v1` (`ModIoUrls.cs:13-19`); forces `X-Modio-Platform: windows` (`:61-64` — else BG3 modfiles empty); key redacted from logs. Flow = **paste-a-link only**: `TryParseModUrl (:62-82)` → `ModIoLibrary.ResolveLatestFile` → `CreateDownloadJob` **re-fetches at download time (binary URLs expire)** (`:57-83`) → `ModIoDownloadJob` w/ optional MD5 verify (`:26-32`). Verb `modio download --url|--game/--mod` (`:39-98`). BG3 implements `IModIoGame`.
+- **GitHub** (`Networking.GitHub`): app self-update only — releases of `Jeagermeister/Apocrypha` (`GitHubApi.cs:30-48`, optional `GITHUB_TOKEN`), asset matched by installation method (`.AppImage` on Linux, `UpdateChecker.cs:82`), semver-ish tag sorting. Not a mod source.
+- **ModUpdates** (`Networking.ModUpdates`): pure cache-diffing library, **no HTTP** — `PerFeedCacheUpdater`/`MultiFeedCacheUpdater` classify cached mod pages vs Nexus `updated.json` results (up-to-date / out-of-date / undetermined, 28-day expiry); `FuzzySearch.cs` filename normalization (`RunUpdateCheck.cs:186-232`).
+
+## 4. Stores / platforms
+- **Steam** (`Networking.Steam` + `Abstractions.Steam`): SteamKit2 session (`Session.cs`, CM websocket + Polly `:97-100`). Auth — 3 paths (`ConnectedCallback :152-214`): saved refresh token (`AppDirectoryAuthStorage` → `LocalApplicationDataDirectory/Apocrypha/steam/auth`); env `STEAM_USER`/`STEAM_PASS` (`:168-190`); **QR-code login rendered as ASCII art in the terminal** (`IAuthInterventionHandler.ShowQRCode`; QRCoder `AsciiQRCode` in `LoggingAuthInterventionHandler.cs:10-21` and `CLI/RenderingAuthenticationHandler.cs:15-31`) — **already TUI-compatible**. Bounded reconnect state machine; expired-token failure hints `steam login` (`:123-139,258-293`). Depot manifests/chunks (for *indexing*, not installing games): manifest request codes + depot keys (`:295-336`), `CDNPool.cs` (SteamPipe servers, per-(host,depot) tokens), `DepotChunkProvider` (1 MB chunks → `ChunkedStream` cap 48/prefetch 32 `:347-354`). **Login-free local recognition**: `Local/{LocalManifestReader, LocalFileHasher, LocalGameVersionRecognizer}.cs` (see Analysis 04 §6); verbs `steam login|recognize-game|local-index|app index`.
+- **GOG** (`Networking.GOG`): OAuth against `auth.gog.com/auth` with **hardcoded Galaxy web client id/secret** (`Client.cs:38-44`), redirect `nxm://gog-auth` → browser → `NxmIpcProtocolHandler` (case NXMGogAuthUrl `:76-78`) → `Client.AuthUrl` channel (`:63-65,539-542`) → token → `AuthInfo` entity in MnemonicDB (`:147-159`); refresh under semaphore (`:166-232`); verb `gog login`. Content APIs: builds (`:352-375`), zlib build details, depot manifests from `cdn.gog.com/content-system/v2/meta`, `secure_link` CDN URLs (~3 h cache `:476-517`), chunked MD5-path streams w/ shared block cache; offline Linux installer download (makeself → embedded ZIP `:282-347`). Used for hash *indexing* (`gog app index` `CLI/Verbs.cs:37-236`).
+- **Epic** (`Networking.EpicGameStore`): **no Epic auth** — third-party community API `api-gcp.egdata.app` (`EgDataClient.cs:10`) for builds + file lists; dev verbs `egs app index|hash` only.
+- **Game-hash feed**: `Games.FileHashes/FileHashesServiceSettings.cs` — polls fork-owned `https://github.com/Jeagermeister/game-hashes/releases/latest/download/{manifest.json,game_hashes_db.zip}` (`:47-53`), 30-min interval, DB at `$XDG_DATA_HOME/Apocrypha/FileHashesDatabase` (`:76-84`), embedded-snapshot fallback.
+
+## 5. Download transport & storage locations
+(See Analysis 02 §3 for HttpDownloadJob architecture.) On disk:
+1. Temp: `TemporaryFileManager` → `$XDG_STATE_HOME/Apocrypha/Temp` (deliberately not `/tmp` — RAM-disk risk; `Sdk/FileExtractor/IFileExtractorSettings.cs:30-46`).
+2. Ingest → hash → archive indexing (`Library/AddLibraryFileJob.cs:53-120`).
+3. Final: Nx archives ≤512 files per `{guid}.nx`, atomic tmp→rename (`DataModel/NxFileStore.cs:172-242`), stored in `DataModelSettings.ArchiveLocations[0]` = `$XDG_DATA_HOME/Apocrypha/DataModel/Archives`.
+
+## 6. Linux platform specifics a TUI must replicate
+
+- **Single instance / IPC:** SyncFile = memory-mapped 8-slot array at `$XDG_RUNTIME_DIR/Apocrypha-sync_file.sync` (`SingleProcess/CliSettings.cs:33-46`), slot 0 = `(PID<<32)|port` w/ inter-process CAS (`SyncFile.cs:52-66`). Main listens on **loopback TCP, random port** (`CliServer.cs:62-77`); clients stream renderables back (`CliClient.cs`; `ProxyConsole/{SpectreRenderer,ProxiedRenderer,ClientRendererAdaptor,Serializer}.cs`) — **CLI logic runs in the main process; only rendering travels**. Startup modes `StartupMode.cs:32-70`; stale-main heartbeat-kill (`Program.cs:76,185-229`); client auto-spawns main, polls ≤60 s (`:231-276`).
+- **URL invocation path (critical for OAuth):** desktop handler launches `apocrypha <url>`; `CommandLineConfigurator.RunLink (:137-164)` hand-parses a single absolute-URI arg → matching `IIpcProtocolHandler`, bypassing the verb framework; also exposed as verb `protocol-invoke -u <url>` (`App.Cli/ProtocolVerbs.cs:38-51`).
+- **Protocol registration:** DI-registered handlers (`App.Cli/Services.cs:37-42`) + `UriSchemeRegistration` hosted service registers every enabled handler at startup. Linux impl `Backend/OS/LinuxInterop.Protocol.cs`: writes `$XDG_DATA_HOME/applications/io.github.jeagermeister.apocrypha.desktop` from embedded template (`:134-185`; `MimeType=x-scheme-handler/nxm;x-scheme-handler/ror2mm`, `Exec=… %u`); wrapper-script hack for escaping (xdg-utils bug `:150-219`); hicolor icons (`:83-116`); `update-desktop-database` + `xdg-settings set-default-url-scheme-handler` via runtime dependencies (`:221-236`, registered `ServiceExtensions.cs:94-99`); guards: only AppImage/Manually installs write the desktop file; **skips entirely when launched as bare `dotnet` (no apphost)** (`:17-29`); removes pre-rebrand `com.nexusmods.app.*` files. Manual verbs: `associate-nxm`, `associate-ror2mm`; self-test `nxm://protocol-test?id=…`.
+- **AppImage/installation-method detection:** `APPIMAGE` env var honored for exe path (`LinuxInterop.cs:38-45`); `ApplicationConstants.InstallationMethod` from compile-time `INSTALLATION_METHOD_*` symbols or `NMA_INSTALLATION_METHOD` env (`Sdk/ApplicationConstants.cs:119-139`) — drives updater asset matching + registration capability.
+- **Browser opening:** `LinuxInterop.OpenUri` → XDG Desktop Portal (`:73-84,113-117`); mount enumeration via `df` parsing (`:131-247`). TUI keeps as-is or falls back to `xdg-open`.
+- **Proton/Wine:** prefix discovery + DLL-override introspection (`SteamLocator.cs:67-68,91-122`); Wine prefixes enumerated globally for store locators (`WinePrefixWrappingLocator.cs:34-71`); tools via protontricks (`Games.Generic/GameToolRunner.cs:46-51` + dependency detection); BepInEx winhttp user.reg patching; REDmod deploy via protontricks-launch.
+- **Env knobs:** `NEXUS_API_KEY`, `STEAM_USER`/`STEAM_PASS`, `GITHUB_TOKEN`, `NMA_*` overrides (`Sdk/EnvironmentVariableNames.cs`), `APPIMAGE`.
+
+## 7. GUI-interaction audit → TUI equivalents
+
+| Integration | GUI required? | TUI equivalent |
+|---|---|---|
+| Nexus OAuth | No hard dep — needs browser + nxm:// registration | `nexus-login` verb already works headless (opens browser; callback via second process → IPC). Pure-terminal: print URL from `IOAuthJob.LoginUriSubject`, accept pasted `nxm://oauth/callback?…` (feed `OAuth.AddUrl` or `protocol-invoke -u`). 3-min timeout. Non-interactive: `NEXUS_API_KEY` / `nexus-api-key` |
+| Session expired | GUI dialog | TUI subscribes to same event bus (`OAuthMessages.SessionExpired`) → prompt re-login |
+| GOG login | Browser popup, callback `nxm://gog-auth` | Same print-URL/paste-callback pattern; token persisted after |
+| Steam login | **None** — terminal-native already | ASCII QR code works in plain terminal; or env creds; or stored token |
+| Thunderstore | None (anonymous) | Flip `EnableThunderstore` setting; verbs exist |
+| mod.io | GUI dialogs (link + key) | `modio set-api-key` + `modio download --url …` verbs cover it |
+| Epic | None | dev verbs |
+| Downloads/progress | GUI page | `IJobMonitor`/`DownloadsService` are UI-agnostic |
+| Protocol links from browser | Requires desktop registration + **an apphost binary** (registration skipped for bare `dotnet`) | Keep `UriSchemeRegistration`; ensure packaged exe; for SSH/headless expose paste-callback prompt |
+
+**Key takeaway:** every network integration is already fronted by DI-registered CLI verbs, and the only two genuinely interactive flows (Nexus OAuth, GOG OAuth) funnel through the same `IIpcProtocolHandler` mechanism with observable seams (`IOAuthJob.LoginUriSubject`, `IClient.AuthUrl`) — drivable from a terminal with zero Avalonia. GUI-only touchpoints (login overlay, session dialog, mod.io dialogs, `IModSource.GetBrowseUri` links) are all replaceable by printed URLs.

@@ -1,0 +1,13 @@
+# .NET
+bin/
+obj/
+out/
+*.user
+
+# IDE
+.idea/
+.vs/
+.vscode/
+
+# OS
+.DS_Store
