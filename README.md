@@ -1,33 +1,37 @@
 # Apocrypha.TUI
 
-Terminal-native re-host of [Apocrypha](https://github.com/Jeagermeister/Apocrypha) — the Linux-first mod manager — stripping the Avalonia GUI in favor of a fast, keyboard-driven TUI built on the existing headless core (MnemonicDB event-sourced loadouts, 3-way-merge synchronizer, Nx content store, Nexus/Thunderstore/mod.io integrations).
+A **pure-Go, terminal-native mod manager** — a clean-break rewrite of [Apocrypha](https://github.com/Jeagermeister/Apocrypha) (Linux-first, .NET/Avalonia) built on Bubble Tea v2, carrying over its defining ideas: git-like loadouts with revisions/diff/revert, a 3-way-merge synchronizer that never blind-overwrites your game folder, content-addressed file storage, and first-class Nexus Mods / Thunderstore / mod.io integration with Proton-aware launching.
 
-**Status: planning complete, implementation not started.** This repository currently contains the analysis and plan of record under [`Work/`](Work/); source code arrives with Phase 1 (repo seeded from Apocrypha history with GUI projects stripped — see the plan).
+**Status: planning complete, implementation not started.** This repository currently contains the analysis and plan of record under [`Work/`](Work/); Go source arrives with Phase 0.
+
+- **Language/runtime:** Go (≥1.26, `CGO_ENABLED=0`, single static binary), Linux-first
+- **Data:** clean break — own SQLite+journal store and CAS file store; no compatibility with existing Apocrypha datastores
+- **License:** GPL-3.0-only (developed as a spec-driven port of the GPL Apocrypha codebase; provenance retained)
 
 ## Work package
 
 | Document | Contents |
 |---|---|
-| [`Work/00-Executive-Summary.md`](Work/00-Executive-Summary.md) | The whole story in one page: findings, recommended approach, phases, top risks |
-| **Analysis** (evidence base, file-path-cited) | |
-| [`Work/01-Analysis/01-Architecture-and-Composition.md`](Work/01-Analysis/01-Architecture-and-Composition.md) | Solution layers, dependency graph, startup flow, DI, MnemonicDB data model, headless-hosting verdict |
-| [`Work/01-Analysis/02-Headless-Core.md`](Work/01-Analysis/02-Headless-Core.md) | Loadouts/synchronizer, library & install pipeline, downloads, collections, GC, jobs system |
-| [`Work/01-Analysis/03-GUI-Feature-Inventory.md`](Work/01-Analysis/03-GUI-Feature-Inventory.md) | The TUI requirements checklist: 19 pages, 20 interactive flows, settings inventory, leaked-business-logic hot spots, drop/keep lists |
-| [`Work/01-Analysis/04-Game-Modules-and-Installers.md`](Work/01-Analysis/04-Game-Modules-and-Installers.md) | Game module system, per-module reuse verdicts, FOMOD deep-dive, detection/launch/Proton |
-| [`Work/01-Analysis/05-Networking-and-Platform.md`](Work/01-Analysis/05-Networking-and-Platform.md) | Nexus OAuth & APIs, Thunderstore, mod.io, Steam/GOG/EGS, downloads transport, Linux platform specifics |
-| [`Work/01-Analysis/06-CLI-and-IPC.md`](Work/01-Analysis/06-CLI-and-IPC.md) | Existing verb system (~40 verbs), protocol handlers, single-instance architecture, reuse verdict |
-| [`Work/01-Analysis/07-Testing-and-CI.md`](Work/01-Analysis/07-Testing-and-CI.md) | Test safety net, benchmarks, docs assets, CI/CD, build infra, refactor hazards |
-| **Plan** (the action plan) | |
-| [`Work/02-Plan/01-Strategy-and-Decisions.md`](Work/02-Plan/01-Strategy-and-Decisions.md) | Decision records D1–D9 (repo strategy, Terminal.Gui v2 + Spectre stack, in-process Main hosting, data compatibility, parity scope, testing, packaging) |
-| [`Work/02-Plan/02-Target-Architecture.md`](Work/02-Plan/02-Target-Architecture.md) | Target solution layout, composition root, shell design, screen map, the three interaction seams |
-| [`Work/02-Plan/03-Roadmap-and-Phases.md`](Work/02-Plan/03-Roadmap-and-Phases.md) | Phases 0–6 with gates G0–G5 and milestones M0–M6 |
-| [`Work/02-Plan/04-Risks.md`](Work/02-Plan/04-Risks.md) | Risk register R1–R17 with mitigations |
-| [`Work/02-Plan/05-Backlog.md`](Work/02-Plan/05-Backlog.md) | Task-level working backlog (living document) |
+| [`Work/00-Executive-Summary.md`](Work/00-Executive-Summary.md) | The whole story in one page: decisions, verified Go ecosystem, architecture, phases, top risks |
+| **Analysis — functional specification** (deep-dives of the C# reference implementation, file-path-cited) | |
+| [`Work/01-Analysis/01-Architecture-and-Composition.md`](Work/01-Analysis/01-Architecture-and-Composition.md) | Reference architecture: solution layers, startup flow, DI, event-sourced data model |
+| [`Work/01-Analysis/02-Headless-Core.md`](Work/01-Analysis/02-Headless-Core.md) | Loadouts/synchronizer rules, library & install pipeline, downloads, collections, GC, jobs — the behavioral spec for the Go core |
+| [`Work/01-Analysis/03-GUI-Feature-Inventory.md`](Work/01-Analysis/03-GUI-Feature-Inventory.md) | Feature parity checklist: 19 pages, 20 interactive flows, settings inventory, drop/defer/keep lists |
+| [`Work/01-Analysis/04-Game-Modules-and-Installers.md`](Work/01-Analysis/04-Game-Modules-and-Installers.md) | Game module system, FOMOD contract & engine internals, Bethesda/BepInEx/SMAPI specifics, detection/launch/Proton |
+| [`Work/01-Analysis/05-Networking-and-Platform.md`](Work/01-Analysis/05-Networking-and-Platform.md) | Nexus OAuth/API protocol constants, Thunderstore resolver semantics, mod.io quirks, Steam/GOG, Linux platform behaviors (xdg, depotcache recognition) |
+| [`Work/01-Analysis/06-CLI-and-IPC.md`](Work/01-Analysis/06-CLI-and-IPC.md) | Reference CLI verb inventory & single-instance design (superseded in Go by flock+unix-socket; verbs live on as behavior spec) |
+| [`Work/01-Analysis/07-Testing-and-CI.md`](Work/01-Analysis/07-Testing-and-CI.md) | The reference test culture to re-earn: scenario snapshots, schema guards, CI disciplines, known gaps |
+| **Plan — the action plan** | |
+| [`Work/02-Plan/01-Strategy-and-Decisions.md`](Work/02-Plan/01-Strategy-and-Decisions.md) | Decision records D1–D13 (pure Go, GPL, Bubble Tea v2, SQLite+journal, CAS, archives, sync port strategy, game waves, sources, process model, packaging) + asset harvest list |
+| [`Work/02-Plan/02-Target-Architecture.md`](Work/02-Plan/02-Target-Architecture.md) | Go repo layout, data model sketch, synchronizer design, screen map, protocol/single-instance design |
+| [`Work/02-Plan/03-Roadmap-and-Phases.md`](Work/02-Plan/03-Roadmap-and-Phases.md) | Phases 0–7 with gates G0–G6 and milestones (v0.1 MVP → v1.0) |
+| [`Work/02-Plan/04-Risks.md`](Work/02-Plan/04-Risks.md) | Risk register R1–R14 with mitigations |
+| [`Work/02-Plan/05-Backlog.md`](Work/02-Plan/05-Backlog.md) | Task-level working backlog with spec citations (living document) |
 
-## Headline conclusion of the analysis
+## Approach in one line
 
-The Apocrypha core is **already headless** — an `as-main` startup mode runs the full service graph without Avalonia, ~40 CLI verbs already exercise every major flow through an abstract renderer, and the headless test suite (including end-to-end synchronizer tests) is strong. The rework is a **re-host, not a rewrite**: cut four small dependency leaks, extract business logic that leaked into ViewModels into headless services, then build a Terminal.Gui v2 shell that consumes the same DI services the GUI consumed. Estimated reuse: ~85–90% of existing code.
+**Port the behavior, not the code** — every Go subsystem is built spec-first against the file-path-cited analysis of the C# reference, with test fixtures and protocol documents harvested directly from it, and the dangerous parts (synchronizer, FOMOD) covered by scenario suites ported *before* their implementations.
 
 ## Lineage & license
 
-GPL-3.0-only. Seeded from the Apocrypha repository (itself a hard fork of the archived Nexus Mods App). Not affiliated with or endorsed by Nexus Mods / Black Tree Gaming Ltd.
+GPL-3.0-only. Spec-driven port of [Apocrypha](https://github.com/Jeagermeister/Apocrypha), itself a hard fork of the archived [Nexus Mods App](https://github.com/Nexus-Mods/NexusMods.App). Not affiliated with or endorsed by Nexus Mods / Black Tree Gaming Ltd.

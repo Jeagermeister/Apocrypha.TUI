@@ -1,119 +1,132 @@
-# Plan 03 — Roadmap & Phases
+# Plan 03 — Roadmap & Phases (Go Rewrite)
 
-> Sequencing principle: every phase ends with a **buildable, test-passing, usable** artifact. Riskiest integrations (host boot, FOMOD seam, OAuth) are front-loaded behind the easiest wins. Estimates assume one experienced developer + agent assistance; treat as relative sizing, not commitments.
+> Sequencing principle: **vertical slice first** — a daily-drivable MVP before breadth. The two highest-risk components (synchronizer, FOMOD engine) get test-first treatment with scenarios harvested from the C# suite. Every phase ends in a tagged, usable build. Estimates assume one experienced developer + agent assistance; treat as relative sizing.
 
-## Phase 0 — Decouple & Extract *(in the existing Apocrypha repo)* — ~1.5–2 weeks
+## Phase 0 — Foundations — ~2–3 weeks
 
-Goal: the GUI repo reaches a state where **no headless project references any UI project**, and all leaked business logic lives in services — with the GUI refactored to consume them (behavior unchanged, tests green).
-
-| # | Work item | Exit criterion |
-|---|---|---|
-| 0.1 | Cut `Library → App.UI` (relocate `Language.Downloads_UnknownDownload`) | `Apocrypha.Library.csproj` has no UI ref; tests green |
-| 0.2 | Cut `Backend → UI.Sdk` (move `SectionDescriptor` to Sdk; drop/relocate `IconValues` usage in `AddSettingsManager`) | Backend compiles UI-free; settings still render in GUI |
-| 0.3 | Delete stale `RedEngine → UI.Sdk` ref | Build green (zero code impact) |
-| 0.4 | Relocate `AddDiagnosticWriter` out of App.UI; sever `Games.TestFramework → App.UI` | Game tests run without Avalonia assemblies |
-| 0.5 | Extract `IModUpdateWorkflow` from `LibraryViewModel` (the 1,461-line update engine) + **characterization tests first** | GUI update flows call the service; new headless tests cover premium/free branches, keep-old, hide/show rules |
-| 0.6 | Extract `ILoadoutItemWorkflow` (toggle rules, uninstall, move-to-collection) + relocate `RequiredDependencyEnforcer` | GUI + collections call service |
-| 0.7 | Extract `IGameManagementWorkflow` (manage/external-changes/clean/remove) from `MyGamesViewModel` | GUI calls service |
-| 0.8 | Extract `ICollectionWorkflow` (publish/visibility/revision-upload) from `LoadoutViewModel` | GUI calls service |
-| 0.9 | Extract library maintenance (delete-safety, duplicates, remover), conflict queries, `LoadoutItemGroupHelpers`, collection delete rules, shared visible-loadouts query; relocate data providers + `ExperimentalSettings` out of App.UI | App.UI contains no TxFunc/domain logic (grep gate in CI) |
-| 0.10 | Tag the seed commit; write `docs/TUI-SEED.md` in Apocrypha noting the handoff | Tag `tui-seed-v0` |
-
-**Gate G0:** full headless suite + GUI suite green; `git grep -l "App.UI" src/Apocrypha.{Sdk,Backend,DataModel,Library,Collections,Games.*,Networking.*,Abstractions.*}` returns nothing.
-
-## Phase 1 — Seed & Strip *(new repo)* — ~1 week
+Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: build/vet/lint/test/-race + golden guards + "tests actually ran" discipline), GoReleaser skeleton, GPL/provenance headers.
 
 | # | Work item | Exit criterion |
 |---|---|---|
-| 1.1 | Seed repo from `tui-seed-v0` (clone, new origin, keep `upstream` remote); add this `Work/` folder to the repo | History preserved; remotes configured |
-| 1.2 | Strip commit: delete UI projects/tests/theme, Avalonia-family package entries, dead code (`IDownloadProtocolHandler`, `WithProgress` stub, `Apocrypha.UI` husk); repurpose `Apocrypha.App.Cli`-adjacent empty `Apocrypha.Cli` slot as `Apocrypha.Tui` exe | Solution builds with zero Avalonia refs (`grep -r Avalonia src/` empty except historical comments) |
-| 1.3 | Port composition root: `AddTuiApp` + `Program.cs` per Plan 02 §2 (no screens yet — drops into a placeholder "host ready" screen); **host-composition smoke test** (full DI resolve on in-memory DB + migrations) | `apocrypha-tui` boots, runs migrations, starts CliServer; `as-main <verb>` and second-process verbs + `nxm://` handoff work against the TUI main |
-| 1.4 | Terminal.Gui v2 spike: exact-version pin, shell skeleton (screen stack, command bar, status line, dialog/overlay primitives), fake-driver test harness | Spike app navigates 2 dummy screens + modal prompt under test |
-| 1.5 | CI: adapt Gitea workflow (trx/TUnit guards intact), GitHub release workflow skeleton, AppImage packaging dry-run | Green CI on the stripped solution |
+| 0.1 | `internal/config` (XDG TOML), `log/slog` wiring, data dir layout | Settings load/save; paths per XDG |
+| 0.2 | `internal/store/db`: SQLite+WAL, migrations, **schema-fingerprint golden test** | Migrate up/down on fresh + fixture DBs |
+| 0.3 | `internal/store/journal`: revisions append/query/inverse-apply + unit tests | Put/del round-trips; revert works on synthetic data |
+| 0.4 | `internal/store/cas`: ingest (hash+zstd), extract, refcount GC | Dedup verified; GC deletes only unreferenced blobs |
+| 0.5 | `internal/jobs`: Monitor, state machine, progress channels, pause/resume/cancel | Table-driven state tests + race-clean |
+| 0.6 | `internal/extract`: sniffing + zip/7z/rar readers, nested recursion, temp-dir manager ($XDG_STATE_HOME) | Extracts the C# `TestCasesPacked` fixtures byte-identically (harvested) |
+| 0.7 | **Harvest commit**: copy fixtures into `testdata/` (FOMOD TestCases{,Packed}, verified.md scenario catalog as docs, stop-pattern lists, ecosystem-schema JSON, .graphql docs, sanitizer test vectors) with provenance notes | `testdata/` populated; LICENSES/NOTICES updated |
 
-**Gate G1:** from a machine with an existing Apocrypha install, the TUI exe lists the same games/loadouts via verbs; protocol link from a browser reaches the TUI main.
+**Gate G0:** `go test ./... -race` green in CI; binary boots, opens store, prints version.
 
-## Phase 2 — Shell & Core Loop — ~2 weeks
-
-The "daily driver" milestone: manage games and loadouts, apply, launch.
-
-| # | Work item | Exit criterion |
-|---|---|---|
-| 2.1 | `HomeScreen` (recent games + activity) | Renders from existing queries |
-| 2.2 | `GamesScreen` + manage/remove flows via `IGameManagementWorkflow` (incl. external-changes 3-way prompt via dialog primitive) | Detect → Manage → (clean/keep) end-to-end |
-| 2.3 | `LoadoutsScreen` + create/clone/delete (job progress shown) | Loadout CRUD w/ `CreateLoadoutJob` progress |
-| 2.4 | Apply footer: Synchronize w/ phase status, `ExecutableInUseException` dialog, diff-preview shortcut, **Launch** via `IToolManager` (+ running-state tracking), recognize-version button (job progress) | Full apply→launch loop on a real game (Stardew or Cyberpunk test install) |
-| 2.5 | Jobs panel + status line (IJobMonitor feed, rate-limit budget); message log screen (EventBus + NLog) | Live progress for all Phase-2 ops |
-| 2.6 | `LoadoutModsScreen` (read-only list + enable/disable/uninstall via `ILoadoutItemWorkflow`) | Toggle rules (collection-required locks etc.) behave identically to GUI |
-
-**Gate G2 (demo-able):** scripted walkthrough on a real Steam game: manage → create loadout → apply → launch → toggle mod → re-apply.
-
-## Phase 3 — Library & Install — ~2 weeks
+## Phase 1 — Synchronizer & Game Detection (the heart, test-first) — ~4–6 weeks
 
 | # | Work item | Exit criterion |
 |---|---|---|
-| 3.1 | `LibraryScreen` over `ILibraryDataQueries` (table, search/filter, columns, row actions) | Library renders with install-state column |
-| 3.2 | Install actions → `ILoadoutManager.InstallItem` (job progress; NotSupported reasons surfaced) | Generic + pattern-match installs work |
-| 3.3 | **`TuiGuidedInstaller`** (FOMOD wizard) + `GuidedInstallerScreen` | Real FOMOD mod installs interactively; PresetGuidedInstaller paths still work for collections |
-| 3.4 | Add-from-disk (path prompt → `AddLocalFile`), add-from-link prompts (Nexus/mod.io URL → existing parsers/handlers) | Local archive import + link import |
-| 3.5 | `GroupFilesScreen` (view group files; delete via workflow; open-in-`$EDITOR` round-trip using `IFileEditWorkflow`) | External-changes review usable |
+| 1.1 | `domain/game` types + `games/detect`: Steam `libraryfolders.vdf`/`appmanifest.acf` parser, Proton prefix, `steam://` data | Detects real Steam library incl. compatdata; fixture-tested VDF parsing |
+| 1.2 | `sync` disk indexer (walk + sha256, skip-lists per game spec) | Indexes a real game dir; perf note recorded (GB/s) for D6 fallback decision |
+| 1.3 | **Rule table port**: `classify(disk, prev, desired) → actions`, exhaustive table-driven tests over every Signature bit combination | 100% of ActionMapping rows covered; pure function, no I/O |
+| 1.4 | **Scenario suite first** (from harvested catalog): external changes, user-edit preservation, interrupted-switch recovery, case-variant conflicts, loadout swap A→B, reset-to-vanilla, vanished-files guard, exe-in-use | Each scenario is a golden test on a temp game dir |
+| 1.5 | Executor + journal tx + crash-recovery marker + commit bookkeeping + empty-dir cleanup + GC trigger | Scenario suite passes end-to-end; kill -9 mid-sync recovers |
+| 1.6 | Loadout domain: create/clone/delete, groups, enable/disable rules, winning-files/priority model | Journal-revisioned loadout ops; headless CLI smoke (`apocrypha-tui loadout list` etc. — cobra verbs double as debug surface) |
+| 1.7 | `platform/linux` launch: `steam://run` + reaper wait; direct process + preloader-chain tracking | Launches a detected Steam game and tracks exit |
 
-**Gate G3:** install a FOMOD mod from the library with choices; verify on-disk result matches GUI behavior (compare sync snapshots).
+**Gate G1 (headless):** scripted CLI walkthrough on a real game: manage → create loadout → stage a fake mod file into CAS → apply → verify disk → modify external file → re-apply → ingest preserved → revert revision. **This gate is the project's keystone** — everything after is breadth on proven foundations.
 
-## Phase 4 — Downloads, Collections, Links, Auth — ~2–3 weeks
-
-| # | Work item | Exit criterion |
-|---|---|---|
-| 4.1 | `DownloadsScreen` (`DownloadInfo` table; pause/resume/cancel per-row + bulk) | Matches GUI download controls |
-| 4.2 | `TuiLoginFlow` (print/copy/open URL, paste-callback fallback, API-key path; session-expired re-prompt; GOG same shape; Steam QR via existing verb) | Fresh login from clean datastore in a plain terminal **and** over SSH (paste path) |
-| 4.3 | `CollectionInstallScreen` (required/optional tabs, per-item + bulk download/install, live status observables, premium gating messages, manual-download overlay w/ MD5 verify) | Collection installs end-to-end (premium + non-premium paths) |
-| 4.4 | `CollectionDetailScreen` (read-only collections: enable/uninstall/update-revision/make-editable-copy) | Nexus collection lifecycle minus publishing |
-| 4.5 | Protocol links end-to-end: browser `nxm://` → desktop entry → client → TUI main → EventBus status; `ror2mm://` likewise | One-click install works with the TUI as registered handler |
-
-**Gate G4:** browser one-click → collection install → apply, entirely in the terminal.
-
-## Phase 5 — Parity Features — ~2–3 weeks
+## Phase 2 — TUI Shell & Vertical-Slice MVP — ~3–4 weeks
 
 | # | Work item | Exit criterion |
 |---|---|---|
-| 5.1 | Mod updates via `IModUpdateWorkflow` (update selected/all, keep-old, hide/show, retry-failed prompts, premium upsell messages) | Update flow parity checklist signed off against Analysis 03 flow 11 |
-| 5.2 | `SortOrderScreen` + `ConflictsScreen` (move keys, direction toggle, winner/loser display, resolve actions) | Load order + conflicts manageable; drag-drop equivalence via keys |
-| 5.3 | `DiagnosticsScreen` (filters, PlainText details) | Diagnostics parity |
-| 5.4 | `SettingsScreen` (data-driven 3-widget editor, restart-required flags) | All General/Experimental settings editable |
-| 5.5 | Undo/revisions screen (`UndoService`: list revisions, revert) | Revert flow works |
-| 5.6 | `DiffScreen` polish; app self-update check (GitHub releases, skip-version) | Parity items closed |
+| 2.1 | **Table-widget spike** (D4 gate): virtualized 10k-row table + tree in Bubble Tea v2; decide stay/fallback | Spike decision recorded in D4 |
+| 2.2 | `ui/shell`: screen stack/router, command bar, status line, palette, message log, **dialog + overlay primitives** | teatest-driven navigation & modal tests |
+| 2.3 | Jobs bridge → progress panel + inline bars | Live progress for sync/index jobs |
+| 2.4 | Screens: Home, Games (manage/remove + external-changes prompt), Loadouts, Mods-in-loadout, Apply footer (status/diff-preview/launch/recognize placeholder) | Full daily-driver loop in the TUI |
+| 2.5 | Library screen v1 (local files): add-from-path → ingest → pattern-match install (`domain/library` installer chain + Generic module) → appears in loadout | Install a zip mod from disk end-to-end |
+| 2.6 | Single-instance flock + unix-socket skeleton (no handlers yet) | Second instance exits cleanly with message |
+| 2.7 | v0.1.0 tag (GoReleaser: tar.gz; AppImage recipe drafted) | Installable artifact from CI |
 
-**Gate G5:** feature-parity checklist (derived from Analysis 03 §a–§b) fully ✅/deferred-by-decision.
+**Gate G2 (demo):** manage Steam game → loadout → install local mod → apply → launch → toggle → re-apply, all keyboard-driven.
 
-## Phase 6 — Hardening & Release — ~2 weeks
+## Phase 3 — Nexus Integration & Downloads — ~3–4 weeks
 
 | # | Work item | Exit criterion |
 |---|---|---|
-| 6.1 | **Perf baseline harness** (real-datastore timings: loadout switch, apply, install/extract) + fix any regressions found | Baseline documented; no op slower than GUI build |
-| 6.2 | TUI integration tests (fake driver): navigation, dialogs, FOMOD wizard, downloads table | Critical screens covered; CI-green |
-| 6.3 | Startup-path hardening (the repo's untested area): cold start timing, hung-main kill, sync-file edge cases | Startup suite passes 100× loop |
-| 6.4 | Packaging: AppImage + zip via PupNet; desktop entry + protocol registration under AppImage; first-run migration coexistence with GUI install | Installable artifacts; clean-VM test passes |
-| 6.5 | Docs: README, user guide (keyboard map), migration notes from GUI; CHANGELOG discipline | Docs complete |
-| 6.6 | v0.1.0-alpha release (draft → publish via existing release workflow shape) | Release live |
+| 3.1 | `sources/nexus` OAuth PKCE (constants per spec), token storage (Q4 decision), refresh rotation + session-expired event | Fresh login against real Nexus; expired-session re-prompt |
+| 3.2 | Login overlay + paste-callback fallback (SSH path) + API-key path | Login works with and without browser/xdg |
+| 3.3 | Protocol pipeline: xdg registration (guarded) + socket handoff + NXM URL parser (mod/collection/oauth/gog/protocol-test types) | Browser one-click `nxm://` mod download lands in the running TUI |
+| 3.4 | REST v1 + genqlient GraphQL (harvested docs); download-link resolution (NXMKey/expiry, CDN-first); AUP headers; rate-budget → status line | `httptest`-mocked client tests + one live smoke (nightly-style lane) |
+| 3.5 | `internal/download`: HEAD probe, Range/If-Range resume, corruption guards, retry/backoff; Downloads screen (rows, pause/resume/cancel, bulk, per-game filter) | Resume-after-kill verified; UI parity with Analysis 02 §3 behaviors |
+| 3.6 | Library screen v2: source metadata columns, install-to-collection target, update-feed (`updated.json`) badges | Library usable for Nexus-sourced items |
 
-## Milestone summary
+**Gate G3:** browser one-click → download (resumable, live progress) → install → apply.
+
+## Phase 4 — FOMOD & Bethesda — ~4–6 weeks
+
+| # | Work item | Exit criterion |
+|---|---|---|
+| 4.1 | **Sanitizer first**: port path-traversal defense + C# theory vectors as tests | Vectors pass before engine exists (red→green) |
+| 4.2 | `games/fomod` engine: ModuleConfig.xml parse, conditional flags, step/group/option model, copy-instruction generation | Golden tests over harvested `TestCases/` fixtures match documented C# outputs |
+| 4.3 | FOMOD wizard overlay (group-type widgets, Required/Disabled semantics, validator, Percent, Back/Next/Cancel) + preset/defaults mode (collections prerequisite) | Interactive install of a real FOMOD mod; preset mode unattended |
+| 4.4 | `games/bethesda`: TES4 header + MAST masters + light-plugin flags parser (fixture-tested vs real plugins), plugins.txt intrinsic file, stop-pattern installer config (harvested), SKSE/F4SE launch | Skyrim SE & FO4 modules register; plugin parse validated against ≥20 real mods |
+| 4.5 | Bethesda diagnostics subset: missing-master, engine-limits, save-breaking-change (template port) | Diagnostics screen shows real findings |
+| 4.6 | Plugin load-order screen (move keys, direction, persistence) + File-conflicts screen (winner/loser, priority ops) | Sorting parity for Bethesda games |
+
+**Gate G4:** real Skyrim SE modlist: FOMOD installs with choices, plugin order managed, missing-master diagnostics fire, apply/launch via SKSE.
+
+## Phase 5 — Thunderstore/BepInEx & Parity Features — ~3–4 weeks
+
+| # | Work item | Exit criterion |
+|---|---|---|
+| 5.1 | Thunderstore API + ror2mm handler + dependency resolver (**port the 12 scenarios first**) | Resolver scenarios green; ror2mm one-click installs a RoR2/Valheim-style modpack |
+| 5.2 | `games/bepinex`: ecosystem-schema loader (harvested JSON → ~200 games), pack/plugin install-rule routing, winhttp user.reg patcher (fixtures ported), protontricks detection/wrapping | BepInEx game detected → BepInEx pack + plugin install → launch patches prefix |
+| 5.3 | mod.io source (api-key, expiring links, MD5 verify) | BG3-deferred but source works via a test game |
+| 5.4 | Diagnostics framework generalization + Revisions screen (list/diff/revert) + Settings screen (3-widget data-driven editor) | Parity screens closed |
+| 5.5 | Local game-version recognition: depotcache protobuf parsing + local file hashing + hashdb + Recognize job/footer button | Login-free vanilla recognition on a real Steam install (spec: Analysis 04 §6) |
+
+**Gate G5:** parity checklist walk (Analysis 03 §a/§b) — every item ✅ / deferred-by-decision / dropped-by-decision.
+
+## Phase 6 — Collections — ~3–4 weeks
+
+| # | Work item | Exit criterion |
+|---|---|---|
+| 6.1 | collection.json DTOs + manifest download/parse (GraphQL revision queries) | Manifest ingest golden tests |
+| 6.2 | Download orchestration: required/optional, premium/non-premium browser fallback, external + manual-only (MD5/size verify), parallelism setting | Non-premium path opens browser; manual overlay verifies hash |
+| 6.3 | Install orchestration: bundled/replicated items, FOMOD via preset choices, plugin-state whitelist, load-order seeding, enable-iff-all-required | Collection installs end-to-end on a test collection |
+| 6.4 | Collection screens (install wizard w/ live statuses, detail: enable/uninstall/update-revision/editable-copy) | G6 walkthrough |
+
+**Gate G6:** browser one-click collection → wizard → apply → game launches with the modlist.
+
+## Phase 7 — Hardening & v1.0-shaped release — ~2–3 weeks
+
+| # | Work item | Exit criterion |
+|---|---|---|
+| 7.1 | **Perf baseline** (C# TODO item 27 discipline): index/apply/switch/install timings on real-size games; sha256-vs-xxhash decision (D6) | Documented baseline; no interactive op > target budgets |
+| 7.2 | Startup/robustness: 100× boot-quit loop, kill -9 during sync/apply/GC recovery matrix, socket edge cases | Zero orphaned states |
+| 7.3 | Packaging: AppImage (libfuse2 note), .deb, desktop entry + icons + protocol self-test on clean VM; coexistence test with the C# app installed (Q1 naming applied) | Clean-VM install → one-click link → TUI handles it |
+| 7.4 | Docs: README, keyboard map, migration notes from the C# app, CONTRIBUTING; CHANGELOG | Docs complete |
+| 7.5 | Self-update checker (GitHub releases, skip-version) | Update prompt works |
+| 7.6 | **v0.9 → v1.0.0** tag (scope: Waves-1 games, Nexus+Thunderstore+mod.io, collections) | Release live |
+
+**Post-v1.0 (explicitly out of this roadmap):** Wave-2 games (Stardew/SMAPI, Cyberpunk/REDmod, BG3 paks, Bannerlord), GOG/Heroic + wine-prefix wrapping, advanced manual installer UI, collection publishing, remote hash-DB feed (Q3), kitty/sixel FOMOD images, localization, Windows.
+
+## Milestones
 
 | Milestone | Meaning |
 |---|---|
-| **M0** (G0) | Apocrypha core fully UI-decoupled; extractions done, GUI intact |
-| **M1** (G1) | TUI repo boots the real app headlessly; verbs + links work |
-| **M2** (G2) | Daily-driver loop: manage → loadout → apply → launch |
-| **M3** (G3) | Mod installation incl. FOMOD wizard |
-| **M4** (G4) | Collections + one-click links + terminal auth |
-| **M5** (G5) | Feature parity with GUI (minus deferred/dropped per D7) |
-| **M6** | v0.1.0-alpha packaged & released |
+| **M0** (G0) | Foundations green in CI; fixtures harvested |
+| **M1** (G1) | **Keystone**: synchronizer proven headlessly on a real game with the full scenario suite |
+| **M2** (G2) | v0.1.0: daily-driver loop in the TUI with local mods |
+| **M3** (G3) | Nexus: one-click download → install → apply |
+| **M4** (G4) | Bethesda-grade modding: FOMOD + load order + diagnostics |
+| **M5** (G5) | Thunderstore/BepInEx + parity checklist closed |
+| **M6** (G6) | Collections end-to-end |
+| **M7** | v1.0.0 packaged, hardened, documented |
 
-## Dependency graph of phases
+## Phase dependencies
 
 ```
-P0 ──► P1 ──► P2 ──► P3 ──► P4 ──► P5 ──► P6
-              │            ▲
-              └── 1.4 spike ┘ (shell primitives must precede all screens)
-P4.2 (login) can start right after P1 (needed by Nexus-backed parts of P3/P4)
-P5 items are mutually independent — parallelizable
+P0 ─► P1 ─► P2(v0.1) ─► P3 ─► P4 ─► P5 ─► P6 ─► P7(v1.0)
+           │      ▲
+           2.1 spike gates all screens
+P5.3 (mod.io) independent — any time after P3
+P6 needs P3 (downloads) + P4.3 (FOMOD presets)
 ```

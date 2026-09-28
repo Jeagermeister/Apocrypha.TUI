@@ -1,78 +1,69 @@
-# Apocrypha → TUI Rework: Executive Summary
+# Apocrypha → Go TUI Rewrite: Executive Summary
 
-**Date:** 2026-09-27
-**Source repo:** `/home/sirjeager/Source/Apocrypha` (branch `linux-fork`)
-**Target repo:** `/home/sirjeager/Source/Apocrypha.TUI` (this repo — currently contains the analysis & plan; code arrives in Phase 1)
-**Method:** 7 parallel deep-dive analyses (architecture, headless core, GUI surface, game modules, networking/platform, CLI/IPC, tests/CI) — full reports in [`01-Analysis/`](01-Analysis/).
+**Date:** 2026-09-27 (Revision 2 — supersedes the C#-rehost plan of the same date)
+**Reference implementation:** `/home/sirjeager/Source/Apocrypha` (.NET 9 / Avalonia, branch `linux-fork`)
+**Target:** `/home/sirjeager/Source/Apocrypha.TUI` — a **pure Go** terminal mod manager, GPL-3.0-only
+**Method:** 7 parallel deep-dive analyses of the C# repo (in [`01-Analysis/`](01-Analysis/)), ecosystem verification (Sep 2026), then a full plan rewrite around the user's two decisions:
 
----
+> **Decision 1 (D1):** Pure Go rewrite — no C# runtime, no hybrid daemon.
+> **Decision 2:** Clean break on data — no compatibility with existing Apocrypha datastores (no MnemonicDB/RocksDB or Nx-archive reimplementation).
 
-## What Apocrypha is
+## What the C# analysis gives us
 
-A Linux-first, GPL-3.0 mod manager (.NET 9, Avalonia 11.3.5) — a hard fork of the archived Nexus Mods App. 101 solution projects; ~2,000 C# files. Headline capabilities:
+The seven analysis documents are repositioned as the **functional specification** for the Go port. They document, with file:line evidence: the event-sourced loadout model and 3-way-merge synchronizer (rules table, guards, crash recovery), the library/install/sync pipeline, the job/progress system, collections orchestration, every mod-source protocol (Nexus OAuth PKCE constants, GraphQL documents, Thunderstore resolver semantics, mod.io quirks), all game-module behaviors (FOMOD engine contract, Bethesda/BepInEx/SMAPI specifics, Proton/winhttp handling), the complete GUI feature surface (19 pages, 20 interactive flows, settings inventory — the parity checklist), and the Linux platform work (xdg registration guards, single-instance, depotcache recognition).
 
-- **Git-like loadouts** on an event-sourced datastore (MnemonicDB/RocksDB) with a 3-way-merge synchronizer against the game folder.
-- **Content-addressed Nx file store** for all mod files and game backups.
-- **Mod sources:** Nexus Mods (OAuth, collections, `nxm://`), Thunderstore (`ror2mm://`, ~200 BepInEx-family games), mod.io, local files.
-- **Games:** hand-tuned modules for Stardew Valley (SMAPI), Cyberpunk 2077 (REDmod), BG3, Skyrim SE/Fallout 4, Bannerlord, plus the data-driven BepInEx family.
-- **Linux-first platform work:** Proton prefix handling (`winhttp.dll` user.reg patching, protontricks), xdg protocol registration, login-free local game-version recognition via Steam depot manifests.
+**Reusable non-code assets harvested directly** (Plan 01 "Harvest list"): GraphQL query documents, FOMOD test fixtures (real installer projects), BepInEx ecosystem-schema JSON, Bethesda stop-pattern regexes, winhttp reg-patch fixtures, synchronizer scenario catalog, sanitizer test vectors, Thunderstore resolver scenarios.
 
-## The single most important finding
+## What the clean break buys and costs
 
-**The GUI is a thin presentation layer over an already-headless core.** The application *already* runs without Avalonia:
+**Buys:** freedom to design a Go-native store (SQLite + append-only journal for revisions — keeping the git-like loadout value proposition without datom-store complexity); per-file CAS blobs instead of Nx packfiles (which deletes the entire archive-repacking GC problem); a ~100-line flock+unix-socket single-instance model replacing the SyncFile/TCP-render-proxy machinery; no schema-migration compatibility burden.
 
-- `apocrypha as-main <verb>` boots the full main-process service graph (DB migrations, jobs, all game/networking modules) headlessly — `src/Apocrypha.App/Program.cs:150-164`.
-- ~40 user-facing CLI verbs already exist (loadout create/sync/revert, collection install, nexus login, thunderstore download, steam recognize-game, …), all rendering through an abstract `IRenderer` with a Spectre.Console backend.
-- The entire test suite except one project runs headless, including end-to-end synchronizer tests with disk-state snapshots.
+**Costs (stated plainly):** the C# test safety net is not inherited — it must be re-earned by porting scenarios test-first; ~3 years of edge-case knowledge must be ported deliberately (spec-cited) rather than absorbed by reuse; the horizon is **6–12 months to v1.0** (vs ~3 months for the rejected hybrid), with a demoable MVP (v0.1: manage games, local-mod installs, apply, launch) at roughly week 8–12.
 
-**This is not a rewrite. It is a re-host.** Estimated reuse of existing code: **~85–90%**. The work is: (1) cut a handful of GUI leaks, (2) extract business logic that leaked *into* ViewModels, (3) build a new TUI host + screens, (4) implement 3 small interaction seams.
+## Verified Go ecosystem (Sep 2026)
 
-## Recommended approach (decisions detailed in [`02-Plan/01-Strategy-and-Decisions.md`](02-Plan/01-Strategy-and-Decisions.md))
-
-| Decision | Recommendation |
-|---|---|
-| **Repo strategy** | Seed `Apocrypha.TUI` from the Apocrypha git history (preserving provenance), strip Avalonia projects, keep `upstream` remote for cherry-picking core fixes. |
-| **TUI stack** | **Terminal.Gui v2** (stable, MIT, active; tables/trees/wizards/dialogs/file-browsers built in) for the interactive shell + **Spectre.Console** (already a dependency, v0.51.1) retained for one-shot verb output. The two are complementary by design. |
-| **Hosting model** | TUI runs **in-process as the Main process** (replacing Avalonia as the single-instance main), keeping the existing SyncFile discovery + loopback-TCP transport so `nxm://`/`ror2mm://` links and one-shot verbs from a second process keep working unchanged. The existing render-proxy protocol is output-only and unsuitable for interactive UI — do not build the TUI on top of it. |
-| **Core reuse** | Consume services via DI exactly as the GUI does: `ILoadoutManager`, `ISynchronizerService`, `ILibraryService`, `IDownloadsService`, `CollectionDownloader`, `IToolManager`, `IJobMonitor`, `IGameRegistry`. No core rewrites. |
-| **Data compatibility** | Same MnemonicDB datastore & schema. Schema-fingerprint tests stay as hard gates. Existing user data (loadouts, library, tokens) works unmodified. |
-| **Interactive seams** | Implement `IGuidedInstaller` (FOMOD terminal wizard — pure-data contract, maps 1:1), terminal login flow (print URL / accept pasted callback — hooks already exist: `IOAuthJob.LoginUriSubject`), and later `IAdvancedInstallerHandler` (deferred; headless fallback returns `NotSupported` gracefully). |
-
-## Pre-work required in the current Apocrypha repo (Phase 0)
-
-Four compile-time leaks from core → GUI must be cut (each is a ≤1-day fix, all test-guarded):
-
-1. `src/Apocrypha.Library` → `App.UI` (one localized string, `DownloadsService.cs:9,281,285`)
-2. `src/Apocrypha.Backend` → `UI.Sdk` (settings-section icons, `ServiceExtensions.cs:110-140`)
-3. `src/Apocrypha.Games.RedEngine` → `UI.Sdk` (stale, zero code usage — delete ref)
-4. `tests/Games/Apocrypha.Games.TestFramework` → `App.UI` (diagnostic-writer helper — relocate)
-
-Plus **business-logic extraction** from ViewModels into headless services (the real work of Phase 0): the mod-update engine (`LibraryViewModel.cs`, 1,461 lines), collection publish/toggle/uninstall logic (`LoadoutViewModel.cs`, 939 lines), game manage/clean/remove flow (`MyGamesViewModel.cs`), dependency auto-enable (`RequiredDependencyEnabler.cs`), conflict queries (`FileConflictsViewModel.cs`), delete-safety analysis (`LibraryItemDeleteWarningDetector.cs`, `LibraryDuplicateFinder.cs`). Full ranked list: [`01-Analysis/03-GUI-Feature-Inventory.md` §d](01-Analysis/03-GUI-Feature-Inventory.md).
-
-## Phase plan (details in [`02-Plan/03-Roadmap-and-Phases.md`](02-Plan/03-Roadmap-and-Phases.md))
-
-| Phase | Name | Exit criterion (headline) |
+| Need | Choice | Status |
 |---|---|---|
-| 0 | Decouple & Extract (in Apocrypha repo) | Core solution builds & all headless tests pass with **zero** references to any `*.UI` project |
-| 1 | Seed & Strip (new repo) | `Apocrypha.TUI` boots headless host: migrations run, games detected, existing verbs execute through Spectre renderer |
-| 2 | Shell & Core Loop | TUI: navigate games → create loadout → apply → launch game, with live job progress |
-| 3 | Library & Install | Browse library, install mods incl. **terminal FOMOD wizard**, advanced-install stub |
-| 4 | Downloads, Collections & Links | Download manager (pause/resume/cancel), collection install wizard, `nxm://`/`ror2mm://` end-to-end, OAuth login in terminal |
-| 5 | Parity Features | Mod updates, load order & file-conflict resolution, diagnostics, settings, text editor |
-| 6 | Hardening & Release | Perf baseline, integration tests, AppImage packaging, docs, v0.1 release |
+| TUI | **Bubble Tea v2** (`charm.land/bubbletea/v2` v2.0.x, MIT) + Bubbles/Lip Gloss v2 | Stable since Feb 2026; virtualized data-table is custom work (Phase 2 spike gate, tview fallback) |
+| Storage | SQLite via `modernc.org/sqlite` (pure Go, CGO off) + `golang-migrate` | Mature |
+| Archives | stdlib zip/tar + `bodgit/sevenzip` v1.6.4 (LZMA2/BCJ/PPMD/Zstd, fs.FS) + `rardecode` (RAR5) + bundled `7zz` fallback | Pure-Go 7z now viable; fallback covers edge cases |
+| Compression | `klauspost/compress` (zstd) | Standard |
+| GraphQL | `genqlient` over harvested `.graphql` docs | Standard |
+| Steam manifests | vendored SteamKit protobuf defs → `protoc-gen-go` (local depotcache recognition; **no SteamKit-Go** — QR login/CDN indexing dropped) | Feasible, fixture-tested |
+| CLI verbs | `cobra` (doubles as headless debug/test harness) | Standard |
+| Packaging | GoReleaser + nfpm (.deb) + appimagetool (AppImage) | Mirrors existing distribution story |
 
-## Top risks (full register in [`02-Plan/04-Risks.md`](02-Plan/04-Risks.md))
+## Architecture in one paragraph
 
-1. **MnemonicDB schema stability** — persisted identities + fingerprint tests; any model rename is a migration. Mitigation: never touch models; extraction work only adds services.
-2. **Update-flow complexity** — the leaked `LibraryViewModel` update engine is the single hardest extraction (premium/free branching, parallel downloads, multi-collection semantics). Mitigation: extract behind `IModUpdateWorkflow` with characterization tests *before* stripping GUI.
-3. **Terminal.Gui v2 API churn** — v2.0 released recently; pin exact version, wrap behind thin app-shell abstractions.
-4. **Loss of `Apocrypha.UI.Tests` composition coverage** — the GUI test suite incidentally validates the whole DI graph. Mitigation: new host-composition smoke test in Phase 1.
-5. **No performance baseline exists** (repo's own audit, item 27) — big loadout sync/switch perf is unmeasured. Mitigation: timing harness in Phase 6 before release.
+Single static Go binary (`CGO_ENABLED=0`). SQLite (WAL) holds current state + an append-only journal giving revisions/diff/revert; a sha256+zstd per-file CAS backs all mod content and game-file backups with trivial refcount GC. A pure-function rule table (ported exhaustively from the C# `ActionMapping`) drives the 3-way-merge synchronizer, guarded by backup-before-delete, a vanished-files failsafe, crash-recovery markers, and a scenario suite ported before the executor. Game modules (Wave 1: Generic, Bethesda/Skyrim+FO4 with a from-scratch FOMOD engine and TES4-header parser, BepInEx/Thunderstore family from harvested schema data) register installers/synchronizers/diagnostics behind small interfaces. Mod sources (Nexus OAuth+REST+GraphQL, Thunderstore, mod.io) and protocol links (`nxm://`, `ror2mm://` via guarded xdg registration + unix-socket handoff) port behavior 1:1 from the spec. Everything long-running rides a small jobs package (goroutines + context, pause/resume for downloads) surfaced in the TUI's progress panel. All Bubble Tea code lives below `internal/ui`; screens are thin presenters over domain services; two modal primitives (prompt, overlay) cover every interactive flow.
 
-## What the TUI deliberately drops
+## Phase plan (details: [`02-Plan/03-Roadmap-and-Phases.md`](02-Plan/03-Roadmap-and-Phases.md))
 
-Workspace/panel/tab grid, all image pipelines & artwork, themes/animations, drag-drop (→ move up/down keys), markdown rendering (→ plain text with light ANSI), toast system (→ status line + message log), dev/debug pages. Functional equivalents retained: modal prompts, blocking overlays, severity badges, progress bars, search/filter, settings editor. Full candy-vs-function split: [`01-Analysis/03-GUI-Feature-Inventory.md` §e](01-Analysis/03-GUI-Feature-Inventory.md).
+| Phase | Name | Headline exit criterion |
+|---|---|---|
+| 0 | Foundations | Store/CAS/journal/jobs/extract green in CI; C# fixtures harvested |
+| 1 | Synchronizer & Detection (**keystone**) | Headless G1: manage→loadout→apply→revert on a real Steam game; full scenario suite; kill -9 recovery |
+| 2 | TUI Shell & MVP → **v0.1.0** | Daily-driver loop: games, loadouts, local-mod installs, apply, launch |
+| 3 | Nexus & Downloads | Browser one-click → resumable download → install → apply; OAuth incl. SSH paste-path |
+| 4 | FOMOD & Bethesda | Real Skyrim SE modlist: wizard installs, plugin order, missing-master diagnostics, SKSE launch |
+| 5 | Thunderstore/BepInEx & parity | ror2mm one-click; winhttp patching; local vanilla recognition; parity checklist signed |
+| 6 | Collections | One-click collection → wizard → apply → launch |
+| 7 | Hardening → **v1.0.0** | Perf baseline, recovery matrix, AppImage/deb on clean VMs, docs |
+
+**Post-v1.0 (explicit):** Wave-2 games (Stardew/SMAPI, Cyberpunk/REDmod, BG3, Bannerlord), GOG/Heroic + wine-prefix wrapping, advanced manual installer, collection publishing, remote hash-DB feed, terminal images, localization, Windows.
+
+## Top risks (full register: [`02-Plan/04-Risks.md`](02-Plan/04-Risks.md))
+
+1. **R1 Synchronizer data-loss risk** — a fresh implementation of the app's file-deleting core. Mitigation is structural: scenarios ported *before* the executor, exhaustive rule-table tests, CAS backup before every destructive op, ported mass-delete failsafe, headless keystone gate (G1) before any UI touches sync, author dogfoods from M2 with the C# app as fallback.
+2. **R2 FOMOD fidelity** without the community C# library — mitigated by harvested real-world fixtures, golden outputs captured from the C# suite, sanitizer vectors ported test-first, 20-mod dogfood list.
+3. **R9/R11 Effort & discipline** — vertical-slice sequencing makes M2 demoable early; tests land with features (CI from commit one); coverage ratchet.
+4. **R6 Bubble Tea v2 data-table gap** — hard spike gate at 2.1 with recorded fallback.
+5. **R12/R13 GPL lineage & protocol-handler coexistence** — GPL-3.0-only with NOTICES for harvested assets; distinct AppId + explicit registration + self-test screen.
+
+## Open questions (Plan 01)
+
+Q1 binary/AppId naming (`apocrypha-tui` lean) · Q2 Wave-2 game priority · Q3 local-only vs shared hash-DB feed · Q4 keyring-vs-SQLite tokens · Q5 advanced-installer deferral acceptance.
 
 ---
 
-*Prepared from 7 subsystem analyses with file-path-level evidence. Every claim in the analysis docs cites its source file.*
+*Revision 1 (C# re-host strategy) is preserved in git history — its analysis of reuse potential remains accurate for the reference implementation and informed the spec-citations throughout the plan.*

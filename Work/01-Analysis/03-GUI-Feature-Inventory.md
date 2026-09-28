@@ -1,5 +1,7 @@
 # Analysis 03 — GUI Feature Inventory (the TUI requirements checklist)
 
+> **Status (2026-09-27, Go-rewrite revision):** this document is the **feature-parity checklist** for the Go TUI (gate G5 walks it item-by-item). §d (leaked business logic) now reads as "domain logic the Go app puts in services from day one". C# code is not reused.
+
 > Source: `/home/sirjeager/Source/Apocrypha`. Paths relative to repo root.
 > This document is the definitive feature surface the TUI must cover (or consciously drop).
 

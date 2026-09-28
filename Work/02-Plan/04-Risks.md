@@ -1,82 +1,71 @@
-# Plan 04 — Risk Register
+# Plan 04 — Risk Register (Go Rewrite)
 
-> Likelihood/Impact: L/M/H. Every risk has a concrete mitigation tied to a phase/backlog item.
+> Likelihood/Impact: L/M/H. The rewrite changes the risk profile fundamentally: the C# test safety net is **not inherited** — it must be re-earned via spec-ported scenarios. Mitigations reference the backlog ([`05-Backlog.md`](05-Backlog.md)).
 
-## Architectural / data
+## Correctness / data safety
 
-**R1 — MnemonicDB schema drift breaks user data.** *(L / H)*
-Persisted entity identities + the fingerprint failsafe mean any accidental model change corrupts or bricks datastores (ENGINEERING-NOTES hard constraint; `SchemaFailsafes.cs`).
-→ **Mitigation:** D5 forbids model changes outside migrations; fingerprint + legacy-DB tests stay as CI gates from Phase 1 on; extraction work only *adds* services, never touches models.
+**R1 — Synchronizer regressions cause user data loss (the existential risk).** *(M / H)*
+The C# synchronizer is A−-graded, ~1,630 lines of dense rule logic with a mass-delete failsafe, earned over years. A fresh Go implementation starts at zero earned trust — and it *deletes and overwrites files in game directories*.
+→ **Mitigation (non-negotiable sequence, Phase 1):** port the scenario catalog *before* the executor (1.4); exhaustive rule-table tests (1.3); backup-before-delete through CAS on every destructive action; vanished-files guard ported verbatim; kill -9 recovery matrix (7.2); G1 headless gate on a real game before any TUI touches sync. **Dogfood rule: the author's own game installs run on the Go app from M2, with the C# app kept installed as a fallback until v1.0.**
 
-**R2 — Orphaned GUI-persisted state (workspace layouts, `[JsonName("NexusMods.App.UI...")]` page ids) confuses shared-datastore scenarios.** *(M / L)*
-GUI and TUI share `$XDG_DATA_HOME/Apocrypha/DataModel`; GUI-only datoms remain when only the TUI runs (and vice versa).
-→ **Mitigation:** leave inert (D5); verify GC doesn't choke on unknown entity types in Phase 1 host smoke tests; document. Never delete user datoms.
+**R2 — FOMOD engine fidelity across real-world XML quirks.** *(M / M)*
+The C# app delegates to the `FomodInstaller` NuGet (community-maintained, handles years of malformed installers). Go has nothing equivalent; subtle divergence = broken installs or wrong choices.
+→ **Mitigation:** harvest the C# test fixtures (real FOMOD projects, 0.7); generate golden outputs by running the C# suite once and capturing instruction lists; port the sanitizer theory vectors test-first (4.1); curated dogfood list of 20 popular Skyrim/FO4 FOMODs in Phase 4; preset/defaults mode as escape hatch; XML strictness toggle (lenient parse + warn).
 
-**R3 — Terminal.Gui v2 API churn / instability.** *(M / M)*
-v2.0 is newly released; breaking changes possible between minors.
-→ **Mitigation:** exact-version pin; `Shell/`+`Widgets/` isolation layer (Plan 02 §3) so screens never import the toolkit directly; Phase 1.4 spike validates table/tree/wizard/dialog coverage *before* committing screens.
+**R3 — Bethesda plugin parsing without Mutagen.** *(M / M)*
+Wrong master lists / light-plugin handling → bad diagnostics or bad load order. Not data-destructive (read-only parsing) but credibility-damaging.
+→ **Mitigation:** scope limited to TES4 header + MAST + flags (D9); cross-validate parser output against Mutagen (run the C# app's diagnostics on the same plugins, diff results) for ≥20 real mods (4.4); fixtures in testdata.
 
-**R4 — Single-instance arbitration edge cases when GUI and TUI are both installed.** *(M / M)*
-Both register the same SyncFile + protocol handlers; client-spawns-main could start the "wrong" app for a link.
-→ **Mitigation:** Q1 decision (distinct AppId/desktop entry for TUI during transition); Phase 6.4 clean-VM coexistence test; heartbeat-kill logic already handles hung mains.
+**R4 — Pure-Go archive readers fail on edge-case archives.** *(M / L)*
+`bodgit/sevenzip` is solid but younger than 7-Zip; solid-stream perf quirk documented; rardecode is read-only RAR5.
+→ **Mitigation:** bundled `7zz` fallback wired from day one (D7) with automatic retry-on-failure; extract the harvested `TestCasesPacked` corpus in CI (0.6); telemetry-free local warn log to spot recurring failures during dogfooding.
 
-**R5 — RocksDB exclusivity:** two Mains can never run simultaneously (GUI open + TUI launched). *(H / L — by design)*
-→ **Mitigation:** this is existing behavior (SyncFile CAS → `SingleProcessLockException`); TUI must render a clear "another instance is Main; attach as client or quit it" message instead of a bare exception (Backlog 1.3).
+**R5 — Journal/revision model too weak for real undo/diff needs.** *(L / M)*
+Clean-break design choice (D5); C# had datom-level `AsOf()` generality we deliberately dropped.
+→ **Mitigation:** journal design reviewed against the three concrete features it must serve (revisions list, apply-diff, revert — Analysis 03); schema-fingerprint test; if a gap appears, snapshot-table augmentation is additive (journal stays).
 
-## Extraction / refactor
+## Ecosystem / dependency
 
-**R6 — The mod-update engine extraction (0.5) is the hardest single task.** *(M / H)*
-1,461-line `LibraryViewModel` with premium/free branching, parallel downloads, multi-collection semantics, retry dialogs — behavior currently verified only through GUI tests that will die.
-→ **Mitigation:** characterization tests *before* extraction (record current behavior via service-level fakes); extract incrementally (download loop → replace-linked → cleanup rules → filters), GUI keeps consuming the service at each step; nightly `RequiresNetworking` lane exercises the real API paths.
+**R6 — Bubble Tea v2 gaps for data-dense screens.** *(M / M)*
+v2 is young (stable Feb 2026); no first-class virtualized table for 10k-row libraries; Elm-style state can fight complex focus flows (wizards, overlays).
+→ **Mitigation:** Phase 2.1 spike is a hard gate with a recorded decision; custom virtualized table is expected work (widget library, `ui/widgets`); `tview` fallback documented; `teatest` from day one.
 
-**R7 — Behavior drift during extraction (subtle rule changes, e.g. collection-required toggle locks, hide-update semantics).** *(M / M)*
-→ **Mitigation:** each 0.x item lands behind its own tests; GUI refactored to call services in the same PR (dual verification); Analysis 03 §d is the authoritative inventory — checklist-driven sign-off.
+**R7 — Steam protobuf/vendor drift.** *(L / M)*
+Depotcache manifest format is Valve-internal; SteamKit protos are reverse-engineered and occasionally change.
+→ **Mitigation:** vendored protos + captured real manifest fixtures in CI (5.5); local recognition degrades gracefully (game still manageable; vanilla-file protection falls back to backup-everything-touched mode) — same posture as the C# fork's overlay hazard note.
 
-**R8 — Losing `Apocrypha.UI.Tests`'s incidental whole-composition coverage.** *(H / M)*
-It is the only suite booting the full `AddApp` graph.
-→ **Mitigation:** Phase 1.3 host-composition smoke test (full DI resolve + migrations on in-memory DB + TypeFinder-completeness analog) lands *with* the strip commit, not after.
-
-## Product / UX
-
-**R9 — FOMOD UX degradation without images.** *(M / L)*
-Some FOMODs communicate choices primarily via screenshots.
-→ **Mitigation:** contract includes Name/Description/HoverText (always rendered); Q4 option: kitty/sixel behind terminal-capability check post-v0.1; measure real-world impact during Phase 3 dogfooding.
-
-**R10 — Advanced Installer gap blocks some manual installs.** *(M / L)*
-Until `TuiAdvancedInstallerHandler` exists, unmatched archives return `NotSupported`.
-→ **Mitigation:** explicit D7 deferral; surface the reason string + suggest GUI app as fallback during transition; FOMOD + pattern-match installers cover the overwhelming majority.
-
-**R11 — OAuth in pure-headless (SSH) environments.** *(M / M)*
-Browser callback requires the `nxm://` desktop registration on the *machine with the browser*.
-→ **Mitigation:** paste-callback flow (`OAuth.AddUrl` / `protocol-invoke -u`) is a first-class part of 4.2, plus `NEXUS_API_KEY` non-interactive path. Tested over SSH explicitly.
-
-**R12 — Keyboard-only conflict/load-order management feels worse than drag-drop.** *(M / L)*
-→ **Mitigation:** `MoveItemDelta`/`MoveItems` APIs already exist; add multi-select + jump keys (top/bottom/page); command palette for actions. Evaluate in Phase 5 dogfooding.
+**R8 — Nexus API surface changes / auth quirks.** *(L / M)*
+OAuth client `nma` + `nxm://oauth/callback` are fixed server-side constants borrowed from the C# app; Nexus could rotate requirements; GraphQL schema evolves.
+→ **Mitigation:** harvested `.graphql` docs regenerate via genqlient (schema-diff visible in PRs); API-key fallback path (3.2) is a full alternative; AUP headers replicated exactly (Application-Name/Version) to stay a good citizen; env-var endpoint overrides like the C# `NMA_*` knobs.
 
 ## Delivery / process
 
-**R13 — No performance baseline to detect regressions.** *(H / M)*
-The repo's own audit (TODO item 27): benchmarks never touch loadouts/archives/synchronizer.
-→ **Mitigation:** Phase 6.1 timing harness over a real-size datastore *before* release; run once against the GUI build for comparison.
+**R9 — Effort underestimation on a multi-month solo rewrite.** *(H / M)*
+Honest base rate: rewrites routinely take 2–3× the plan. The clean break removes some risk (no format compat) but the spec surface is large (19 pages, 20 flows, ~10 subsystems).
+→ **Mitigation:** vertical-slice sequencing puts the demoable MVP at ~week 8–12 (M2), not month 9; every phase is a shippable tag; Wave-2 games and publishing explicitly post-v1.0 (D9, Plan 02 §6); weekly review of the top-3 watch list.
 
-**R14 — Scope creep toward "GUI feature completeness".** *(M / M)*
-19 pages × 20 flows is a lot; temptation to gold-plate.
-→ **Mitigation:** D7 ship/defer/drop lists are contractual; G5 parity checklist marks deferred items *by decision*, not by silence; v0.1 goal is the daily-driver loop, not 100% parity.
+**R10 — Scope creep toward C# GUI parity.** *(M / M)*
+The feature inventory (Analysis 03) is seductive; gold-plating kills rewrites.
+→ **Mitigation:** G5 parity checklist marks items ✅/deferred/dropped *by decision*; Q5-style deferrals recorded in D-records, not by silence; "would a terminal user miss this?" test for every candidate addition.
 
-**R15 — Dual-repo maintenance burden (upstream GUI keeps evolving).** *(M / M)*
-Core fixes land in Apocrypha while the TUI diverges.
-→ **Mitigation:** Phase 0 lands extractions *upstream first* (both apps benefit); `upstream` remote + cherry-pick discipline; Q2 decision on GUI sunset timeline reduces the window.
+**R11 — No inherited tests ⇒ regression net must be built concurrently, never "later".** *(H / M)*
+The C# repo's culture (fingerprint guards, "tests actually ran" CI, scenario snapshots) is the reason its core is trustworthy. A Go rewrite without that discipline regresses silently.
+→ **Mitigation:** CI from Phase 0.0 (G0 gate); golden-file discipline for sync scenarios, FOMOD outputs, VDF/manifest parses, resolver scenarios; race detector on sync/jobs; coverage floor ratchet (start 60%, +5%/phase).
 
-**R16 — CI silent-skip traps during solution restructuring.** *(L / H)*
-Gitea's "verify tests actually ran" guards (trx + TUnit logs) fail loudly when projects are deleted/moved — good, but can stall phases if unnoticed.
-→ **Mitigation:** Phase 1.5 adapts workflows in the same PR as the strip; guards stay on (they've caught real incidents before — `ci.yaml:74-80` history).
+**R12 — GPL obligations for a source-access port.** *(L / L)*
+Developing the Go app while reading GPL-3.0 source makes it a derivative work; also the harvested fixtures/protos carry their own licenses (SteamKit MIT, FOMOD fixtures from the C# repo GPL, 7zz LGPL).
+→ **Mitigation:** D2 — GPL-3.0-only with provenance notices; `LICENSES/` + `NOTICES` file listing harvested assets and third-party licenses (0.7); bundled 7zz ships under LGPL terms with source offer.
 
-**R17 — System.CommandLine beta4 pin blocks future upgrades.** *(L / L)*
-Obsolete ctor usage in `CommandLineConfigurator`.
-→ **Mitigation:** out of scope (Plan 02 §6); isolated to `SingleProcess`; revisit only if a beta4 incompatibility surfaces on newer SDKs.
+**R13 — Dual-app protocol-handler collision during transition.** *(M / L)*
+Both the C# app and Go app register `nxm://`; last-registered wins; users with both installed get surprising handoffs.
+→ **Mitigation:** distinct AppId/desktop entry (D11), registration only on explicit user action or first-run prompt in the TUI, self-test screen (`nxm://protocol-test` analog) to show which app owns the scheme; documented in migration notes.
+
+**R14 — Token/keyring handling on headless Linux.** *(L / M)*
+go-keyring needs a desktop secret service; SSH sessions have none.
+→ **Mitigation:** Q4 leaning: keyring-when-available with encrypted-SQLite fallback (passphrase or machine-id-derived key — document threat model honestly; parity with C# which stored plaintext in RocksDB).
 
 ## Top-3 watch list (review weekly)
 
-1. **R6** (update-engine extraction) — the critical path for Phase 0.
-2. **R3** (Terminal.Gui stability) — decide at the 1.4 spike gate; fallback = Spectre `Live`-based reduced shell (fewer widgets, more command-palette) if v2 proves unusable.
-3. **R8** (composition coverage) — must land with the strip, not after.
+1. **R1** (synchronizer safety) — the keystone; G1 must not slip or soften.
+2. **R9/R11** (effort + discipline) — vertical slice on schedule; tests land with features, never after.
+3. **R2** (FOMOD fidelity) — highest-visibility correctness surface for Bethesda modders; dogfood list from day one of Phase 4.

@@ -1,115 +1,149 @@
-# Plan 02 — Target Architecture (TUI repo)
+# Plan 02 — Target Architecture (Go)
 
-## 1. Solution layout after the strip + new projects
+> Module: `github.com/Jeagermeister/Apocrypha.TUI` · Binary: `apocrypha-tui` (Q1 pending) · GPL-3.0-only · Go ≥1.26, `CGO_ENABLED=0`
+
+## 1. Repository layout
 
 ```
-Apocrypha.TUI/  (seeded from Apocrypha history; Avalonia removed)
-├── src/
-│   ├── Apocrypha.Tui/                    ← NEW exe (repurpose the empty Apocrypha.Cli slot)
-│   │   ├── Program.cs                    (Main-process host: see §2)
-│   │   ├── Composition/                  (AddTuiApp = AddApp minus GUI, plus TUI services)
-│   │   ├── Shell/                        (screen stack, navigation, command bar, status line,
-│   │   │                                  dialog + overlay primitives, theme/keybindings)
-│   │   ├── Screens/                      (one folder per screen, §4)
-│   │   ├── Widgets/                      (table/tree adapters over CompositeItemModel, progress
-│   │   │                                  panel bound to IJobMonitor/IDownloadsService, wizards)
-│   │   ├── Seams/                        (TuiGuidedInstaller, TuiLoginFlow, TuiAdvancedInstallerHandler*)
-│   │   └── EventBus/                     (CliMessages/OAuthMessages subscriptions → status/toast log)
-│   ├── Apocrypha.Workflows/              ← NEW headless services extracted from GUI ViewModels (Phase 0)
-│   │   ├── IModUpdateWorkflow.cs         (from LibraryViewModel update engine)
-│   │   ├── IGameManagementWorkflow.cs    (manage/external-changes/clean/remove, from MyGamesViewModel)
-│   │   ├── ICollectionWorkflow.cs        (publish/visibility/revision upload, from LoadoutViewModel)
-│   │   ├── ILibraryMaintenance.cs        (delete-safety, duplicates, item removal)
-│   │   ├── ILoadoutItemWorkflow.cs       (toggle rules, uninstall, move-to-collection, dependency auto-enable)
-│   │   ├── IConflictQueries.cs           (file-conflict/load-order queries + resolution helpers)
-│   │   ├── ILibraryDataQueries.cs        (relocated data providers, UI-model-free)
-│   │   └── IFileEditWorkflow.cs          (text-editor save: hash + BackupFiles + tx)
-│   ├── Apocrypha.Sdk/ …                  (unchanged)
-│   ├── Apocrypha.Abstractions.*/ …       (unchanged)
-│   ├── Apocrypha.Backend/                (minus UI.Sdk ref: SectionDescriptor moves to Sdk)
-│   ├── Apocrypha.DataModel{,.SchemaVersions}/ (unchanged)
-│   ├── Apocrypha.Library/                (minus App.UI ref: resx string relocated)
-│   ├── Apocrypha.Collections/ …          (unchanged)
-│   ├── Apocrypha.Games.*/                (all unchanged; FOMOD.UI & AdvancedInstaller.UI DELETED;
-│   │                                      RedEngine stale UI.Sdk ref deleted)
-│   ├── Apocrypha.Networking.*/           (unchanged)
-│   ├── Apocrypha.App.Cli/                (unchanged — protocol handlers, parsers, verbs)
-│   ├── Apocrypha.SingleProcess/          (unchanged — SyncFile, CliServer/Client, configurator)
-│   ├── Apocrypha.ProxyConsole/           (unchanged — Spectre one-shot rendering)
-│   ├── Apocrypha.Abstractions.Cli/       (unchanged; delete dead WithProgress stub)
-│   └── Apocrypha.App.GarbageCollection*/ (unchanged)
-├── tests/   (all headless suites inherited; UI.Tests & *.UI.Tests removed; NEW: Apocrypha.Tui.Tests,
-│             Apocrypha.Workflows.Tests, host-composition smoke tests)
-├── benchmarks/ (inherited; NEW: real-datastore timing harness — perf baseline)
-└── docs/, .gitea/, .github/  (inherited; CI adapted to the reduced solution)
+Apocrypha.TUI/
+├── cmd/apocrypha-tui/main.go        # entry: no-args → TUI; <url> → protocol handoff; verbs (status, associate-nxm, …)
+├── internal/
+│   ├── app/                         # composition root: config load, datastore open, migrations,
+│   │                                #   service wiring, single-instance (flock + unix socket), xdg registration
+│   ├── config/                      # XDG TOML settings (mirrors C# settings inventory, Analysis 03), slog setup
+│   ├── jobs/                        # D12: Monitor, Job state machine, progress/rate channels, pause/resume
+│   ├── store/
+│   │   ├── db/                      # SQLite (modernc), WAL, golang-migrate, schema-fingerprint golden test
+│   │   ├── journal/                 # revisions: append-only journal, revert, diff, applied-state bookkeeping
+│   │   └── cas/                     # D6: sha256+zstd blobs, ingest, extract-to-path, refcount GC
+│   ├── sync/                        # D8: disk indexer, sync tree, rule table (signature→actions),
+│   │                                #   executor + crash recovery + guards (vanished-files, exe-in-use)
+│   ├── domain/
+│   │   ├── game/                    # Game, Installation, Locations, GamePath types (IGameData spec)
+│   │   ├── loadout/                 # loadouts, groups, items, files, enable/disable rules, move/uninstall
+│   │   ├── library/                 # library items/archives/entries, ingest pipeline (AddLibraryFileJob spec),
+│   │   │                            #   installer chain contract (Success/NotSupported), pattern-match installer
+│   │   ├── collection/              # collection manifest (collection.json DTOs), download/install orchestration
+│   │   └── diagnosis/               # diagnostic templates + emitters (severity, PlainText rendering)
+│   ├── games/
+│   │   ├── detect/                  # Steam vdf/acf parser, Proton prefix, (later: Heroic/GOG/wine-wrap)
+│   │   ├── bethesda/                # SkyrimSE/FO4: TES4 header+MAST parser, plugins.txt, stop-patterns (harvested),
+│   │   │                            #   sort order, missing-master/save-break/engine-limits emitters, SKSE/F4SE launch
+│   │   ├── fomod/                   # ModuleConfig.xml engine, conditional flags, choice presets, SANITIZER (spec-ported)
+│   │   └── bepinex/                 # ecosystem-schema loader (harvested JSON), pack/plugin installers,
+│   │                                #   winhttp user.reg patcher, launch wrapper
+│   ├── sources/
+│   │   ├── nexus/                   # OAuth PKCE ("nma" constants), token store, REST v1 client,
+│   │   │                            #   genqlient GraphQL (harvested .graphql), NXM URL parser, download-link
+│   │   │                            #   resolution (NXMKey/expiry), collections API, updated.json feed, rate budget
+│   │   ├── thunderstore/            # API client, ror2mm parser, dependency resolver (spec + 12 scenarios)
+│   │   ├── modio/                   # api_key client, URL parse, expiring-link re-resolution, MD5 verify
+│   │   └── protocol/                # nxm://+ror2mm:// handlers, unix-socket handoff client/server, xdg registration
+│   ├── platform/linux/              # xdg-open/portals, steam://run launch + reaper wait, protontricks detection/wrapping,
+│   │                                #   depotcache manifest parsing (vendored SteamKit protos), local hash DB + recognizer job
+│   ├── extract/                     # D7: sniffing + zip/7z/rar readers, nested recursion, temp-dir manager ($XDG_STATE_HOME)
+│   ├── download/                    # HTTP download job: HEAD probe, Range/If-Range resume, ETag guards, retry/backoff,
+│   │                                #   traffic monitor (per-endpoint counts, 429/budget warnings)
+│   └── ui/                          # ALL Bubble Tea code lives below this boundary
+│       ├── shell/                   # screen stack, router, command palette, keymaps, status line, message log,
+│       │                            #   dialog + overlay primitives (the 2 modal primitives, Analysis 03 §b20)
+│       ├── widgets/                 # virtualized table (spike), tree, progress panel (jobs bridge), wizard (FOMOD),
+│       │                            #   form widgets (settings: toggle/combo/path)
+│       ├── screens/                 # one package per screen (map in §4)
+│       └── theme/                   # Lip Gloss styles, adaptive dark/light
+├── testdata/                        # harvested fixtures: fomod/, sync-scenarios/, vdf/, manifests/, reg-patch/
+├── docs/  ·  Work/                  # Work/ = this plan package (analysis = spec of record)
+├── .goreleaser.yaml · .gitea/workflows/ci.yaml · Taskfile.yml
 ```
 
-\* deferred post-v0.1 per D7.
+**Boundary rule (CI-enforced via `go vet`/import-lint):** `internal/domain`, `store`, `sync`, `games`, `sources`, `platform` must not import `internal/ui` or `charm.land/*`. Presenters in `ui/screens` consume domain services through interfaces; no SQL and no business rules above the boundary.
 
-## 2. Composition root & startup (`Apocrypha.Tui/Program.cs`)
+## 2. Data model (SQLite sketch)
 
-Replicates `Apocrypha.App/Program.cs:43-133` non-UI steps exactly, then runs the TUI loop:
+```sql
+games(id, nexus_game_id, display_name, store_json, module)          -- module: generic|bethesda|bepinex|…
+installations(id, game_id, store, store_id, path, proton_prefix, locator_json,
+              last_synced_loadout_id, last_synced_rev, switch_in_progress)  -- GameInstallMetadata analog
+loadouts(id, installation_id, name, short_name, kind, revision, created_at, last_applied_at)
+groups(id, loadout_id, parent_id, name, kind /*collection|overrides|gamefiles*/, read_only, disabled,
+       library_item_id NULL, collection_meta_json NULL)                    -- CollectionGroup/LoadoutItemGroup analog
+items(id, loadout_id, group_id, name, disabled)                           -- LoadoutItem
+files(id, item_id, target_path, sha256, size)                             -- LoadoutFile (content-addressed)
+deleted_files(id, loadout_id, target_path)                                -- reified deletes
+library_items(id, name, version, source /*nexus|thunderstore|modio|local*/, source_meta_json, added_at)
+library_archives(id, library_item_id, sha256, size, format)
+archive_entries(id, archive_id, path, sha256, size)                       -- CAS blob refs
+disk_state(installation_id, path, sha256, size, mtime_ns, scanned_rev)    -- DiskStateEntry analog
+sort_orders(id, loadout_id, variety, position_json)                       -- plugin/REDmod order
+revisions(id, loadout_id NULL, seq, created_at, label, undo_marker)
+journal(revision_id, seq, op /*put|del*/, entity, entity_id, delta_json)  -- D5
+cas_refs(sha256, ref_kind /*library|backup|collection*/, ref_id, count)
+downloads(id, library_item_id NULL, uri, dest, state, total, done, etag, error)
+tokens(service /*nexus|gog*/, access, refresh, expires_at, user_json)     -- or keyring (Q4)
+settings(key, value_json)
+hashdb(game_id, store_id, depot_id, manifest_id, version_name, path, sha1, size)  -- local recognition results
+```
 
-1. `LegacyDataMigration.Run(...)` (rebrand dir migration — keep; shares data dir with GUI).
-2. Settings bootstrap host (FileSystem + SettingsManager + Json backend) → read logging/experimental/game-locator settings.
-3. `StartupMode.Parse(args)`:
-   - no args → **Main + TUI**;
-   - `as-main <verb…>` → Main, run verb headlessly via `SpectreRenderer`, exit (identical to today);
-   - single URI arg / any verb args w/o `as-main` → slim client (identical to today: proxy to Main, auto-spawn Main if absent);
-   - new: `--tui-client` escape hatch not needed — Main+TUI covers interactive use.
-4. Stale-main heartbeat cleanup (unchanged helper).
-5. `BuildHost`: `AddTuiApp()` = today's main-process chain **minus** `AddUI`, `AddSingleton<App>`, `AddGuidedInstallerUi`, `AddAdvancedInstallerUi`, **plus**: `AddWorkflows()`, `AddTuiShell()`, `AddTuiGuidedInstaller()`, `AddTuiLoginFlow()`, NLog config (file + console-when-not-TUI; `ObservableLoggingTarget` → TUI message log instead of error modal).
-6. `MigrationService.MigrateAll()/InitialSetup()` **before** any screen (unchanged ordering constraint).
-7. `CliServer.StartCliServerAsync()` (unchanged — second-process verbs & protocol links now execute against the TUI main).
-8. Run Terminal.Gui application loop on the main thread; shutdown via the same `GlobalShutdownToken` pattern; `host.StopAsync()` with hard-exit fallback.
+Revision features: `revisions list` = journal group-by; `diff` = delta comparison between applied rev and candidate state; `revert` = inverse-apply journal range inside one transaction + sync. Schema fingerprint golden test guards accidental schema drift (C# discipline, Analysis 07 §1).
 
-**Key invariant:** steps 1–7 are copied semantics, not reimagined — the GUI's Program.cs is the specification (Analysis 01 §4). The TUI loop replaces only step 9 (Avalonia bootstrap).
+## 3. Synchronizer (port of `ALoadoutSynchronizer`, spec: Analysis 02 §1 + Rules/*.cs)
 
-## 3. Shell design (Terminal.Gui layer, kept thin)
+```
+indexDisk(installation)            → disk_state rows (sha256, mtime; skip-list: saves, ini per game spec)
+previousApplied(installation)      → disk_state as of last_synced_rev (journal replay or snapshot table)
+desired(loadout)                   → winning files per path (conflict priority: later-installed group wins;
+                                     explicit priorities from conflict resolution), + intrinsic files
+                                     (plugins.txt etc.), − reified deletes, + game files from hashdb
+classify(disk, prev, desired)/path → Signature bitmask → Action set   ← PURE FUNCTION, exhaustive table tests
+execute(actions)                   → journal tx + disk ops in action order:
+                                     BackupFile→CAS · IngestFromDisk→overrides group · ExtractToDisk (progress) ·
+                                     DeleteFromDisk (only w/ CAS backup) · AddReifiedDelete · AdaptLoadout ·
+                                     WriteIntrinsic · WarnOfConflict
+commit                             → applied-state bookkeeping, clear switch marker (crash recovery),
+                                     empty-dir cleanup, coalesced GC
+```
+Guards (non-negotiable, from C#): vanished-game-files mass-delete failsafe; executable-in-use → typed error surfaced as dialog; interrupted-switch recovery on boot; loadout A→B swap syncs outgoing then activates incoming (no vanilla round-trip); case-variant path canonicalization (Linux: treat case-sensitively but detect conflicts — scenario ported).
 
-- **Screen stack + back navigation** replaces Workspace/Panel/Tab. A `Screen` = a Terminal.Gui root view + a view-model-ish presenter class that subscribes to services (DynamicData/R3 pipelines reused verbatim; `.OnUI()` hops become TUI-refresh scheduling on the Terminal.Gui main loop).
-- **Two modal primitives** (per Analysis 03 §b item 20 — everything funnels through these):
-  - `Task<DialogResult> PromptAsync(DialogSpec)` — buttons (+input field), maps `DialogButtonDefinition` semantics (Accept/Reject/Destructive/Primary).
-  - `Task<T> OverlayAsync<T>(overlaySpec)` — blocking full-screen overlay (login URL display, manual download, confirmations with detail tables).
-- **Global chrome:** command bar (F-keys: Help, Settings, Messages, Quit…), status line (login state, active jobs summary, rate-limit budget from `HttpTrafficMonitor`), message log screen fed by `IEventBus` (`CliMessages`, `OAuthMessages`) + NLog warnings/errors — replaces toasts.
-- **Navigation contexts:** Home (games/loadouts), Loadout (library, mods, collections, diagnostics, apply/launch footer), Downloads — mirroring the GUI's three left menus as a context-sensitive side list or command palette (`Ctrl+P`-style fuzzy finder over screens+actions, cheap to build on Terminal.Gui and a genuine TUI UX win).
-- **Data grid strategy:** wrap `CompositeItemModel<TKey>` component dictionaries (Analysis 03 §c) into Terminal.Gui `TableView` rows: components → columns (Name/Version/Size/Date/status glyphs ✓/✗/⚠), message subjects → row actions. This preserves the GUI's provider/column architecture and keeps the extracted query services UI-model-free.
-- **Progress:** a dockable jobs panel bound to `IJobMonitor.GetObservableChangeSet<T>()` + `IDownloadsService.AllDownloads` (`DownloadInfo` is literally a row model). Inline `ProgressBar`s on screens for foreground operations; pause/resume/cancel keys mapped to `IJobMonitor` ops.
-- **Toolkit isolation:** all Terminal.Gui types stay behind `Shell/` + `Widgets/` interfaces (`IScreenHost`, `IDialogService`, `ITableView<T>`, `IProgressSink`). Screens/presenters never import Terminal.Gui directly. This contains v2 API churn (Risk R3) and keeps presenters unit-testable.
+## 4. Screen map (Bubble Tea; parity checklist = Analysis 03)
 
-## 4. Screen map (19 GUI pages → TUI screens)
+Shell = screen stack + persistent chrome (status line: login, jobs summary, rate budget; F-key command bar; `Ctrl+P` palette; `Ctrl+L` message log fed by an in-app event bus — CliMessages/OAuthMessages analog).
 
-| GUI page | TUI screen | Phase | Notes |
-|---|---|---|---|
-| My Games | `GamesScreen` | 2 | detected installs grid; Manage/Remove via `IGameManagementWorkflow`; supported-games browse list |
-| My Loadouts | `LoadoutsScreen` | 2 | per-game sections; create/clone/delete; "applied" badge |
-| (Apply control) | persistent footer on Loadout screens | 2 | Apply (Synchronize) + status + Launch + Recognize-version; diff-preview shortcut |
-| Loadout (mods) | `LoadoutModsScreen` | 2/3 | items table, enable/disable toggles via `ILoadoutItemWorkflow`, uninstall, move-to-collection |
-| Library | `LibraryScreen` | 3 | mods tab via `ILibraryDataQueries`; search/filter; install actions; add-from-path/link prompts |
-| (FOMOD wizard) | `GuidedInstallerScreen` (overlay) | 3 | `TuiGuidedInstaller : IGuidedInstaller` — Terminal.Gui Wizard or list+radio/checkbox per step |
-| Collection Download | `CollectionInstallScreen` | 4 | required/optional tabs, per-item + bulk actions, live status via `CollectionDownloadStatus` observables, manual-download overlay |
-| Collection (read-only) | `CollectionDetailScreen` | 4 | metadata + enable/uninstall/update-revision; "make editable copy" |
-| Downloads | `DownloadsScreen` | 4 | `DownloadInfo` table + bulk controls |
-| Diagnostics list/details | `DiagnosticsScreen` | 5 | severity filter keys; PlainText `IDiagnosticWriter` render |
-| Apply Diff | `DiffScreen` | 5 | `FileDiffTree` render |
-| Sorting: load order + conflicts | `SortOrderScreen`, `ConflictsScreen` | 5 | move up/down keys → `MoveItemDelta`/`ResolveFileConflicts` |
-| Loadout Group Files / External Changes | `GroupFilesScreen` | 5 | tree + open-in-$EDITOR + delete via `IFileEditWorkflow`/`ILoadoutItemWorkflow` |
-| Text Editor | (defer: `$EDITOR` round-trip) | 5/defer | extract → edit → re-ingest via existing save service |
-| Settings | `SettingsScreen` | 5 | data-driven from `ISettingsManager.Configs` metadata; 3 widget types |
-| Home Dashboard | `HomeScreen` (simple) | 2 | recent games + activity list (same queries), optional |
-| Changelog | (drop; `--changelog` verb optional) | — | |
-| New Tab | (n/a — command palette) | — | |
-| Dev ×3 | (drop; keep dev verbs) | — | |
+| Screen | Phase | Domain services consumed |
+|---|---|---|
+| Home (recent games/activity) | 2 | store queries |
+| Games (detect/manage/remove; external-changes prompt) | 2 | detect, loadout, sync |
+| Loadouts (create/clone/delete) | 2 | loadout, jobs |
+| Loadout footer (Apply/status/Launch/Recognize/Diff) | 2 | sync, platform launch, jobs, hashdb recognizer |
+| Mods-in-loadout (toggle/uninstall/move; collection locks) | 2 | loadout rules (spec: `HandleToggleItemEnabledState`) |
+| Library (table, search, install actions, add-from-path/link) | 3 | library, sources |
+| Downloads (progress rows, pause/resume/cancel, bulk) | 3 | download, jobs |
+| FOMOD wizard (overlay) | 4 | games/fomod — radio/checkbox per group-type, Required locked, validator ported, Percent bar, images→text (Q: deferred kitty/sixel) |
+| Login overlay (URL + open-browser + paste-callback + API-key; session-expired re-prompt; GOG later) | 3 | sources/nexus OAuth |
+| Collection install (required/optional, bulk, manual-download w/ MD5 verify, live statuses) | 6 | collection, download |
+| Collection detail (enable/uninstall/update-rev/editable-copy) | 6 | collection |
+| Sort order / Conflicts (move keys → resolver calls) | 5 | bethesda sort, conflict priorities |
+| Diagnostics (severity filters, plaintext details) | 5 | diagnosis |
+| Revisions (list/diff/revert) | 5 | journal |
+| Settings (data-driven: toggle/combo/path; restart flags) | 5 | config |
+| Messages log | 2 | event bus |
 
-## 5. The three seams (new code, small surface)
+**Two modal primitives** cover every interactive flow (Analysis 03 §b20): `Prompt(spec) → (buttonID, inputText)` and `Overlay(model)` (blocking, hosts login/wizard/manual-download).
 
-1. **`TuiGuidedInstaller : IGuidedInstaller`** (`Abstractions.GuidedInstallers` contract is pure data — Analysis 04 §3.3): per step render Name + groups; radio for ExactlyOne/AtMostOne, checkbox for Any/AtLeastOne; Required locked-checked, Disabled greyed; validation via `GuidedInstallationStepValidator` (reused pure functions); Back/Next/Cancel keys → `UserChoice`; `Percent` → progress bar; `OptionImage` ignored v0.1 (show HoverText/Description instead). Registered in place of `AddGuidedInstallerUi()`. **~150–300 lines.**
-2. **`TuiLoginFlow`**: wraps `ILoginManager`/`IOAuthJob.LoginUriSubject` — overlay shows the authorize URL (clickable where supported + copyable), attempts `IOSInterop.OpenUri`, and offers "paste callback URL" input feeding `OAuth.AddUrl`/`protocol-invoke` for headless/SSH sessions; 3-min timeout surfaced; session-expired EventBus message re-opens the flow; API-key path via existing `nexus-api-key` verb/settings. GOG identical shape (`IClient.AuthUrl`); Steam QR already ASCII.
-3. **`TuiAdvancedInstallerHandler : IAdvancedInstallerHandler`** (deferred): two-pane tree mapping (archive entries ↔ suggested game locations from the existing suggestion logic), producing `DeploymentData`. Until built, `AdvancedManualInstaller` returns `NotSupported` and the TUI shows the reason string.
+## 5. Protocol links & single instance (D11)
 
-## 6. Non-goals / explicit boundaries
+```
+browser nxm://… → xdg → apocrypha-tui <url>
+  second instance: connect $XDG_RUNTIME_DIR/apocrypha.sock → send {type:"url", url} → await ack → exit 0
+  no socket: flock lockfile → become instance → handle inline (or start TUI + queue)
+running TUI: socket server goroutine → url → protocol.Router (nxm oauth-callback | nxm mod | nxm collection |
+  ror2mm | gog-auth | protocol-test) → sources handlers → event bus → status/toast in UI
+```
+Registration guards ported from `LinuxInterop.Protocol.cs` (Analysis 05 §6): only from installed paths/AppImage; wrapper-script escaping hack kept if xdg-utils bug still bites; self-test URL type retained.
 
-- No changes to MnemonicDB models or schema (D5). No core algorithm rewrites (synchronizer, GC, installers stay byte-identical).
-- No extension of the TCP render-proxy protocol (D3-B makes it unnecessary; one-shot verb proxying stays as-is).
-- No System.CommandLine upgrade during this rework (beta4 pin stays; isolated to `SingleProcess`).
-- Windows/macOS support: out of scope (Linux-first parity with upstream).
+## 6. What is explicitly NOT in the Go app (v0.1)
+
+Daemon/RPC (D1), Nx archives & MnemonicDB (D5/D6), Steam QR login + CDN indexing + GOG/EGS (D10), Wave-2 games (D9), advanced manual installer UI (Q5 — clear NotSupported-style message + extract-to-folder escape hatch), image rendering (FOMOD previews → text; optional kitty/sixel later), workspace/panel grid, Windows support, collection *publishing* (read/install first), localization (English-only v0.1; C# had 8 locales — revisit).
+
+## 7. Key third-party dependencies (pinned; verified Sep 2026)
+
+`charm.land/bubbletea/v2` + bubbles/v2 + lipgloss/v2 · `modernc.org/sqlite` · `golang-migrate` · `klauspost/compress` (zstd) · `bodgit/sevenzip` v1.6.4 · `nwaples/rardecode` (or todyl fork) · `genqlient` (+ `graphql` doc harvest) · `google.golang.org/protobuf` (vendored SteamKit depot-manifest protos) · `zalando/go-keyring` (Q4) · `spf13/cobra` (verbs) · `goreleaser` + `nfpm` + `appimagetool` · `teatest` (UI tests) · `golangci-lint`.

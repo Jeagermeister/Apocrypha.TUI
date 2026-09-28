@@ -1,107 +1,102 @@
-# Plan 05 — Working Backlog (task-level)
+# Plan 05 — Working Backlog (Go Rewrite)
 
-> Checkbox-format working list. File paths cite the *Apocrypha* repo (`/home/sirjeager/Source/Apocrypha`) for Phases 0; TUI repo paths for Phases 1+. Keep this file updated as work proceeds — it is the living task list; [`03-Roadmap-and-Phases.md`](03-Roadmap-and-Phases.md) holds the gates/milestones.
+> Living task list. "Spec:" cites the C# reference in `/home/sirjeager/Source/Apocrypha` (via the analysis docs) that defines the behavior to port. Checkboxes are the source of truth for progress; gates/milestones live in [`03-Roadmap-and-Phases.md`](03-Roadmap-and-Phases.md).
 
-## Phase 0 — Decouple & Extract (Apocrypha repo, branch e.g. `tui-decoupling`)
+## Phase 0 — Foundations
 
-### 0.1–0.4 Dependency leak cuts
-- [ ] 0.1 Relocate `Language.Downloads_UnknownDownload` (used at `src/Apocrypha.Library/DownloadsService.cs:9,281,285`) into a non-UI resource or constant; remove `App.UI` ref from `src/Apocrypha.Library/Apocrypha.Library.csproj:8`.
-- [ ] 0.2 Move `SectionDescriptor` (and needed icon abstraction or drop `IconFunc`) from `Apocrypha.UI.Sdk/Settings/` into `Apocrypha.Sdk/Settings/`; update `src/Apocrypha.Backend/ServiceExtensions.cs:110-140`; remove `UI.Sdk` ref from `Apocrypha.Backend.csproj:7`. Keep GUI settings page working (it consumes the same descriptor).
-- [ ] 0.3 Remove unused `UI.Sdk` ref: `src/Apocrypha.Games.RedEngine/Apocrypha.Games.RedEngine.csproj:12`.
-- [ ] 0.4 Move `AddDiagnosticWriter` (`src/Apocrypha.App.UI/DiagnosticSystem/`) to `Abstractions.Games.Diagnostics` or DataModel; update `tests/Games/Apocrypha.Games.TestFramework/ALoadoutDiagnosticEmitterTest.cs:8`; remove `App.UI` ref from `Apocrypha.Games.TestFramework.csproj:9`.
-- [ ] 0.4b (optional hygiene) Remove dead `IDownloadProtocolHandler` (`src/Apocrypha.App.Cli/Types/`), the `WithProgress<T>(token, fn)` stub (`Abstractions.Cli/RendererExtensions.cs:144-148`), unused `isUserLogged` (`NxmIpcProtocolHandler.cs:70`).
-- [ ] Gate grep: no `Apocrypha.*` (non-UI) csproj references any `*.UI*` project.
+- [ ] 0.0 Repo scaffolding: `go.mod` (module `github.com/Jeagermeister/Apocrypha.TUI`), `cmd/apocrypha-tui/`, `internal/` tree per Plan 02 §1, Taskfile, `.editorconfig`, GPL-3.0 header boilerplate + provenance NOTICE (derivative-of Apocrypha/NMA lineage).
+- [ ] 0.0b CI: `.gitea/workflows/ci.yaml` — build, `go vet`, golangci-lint, `go test ./... -race`, golden-guard step, "tests actually ran" check (test output count > 0); GoReleaser dry-run job.
+- [ ] 0.1 `internal/config`: TOML load/save under `$XDG_CONFIG_HOME/apocrypha-tui/`; settings inventory ported from Analysis 03 §Settings (drop GUI-only entries: language/window-behavior; keep: storage paths, max-parallel-downloads, diagnostics sensitivity, log level, experimental toggles); slog setup (file + level setting).
+- [ ] 0.2 `internal/store/db`: modernc sqlite open (WAL, busy_timeout, foreign_keys), golang-migrate embed, **schema-fingerprint golden test** (dump `sqlite_master` → testdata golden; spec: C# `SchemaFailsafes` discipline).
+- [ ] 0.3 `internal/store/journal`: schema per Plan 02 §2; API: `BeginRevision(label) → Tx`, `Tx.Put/Del`, `Commit`, `ListRevisions`, `Diff(a,b)`, `Revert(toRev)` (inverse-apply); tests: round-trip, revert-after-multi-ops, concurrent readers.
+- [ ] 0.4 `internal/store/cas`: `Ingest(io.Reader) → (sha256, size)` streaming zstd write; `Open(hash)`, `ExportTo(hash, path)`; `AddRef/ReleaseRef(kind,id)`; GC: sweep unreferenced (mark phase from SQLite refs, TOCTOU re-check before delete — spec: `RunGarbageCollector.cs:25-74` semantics); tests: dedup, GC safety, corrupt-blob detection.
+- [ ] 0.5 `internal/jobs`: `Monitor.Submit(ctx, def) (Job, <-chan Event)`; states Created/Running/Paused/Completed/Cancelled/Failed (spec: `Sdk/Jobs/JobStatus.cs`); percent + rate + status-message channels; pause/resume honored by cooperative defs; group support (collection-install parent job); race-tested.
+- [ ] 0.6 `internal/extract`: `Sniff(header) → format` (spec: `SignatureChecker`); readers: stdlib zip/tar+gz, `bodgit/sevenzip`, `rardecode`; unified `fs.FS` façade; nested-archive recursion policy (spec: `AddLibraryFileJob.AnalyzeFile :81-123` — recurse .7z/.rar/.zip/.dat); temp-dir manager under `$XDG_STATE_HOME/apocrypha-tui/temp` (spec: `IFileExtractorSettings.cs:30-46` rationale — not /tmp); `7zz` fallback path (bundled binary resolution + `UseSystemExtractor` setting); **CI gate: extract the harvested `TestCasesPacked` corpus byte-identically**.
+- [ ] 0.7 Harvest commit (provenance-tagged, see R12):
+  - `testdata/fomod/` ← `tests/Games/Apocrypha.Games.FOMOD.Tests/TestCases{,Packed}/`
+  - `testdata/sync-scenarios/` ← catalog derived from `tests/Apocrypha.DataModel.Synchronizer.Tests/*.verified.md` (as written scenario specs)
+  - `testdata/steam/` ← sample `libraryfolders.vdf`, `appmanifest_*.acf`, depotcache `.manifest` (capture from own machine)
+  - `assets/graphql/` ← `src/Apocrypha.Networking.NexusWebApi/GraphQL/*.graphql`
+  - `assets/bepinex/` ← `src/Apocrypha.Games.BepInEx/Assets/{ecosystem-schema.json,bepinex-nexus-ids.json}`
+  - `assets/bethesda/stop-patterns.md` ← regex lists from `Games.CreationEngine/{Fallout4,SkyrimSE}/*.cs`
+  - `testdata/regpatch/` ← winhttp `user.reg` fixtures from BepInEx tests
+  - `LICENSES/` + NOTICES entries for each (GPL fixtures, MIT protos later, r2modman schema license)
+- [ ] **G0 gate review**
 
-### 0.5 Mod-update workflow extraction (largest item — do first among extractions)
-- [ ] 0.5a Write characterization tests against current behavior via `LibraryViewModel` internals or thin seams (use offline fakes: `IModUpdateService`, `ILibraryService`, `NexusModsLibrary`; networked paths rely on the nightly lane).
-- [ ] 0.5b Create `src/Apocrypha.Workflows/` (new headless project, refs Abstractions + DataModel only) with `IModUpdateWorkflow`: `UpdateSelectedAsync(items, opts{KeepOld, MultiCollectionPolicy})`, `UpdateAllAsync(loadout/game scope)`, `RetryFailedAsync`, hide/show-update filter ops (rules from `LibraryViewModel.cs:482-856,902-964,1120-1216`).
-- [ ] 0.5c Move `ProcessDownloadsInParallel` (semaphore + `TemporaryFileManager` usage, `:702`) and `RemoveOldLibraryItemsIfNotInReadOnlyCollections` (`:1216`) into the service.
-- [ ] 0.5d Refactor `LibraryViewModel` to call the workflow; dialogs remain in the VM (policy callbacks injected: service returns "needs decision" results, VM/TUI resolves via prompt).
-- [ ] 0.5e Collection-link→revision→nxm handoff (`:346-399`) + mod.io link/key flow (`:275-336`) → `ILinkImportWorkflow` (same project).
+## Phase 1 — Synchronizer & Detection (test-first)
 
-### 0.6 Loadout-item workflow
-- [ ] Extract `HandleToggleItemEnabledState` (`LoadoutViewModel.cs:737-812`), `HandleUninstallItem` (`:890-913`), `HandleMoveToCollection` gating, and `CollectionLeftMenuItemViewModel` disabled-tx writes → `ILoadoutItemWorkflow`.
-- [ ] Move `RequiredDependencyEnabler.cs` (pure BFS) to `Abstractions.NexusModsLibrary` or Workflows; add unit tests.
+- [ ] 1.1 `internal/games/detect`: VDF key-value parser (hand-rolled, fixture-tested); `libraryfolders.vdf` → library roots; `appmanifest_<appid>.acf` → installed games (StateFlags FullyInstalled filter — spec: `SteamLocator.cs:52-59`); Proton prefix = `steamapps/compatdata/<appid>/pfx`; depotcache root capture; `platform/linux`: `steam://run/<appid>//<args>/` launch via xdg-open + wait-for-`reaper` (spec: `RunGameTool.cs:64-78,172-204`); direct-launch + preloader-chain tracking (spec: `:88-130`).
+- [ ] 1.2 `internal/sync/indexer`: parallel walk (bounded), sha256+size+mtime → `disk_state`; per-game skip patterns (saves/ini — spec: game modules' `IsIgnoredBackupPath`); incremental re-index by mtime+size; record GB/s perf note (feeds D6 hash decision).
+- [ ] 1.3 `internal/sync/rules`: `Signature` bitset + `Action` set + `classify()` pure func — **port the full `Rules/ActionMapping.cs` table**; exhaustive table-driven tests (every reachable signature).
+- [ ] 1.4 `internal/sync/scenarios_test.go` (write BEFORE 1.5): temp-dir game fixtures per harvested catalog — external-changes ingest; user-edit preservation; interrupted-switch recovery (kill marker); case-variant conflicts; A→B swap (no vanilla round-trip); reset-to-vanilla; vanished-files guard (mass-delete refusal); exe-in-use typed error; deleted-file reification.
+- [ ] 1.5 `internal/sync/executor`: desired-state builder (winning files per priority, intrinsic files hook, reified deletes, hashdb game files hook); actions in canonical order; journal tx wrapping; `switch_in_progress` marker set→cleared atomically; backup-before-delete → CAS; post-commit: empty-dir cleanup + coalesced GC (2-min); diff-preview API (`LoadoutToDiskDiff` → FileDiffTree analog).
+- [ ] 1.6 `internal/domain/loadout`: CRUD (create = default group + game-files group + overrides group — spec: `LoadoutManager.cs:116-128`), clone (entity remap!), delete (+GC mode), activate/deactivate; items/groups/files repos on journal; enable/disable rules incl. collection-required lock + disabled-parent rule (spec: `HandleToggleItemEnabledState :737-812`); uninstall/move-to-collection; conflict priorities (winner/loser) + `ResolveFileConflicts` semantics; cobra debug verbs (`loadout list/sync/revert/revisions`, `game list/manage`, `status`) — these double as the headless G1 harness.
+- [ ] 1.7 Launch integration: `IToolManager` analog = sync → run → re-sync/ingest external changes (spec: `DataModel/ToolManager.cs`).
+- [ ] **G1 gate: scripted headless walkthrough on a real Steam game (record the session in docs/ as the keystone artifact)**
 
-### 0.7 Game-management workflow
-- [ ] Extract `MyGamesViewModel` ManageGame / `GetExternalChangesItems` / `CleanGameFolder` / `RemoveGame` (`:132,259,272,326,360`) → `IGameManagementWorkflow`; keep the 3-way dialog in the presentation layer via a decision-callback.
+## Phase 2 — TUI Shell & MVP (v0.1.0)
 
-### 0.8 Collection workflow
-- [ ] Extract publish/visibility/draft-upload/upload-publish/rename/`UpdateCollectionInfo` (`LoadoutViewModel.cs:165,247-308,387-408,915-927`) → `ICollectionWorkflow` (wraps `CollectionCreator`).
-- [ ] Extract `CollectionDeleteHelpers` can-delete rules → workflow; leave page-replacement in GUI.
+- [ ] 2.1 Spike (D4 gate): `ui/widgets/table` virtualized (windowed render over paged queries, 10k rows, sorting/filtering/selection); tree widget; record decision (Bubble Tea stay vs tview fallback) in D4.
+- [ ] 2.2 `ui/shell`: router/screen-stack model, keymap registry, command bar (F-keys), `Ctrl+P` palette (fuzzy over screens+actions), `Ctrl+L` message log (in-app event bus: Go channel hub — CliMessages/OAuthMessages analog), status line (login, active jobs, rate budget), **dialog primitive** `Prompt(spec)→(button,input)` + **overlay primitive** (spec: Analysis 03 §b20 — the only two modal shapes needed); teatest harness.
+- [ ] 2.3 `ui/widgets/jobs`: monitor→tea.Msg bridge (goroutine pump), progress panel (multi-row: name/percent/rate/ETA), inline bar component; pause/resume/cancel keys.
+- [ ] 2.4 Screens: Home (recent+activity queries), Games (detected grid; manage → create-loadout job w/ progress; external-changes 3-way prompt; remove/unmanage confirm w/ stats), Loadouts (cards→list; create/clone/delete), LoadoutMods (toggle/uninstall/move), Apply footer (Apply w/ phase status, diff preview screen, Launch w/ running state, recognize placeholder→5.5).
+- [ ] 2.5 Library v1 + `domain/library`: add-from-path (file prompt widget) → ingest job (extract→CAS→archive entries, spec `AddLibraryFileJob`) → installer chain (`Installer` iface: `Success|NotSupported(reason)`, sub-tx semantics — spec `InstallLoadoutItemJob.ExecuteInstallersAsync :104-149`) → **Generic pattern-match installer** (spec: `GenericPatternMatchInstaller` + `InstallFolderTarget`); library table screen (name/version/size/installed-in/actions, search filter); delete w/ in-use warning (port `LibraryItemDeleteWarningDetector` semantics).
+- [ ] 2.6 Single instance: flock lockfile + `$XDG_RUNTIME_DIR/apocrypha.sock`; second-instance argv/URL forward + ack + exit; friendly "already running" error paths.
+- [ ] 2.7 Packaging v0.1: GoReleaser tar.gz + checksums; `.desktop` file + icons (no auto-registration yet — explicit `associate-nxm` verb, spec: `ProtocolVerbs.cs:24`); tag **v0.1.0**.
+- [ ] **G2 demo script recorded**
 
-### 0.9 Remaining relocations
-- [ ] `LibraryItemDeleteWarningDetector`, `LibraryDuplicateFinder`, `LibraryItemRemover` (`App.UI/Pages/Library/`) → `ILibraryMaintenance`.
-- [ ] `FileConflictsViewModel` query/resolution half (`:197-462`) → `IConflictQueries` (keep DuckDB SQL).
-- [ ] `LoadoutItemGroupHelpers` (raw tx file/folder removal) → workflow.
-- [ ] Shared visible-loadouts query (dedupe 5 copies: Spine/MyGames/MyLoadouts/DownloadsLeftMenu/HomeDashboard) → one extension method.
-- [ ] Data providers (`App.UI/Services.cs:307-324` registrations + `Pages/*DataProvider.cs`) → `ILibraryDataQueries` (return plain row models, not `CompositeItemModel`).
-- [ ] `ExperimentalSettings` (`App.UI/Settings/`) → Sdk or Backend (it gates headless behavior).
-- [ ] `TextEditorPageViewModel.SaveCommand` logic (`:85-113`) → `IFileEditWorkflow`; `ManualDownloadRequiredOverlay.CommandAddFile` verify/rollback (`:82-119`) → collection workflow.
-- [ ] 0.10 Tag `tui-seed-v0`; write handoff note `docs/TUI-SEED.md`.
+## Phase 3 — Nexus & Downloads
 
-## Phase 1 — Seed & Strip (Apocrypha.TUI repo)
+- [ ] 3.1 `sources/nexus/auth`: PKCE (S256, base64-UUID verifier), authorize URL build (client `nma`, scope `openid profile email`, `users.nexusmods.com/oauth/authorize`), state match, token exchange `{OAuthUrl}/token`, 3-min window; JWT-ish token store (Q4: keyring-or-SQLite); refresh under mutex w/ double-check + rotate; session-expired → event bus (spec: Analysis 05 §1.1 line-cites); env overrides (`NMA_*` analog); API-key mode (`NEXUS_API_KEY` env + setting).
+- [ ] 3.2 UI: login overlay (URL display, `xdg-open` attempt, copy, **paste-callback input** → same code path as socket handoff, SSH-tested); session-expired re-prompt; logout.
+- [ ] 3.3 `sources/protocol`: NXM URL parser (types: oauth-callback, gog-auth, mod, collection, protocol-test — spec: `NXMUrl.cs:19-116`); router → handlers; xdg registration w/ guards (installed-path check replaces apphost check; wrapper-script escaping hack ported; `update-desktop-database` + `xdg-settings` calls; remove stale entries) (spec: `LinuxInterop.Protocol.cs:17-236`); socket handoff wired to router.
+- [ ] 3.4 `sources/nexus/client`: REST v1 (validate, userinfo, download links premium/free NXMKey+expiry, collection links, `updated.json`) + genqlient codegen from harvested `.graphql`; AUP headers; rate-budget parse (`x-rl-*`) → status line + warn thresholds (spec: `ResponseMetadata.cs:50-87`, `HttpTrafficMonitor` semantics); mod-page/file metadata tables + upsert (GetOrAddModPage semantics).
+- [ ] 3.5 `internal/download`: HEAD probe (Content-Length/ETag/Accept-Ranges), GET w/ Range+If-Range, 200-after-partial reset, short-body reject, Polly-style retry ×3 exp-backoff+jitter; pause/resume persisted state; traffic monitor counters; Downloads screen (rows: name/game/size/progress/rate/status; row+bulk pause/resume/cancel; per-game filter; completed view — spec: `DownloadInfo` field-for-field).
+- [ ] 3.6 NXM mod download flow: dedupe check, managed-game requirement, temp dest → ingest → library (spec: `NxmIpcProtocolHandler.HandleModUrl :152-208`); Library v2 columns (source metadata, update badges via `updated.json` cache-diff — port `PerFeedCacheUpdater` semantics + fuzzy version match).
+- [ ] 3.7 Mod-update workflow: check-updates (cooldown 30 s), update selected/all, keep-old option, replace-linked-in-all-loadouts semantics, old-item cleanup vs read-only collections, retry-failed prompt, hide/show-updates filter (spec: Analysis 03 flow 11 + `LibraryViewModel` cites — the extracted-workflow spec).
+- [ ] **G3: browser one-click → resumable download → install → apply**
 
-- [ ] 1.1 `git clone ../Apocrypha Apocrypha.TUI && cd Apocrypha.TUI && git remote rename origin upstream && git remote add origin <new> && git checkout -b main tui-seed-v0`; commit the `Work/` folder.
-- [ ] 1.2 Strip commit:
-  - delete `src/{Apocrypha.App.UI, Apocrypha.UI, Apocrypha.UI.Sdk, Apocrypha.Themes.NexusFluentDark, Apocrypha.Games.FOMOD.UI, Apocrypha.Games.AdvancedInstaller.UI}`
-  - delete `tests/{Apocrypha.UI.Tests, Games/Apocrypha.Games.AdvancedInstaller.UI.Tests}`
-  - rework `src/Apocrypha.App` → keep as thin shared host lib OR fold into new `src/Apocrypha.Tui` (repurposed from empty `Apocrypha.Cli` slot; rename in sln)
-  - prune `Directory.Packages.props`: Avalonia.*, TreeDataGrid, SkiaSharp, LiveCharts, Markdown.Avalonia, ReactiveUI.Fody, Projektanker.* (keep Spectre, MemoryPack, System.CommandLine)
-  - remove GUI-only settings/registrations; keep `SingleProcess`, `ProxyConsole`, `App.Cli` untouched
-- [ ] 1.3 Host: `Apocrypha.Tui/Program.cs` per Plan 02 §2 (copy semantics from `Apocrypha.App/Program.cs:43-133`); `Composition/AddTuiApp.cs`; friendly `SingleProcessLockException` handling (R5); **host-composition smoke test** (full resolve + migrations on in-memory DB; TypeFinder-completeness analog).
-- [ ] 1.4 Terminal.Gui spike: pin exact v2.x version in `Directory.Packages.props`; `Shell/{ScreenStack, CommandBar, StatusLine, DialogService, OverlayHost}`; fake-driver test harness; validate: TableView w/ 10k rows, TreeView, Wizard, MessageBox, file dialog. **Spike gate → confirm D2 or trigger fallback (R3).**
-- [ ] 1.5 CI: adapt `.gitea/workflows/ci.yaml` paths + guards; GitHub release workflow (PupNet) dry-run; README badge cleanup.
+## Phase 4 — FOMOD & Bethesda
 
-## Phase 2 — Shell & Core Loop
+- [ ] 4.1 `games/fomod/sanitize` + tests FIRST: destination sanitizer (strip roots, `..`, dot/space segments) w/ ported theory vectors (spec: `FomodXmlInstaller.cs:219-245` + tests); archive-prefix resolution + path normalization (`FixScript`/`FixPath` semantics).
+- [ ] 4.2 `games/fomod/engine`: `ModuleConfig.xml` + `config.xml` parse (encoding/xml, lenient mode); step/group/option model matching `GuidedInstallationStep` contract shape (group types Any/AtLeastOne/AtMostOne/ExactlyOne; option types Available/Required/PreSelected/Disabled); conditional flags (`flagDependency`/`flagValue`, plugin checks via injected reader), priority sorting, image refs captured-but-unused; instruction generation → copy list; golden tests vs harvested fixtures (generate expected outputs by running the C# test suite once — record procedure in testdata/README).
+- [ ] 4.3 UI: FOMOD wizard overlay (step header + progress, group widgets per type, Required locked, description/hover text panes, Back/Next/Cancel, validation via ported `ValidateStepSelections`); **preset/defaults mode** (recorded choices JSON — collections dependency; spec: `PresetGuidedInstaller` incl. `ApplyDefaultsAndRepair`).
+- [ ] 4.4 `games/bethesda`: TES4/HEDR parser + MAST masters + light-plugin (ESL-flag) detection — fixtures from real mods, cross-validate vs Mutagen output (procedure doc); game defs SkyrimSE/FO4 (locations, primary files, known-DLC lists — spec: `Games.CreationEngine`); stop-pattern installer config (harvested); plugins.txt + DLC list intrinsic files (deterministic ordering — spec: CODE_REVIEW_FIXES note); SKSE/F4SE-aware launch; My-Games-or-fallback Linux path handling (spec: `KnownPaths.cs:15-44`).
+- [ ] 4.5 Diagnostics: template registry (id/severity/summary/details w/ typed placeholders — spec: generator-emitted shapes); emitters: missing-master, engine-limits (MaxGeneralArchives etc.), save-breaking-change; PlainText renderer; Diagnostics screen (severity filters, detail view).
+- [ ] 4.6 Sort order: plugin variety (curated + rule-based subset), move up/down/top/bottom/page + multi-select, direction toggle, winner display; conflicts screen (per-path winners/losers from priority groups, resolve actions); persistence in `sort_orders`.
+- [ ] **G4: real Skyrim SE modlist walkthrough recorded**
 
-- [ ] 2.1 `Screens/Home` (recent games + activity; reuse HomeDashboard queries via `ILibraryDataQueries`).
-- [ ] 2.2 `Screens/Games` + manage/remove/external-changes prompts (`IGameManagementWorkflow`); supported-games browse (search over `IEnumerable<IGameData>`).
-- [ ] 2.3 `Screens/Loadouts` + create/clone/delete (`ILoadoutManager`, `CreateLoadoutJob` progress).
-- [ ] 2.4 Apply footer widget: `ISynchronizerService.Synchronize` + `SynchronizeLoadoutJob.StatusMessage`; `ExecutableInUseException` dialog; `GetApplyDiffTree` preview; Launch via `IToolManager.RunTool(IRunGameTool)` + running-state poll (mirror `GameRunningTracker`); recognize-version via `ILocalGameVersionRecognizer.RecognizeInBackground` + job progress.
-- [ ] 2.5 Jobs panel (`IJobMonitor.GetObservableChangeSet`), status line (login state, aggregate download %, `HttpTrafficMonitor` budget), message log screen (`IEventBus` `CliMessages`/`OAuthMessages` + NLog warnings).
-- [ ] 2.6 `Screens/LoadoutMods` (list + toggle/uninstall/move via `ILoadoutItemWorkflow`; collection-required locks).
-- [ ] G2 scripted demo + fake-driver tests for navigation/apply/launch.
+## Phase 5 — Thunderstore/BepInEx & Parity
 
-## Phase 3 — Library & Install
+- [ ] 5.1 `sources/thunderstore`: API client (per-package + bulk index, 10-min cache), `ror2mm://` parser/handler (settings-gated, in-flight dedupe, 8-wide parallel), dependency resolver **with the 12 ported scenarios** (floor semantics, >15-pkg index switch, 512 cap), download job subclass semantics (job-is-transfer), library metadata.
+- [ ] 5.2 `games/bepinex`: schema loader (harvested JSON → game registry entries + nexus-id map), `BepInExPackInstaller` + plugin router per `installRules` (spec: `InstallRuleRouter`), loader-pack routing, winhttp `user.reg` patcher (pure transform + backup + atomic write; fixtures ported), protontricks detection (native/flatpak) + command wrapping (spec: `GameToolRunner.cs:46-52`), launch tool; game-art: skip (text names; optional remote-icon cache later).
+- [ ] 5.3 `sources/modio`: api-key setting + first-use prompt, slug→id, `X-Modio-Platform: windows` quirk, expiring-URL re-resolution at download time, optional MD5 verify, URL-paste import.
+- [ ] 5.4 Parity closeout: Revisions screen (list/diff/revert UI over journal), Settings screen (data-driven 3-widget editor + restart flags), diff-preview screen polish, self-update checker (GitHub releases, installation-method asset match, skip-version), welcome/first-run note, `uninstall-app` verb analog (data-dir removal w/ confirm).
+- [ ] 5.5 `platform/linux/depotcache`: vendored SteamKit `DepotManifest` protos → protoc-gen-go; manifest discovery by id in depotcache (plaintext-filename assumption + fallback scan — spec: `LocalManifestReader.cs:9-21`); local file hasher (sha1 verify vs manifest, bounded parallel); recognizer job (byte-weighted progress, per-depot skip-if-recorded, cancel-safe/resumable, writes `hashdb` + version name — spec: `LocalGameVersionRecognizer.cs:120-218`); footer button + `recognize-game` verb; **hashdb feeds sync desired-state game files** (vanilla protection live).
+- [ ] **G5: parity checklist sign-off (walk Analysis 03 §a/§b item-by-item)**
 
-- [ ] 3.1 `Screens/Library` over `ILibraryDataQueries` (TableView columns: name/version/size/downloaded/installed-in/collections; search filter; "Install to:" collection selector via `LoadoutQueries2.MutableCollections`).
-- [ ] 3.2 Install → `ILoadoutManager.InstallItem` (installer choice when multiple; surface `NotSupported(reason)` incl. advanced-installer gap message).
-- [ ] 3.3 `Seams/TuiGuidedInstaller` + `Screens/GuidedInstaller` (step render per contract table in Analysis 04 §3.3; validator reuse; Percent bar; Cancel/Back/Next keys; `OptionImage` → text fallback note). Test with `tests/Games/Apocrypha.Games.FOMOD.Tests/TestCases/` fixtures via fake driver.
-- [ ] 3.4 Add-from-disk path prompt → `ILibraryService.AddLocalFile`; add-from-link (Nexus collection URL via `CollectionUrlParser`; mod.io via `ModIoUrls.TryParseModUrl` + key check → `modio set-api-key` equivalent settings write).
-- [ ] 3.5 `Screens/GroupFiles` (tree; delete via workflow; `open-in-$EDITOR`: extract from FileStore → edit → `IFileEditWorkflow.Save`).
+## Phase 6 — Collections
 
-## Phase 4 — Downloads, Collections, Links, Auth
+- [ ] 6.1 `domain/collection`: `collection.json` DTOs (CollectionRoot/Mod/ModSource/Choices/GamebryoPluginRules/UpdatePolicy — spec: `Abstractions.Collections/Json/`), manifest download via GraphQL revision queries, revision metadata tables, `GetOrAddRevision` semantics.
+- [ ] 6.2 Download orchestration: required/optional item sets, status model (NotDownloaded/Bundled/InLibrary/Installed) + live observable analog (channel feed), premium path (download-link API) vs non-premium (browser open + tracking), external HEAD-validated vs ManualOnly, **manual-download overlay** (expected MD5/size/instructions, path prompt, verify-on-import, mismatch cleanup), parallelism setting.
+- [ ] 6.3 Install orchestration: create disabled group → per-item installs (bundled: extract-from-manifest-archive; replicated: MD5→hash map; standard: installer chain; FOMOD: recorded `Choices` → preset mode) → plugin-state whitelist → load-order seeding → apply-download-rules → enable iff all-required; crash-stranded group sweep on start; BsDiff-patch support: **defer** (rare; document).
+- [ ] 6.4 UI: collection install wizard screen (tabs, per-item + bulk actions, live statuses, instructions plaintext render), detail screen (metadata, enable/uninstall, update-to-revision check, make-editable-copy), library "add collection from link" (URL parse → latest published revision → handoff), collection groups in LoadoutMods (read-only locks).
+- [ ] **G6: one-click collection end-to-end recorded**
 
-- [ ] 4.1 `Screens/Downloads` (`IDownloadsService.AllDownloads` → table w/ progress bars; pause/resume/cancel row + bulk; per-game filter).
-- [ ] 4.2 `Seams/TuiLoginFlow`: overlay w/ URL (open via `IOSInterop.OpenUri` + copy + paste-callback input → `OAuth.AddUrl` / `protocol-invoke -u`); 3-min timeout countdown; `OAuthMessages.SessionExpired` re-prompt; API-key entry (writes same settings as `nexus-api-key` verb); GOG (`IClient.AuthUrl`) same shape; Steam QR = surface existing `steam login` verb output. **Test both desktop and SSH-paste paths (R11).**
-- [ ] 4.3 `Screens/CollectionInstall` (required/optional tabs; per-item Download/Install/Manual; bulk download-required w/ premium check via `ILoginManager.EnsureLoggedIn`; live status from `CollectionDownloader.GetStatusObservable` + `DownloadedItemCountObservable`; manual-download overlay: expected MD5/size, browser open, path prompt, `AddLocalFile` verify, mismatch cleanup; markdown install-instructions → plain text render).
-- [ ] 4.4 `Screens/CollectionDetail` (metadata, enable/uninstall, update-to-revision check via `GetLastPublishedRevisionNumber`, make-editable-copy via `ICollectionWorkflow`).
-- [ ] 4.5 Protocol E2E: TUI registers `UriSchemeRegistration` on boot (unchanged service); verify browser→desktop-entry→client→TUI-main→EventBus status for `nxm://` mod + collection + `ror2mm://`; self-test screen for `nxm://protocol-test` (replaces GUI dev page).
+## Phase 7 — Hardening & v1.0.0
 
-## Phase 5 — Parity Features
+- [ ] 7.1 Perf harness: scripted timings (index 50 GB install, apply 300-mod loadout, A→B switch, 2 GB collection install, library ingest) on real data; budgets set + recorded; sha256-vs-xxhash decision finalized (D6).
+- [ ] 7.2 Robustness matrix: 100× boot/quit; kill -9 during {index, apply, ingest, GC, collection-install} × recovery assertions; socket races (two links at once); lockfile stale-PID handling.
+- [ ] 7.3 Packaging: AppImage recipe (appimagetool; libfuse2 doc note), .deb (nfpm), desktop-entry + icon install verified on clean VM (Fedora + Ubuntu + Arch images), **coexistence test with the C# Apocrypha installed** (scheme-ownership prompt/self-test), GoReleaser publish flow + GitHub release workflow.
+- [ ] 7.4 Docs: README (features, install, keyboard map), MIGRATING-FROM-APOCRYPHA.md (what carries over: nothing data-wise; games re-manage in minutes), ARCHITECTURE.md (from Plan 02, updated), CONTRIBUTING.md, CHANGELOG.md from v0.1.
+- [ ] 7.5 Self-update check live; version reporting (`--version`, status screen).
+- [ ] 7.6 **v1.0.0** tag + release.
 
-- [ ] 5.1 Updates screen/actions via `IModUpdateWorkflow` (selected/all/keep-old/hide-show/retry-failed; premium upsell = informational prompt).
-- [ ] 5.2 `Screens/SortOrder` (varieties from `game.SortOrderManager`; move up/down/top/bottom/page + multi-select → `MoveItemDelta`/`MoveItems`; direction toggle) and `Screens/Conflicts` (`IConflictQueries`; resolve winner/loser keys; per-path report view).
-- [ ] 5.3 `Screens/Diagnostics` (severity filter toggles; `DiagnosticManager.GetLoadoutDiagnostics` observable; PlainText writer details).
-- [ ] 5.4 `Screens/Settings` (enumerate `ISettingsManager.Configs` w/ `ContainerOptions`; 3 widgets; restart-required markers; sections from `Sdk/Settings/Sections.cs`).
-- [ ] 5.5 `Screens/Revisions` (`UndoService.RevisionsFor` table + `RevertTo` confirm).
-- [ ] 5.6 `Screens/Diff` polish (`FileDiffTree` render + refresh); self-update check (GitHub releases; skip-version setting; open-in-browser).
-- [ ] G5 parity checklist sign-off (walk Analysis 03 §a/§b item by item: ✅ / deferred-by-D7 / dropped-by-D7).
+## Standing engineering rules
 
-## Phase 6 — Hardening & Release
-
-- [ ] 6.1 Perf baseline: timing harness (loadout switch, apply, install+extract, library ingest) over a real-size datastore (mirror CODE_REVIEW_TODO item 27 guidance); compare vs GUI build; fix regressions.
-- [ ] 6.2 Fake-driver integration tests: navigation matrix, dialog primitive, FOMOD wizard happy/abandon paths, downloads table ops.
-- [ ] 6.3 Startup hardening: cold-start timing budget; 100× boot/quit loop; sync-file stale-entry + heartbeat-kill scenarios; `as-main` verb while TUI is Main.
-- [ ] 6.4 Packaging: PupNet AppImage+zip (`INSTALLATION_METHOD_*`), desktop entry + icon install under AppImage, protocol registration verification on clean VM, coexistence test with GUI install (R4), self-contained single-file publish check.
-- [ ] 6.5 Docs: README (features, keyboard map, install), MIGRATING-FROM-GUI.md, CONTRIBUTING (inherited + TUI notes), CHANGELOG.
-- [ ] 6.6 Release v0.1.0-alpha (draft → publish); announce/discord hooks inherited from release workflow.
-
-## Standing engineering rules (all phases)
-
-1. Screens call services; **no TxFunc/domain logic in `Apocrypha.Tui`** (CI grep gate, mirrors 0.9 spirit).
-2. Every extraction lands with tests *before* the old code is deleted.
-3. Schema fingerprint + "tests actually ran" CI guards are never disabled.
-4. `RequiresNetworking` traffic stays out of PR CI (nightly lane only).
-5. Decisions that deviate from this plan get appended to `01-Strategy-and-Decisions.md` (ADR-style) — no silent drift.
+1. **Spec-cite everything**: every ported behavior carries a comment `// spec: <path>:<lines> (Analysis NN §M)` back to the C# reference.
+2. **Tests land with features, never after** (R11); golden files for all parsers; `-race` on sync/jobs/download.
+3. `internal/ui` is the only package importing Bubble Tea (import-boundary lint in CI).
+4. No destructive disk op without a CAS backup or explicit user confirm (R1).
+5. Deviations from the plan get appended to `01-Strategy-and-Decisions.md` as new D-records — no silent drift.
+6. Dogfood: author's primary game installs run on the Go app from M2 (C# app kept as fallback until v1.0).

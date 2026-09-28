@@ -1,5 +1,7 @@
 # Analysis 01 — Architecture & Composition
 
+> **Status (2026-09-27, Go-rewrite revision):** this analysis of the C# reference implementation is the **functional specification** for the pure-Go rewrite — see [`../02-Plan/01-Strategy-and-Decisions.md`](../02-Plan/01-Strategy-and-Decisions.md). C# code is not reused; its documented behavior is.
+
 > Source: `/home/sirjeager/Source/Apocrypha`. Paths are relative to that repo root unless absolute.
 > Focus: solution structure, dependency graph, startup flow, DI, data model, headless-hosting verdict.
 
