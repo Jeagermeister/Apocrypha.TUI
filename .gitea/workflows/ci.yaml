@@ -1,0 +1,80 @@
+name: CI
+
+# Apocrypha.TUI's CI runs on the same self-hosted Gitea runner as Apocrypha
+# (`framework-desktop` act_runner, AWS EC2, tailnet-only).
+#
+# Disciplines inherited from the Apocrypha CI culture (see Work/01-Analysis/07):
+#   - Hard gates: build, vet, gofmt, tests, race detector.
+#   - "Verify tests actually ran": the Apocrypha pipeline once reported green with zero
+#     tests executed. Here the guard parses `go test -json` and fails if no individual
+#     test passed. A suite that silently stops running is worse than a red one.
+#   - Golden-file guards (schema fingerprint, extract corpus) are ordinary tests — they
+#     run inside the same gate and fail loudly on drift.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Print debug info
+        run: go version && go env GOOS GOARCH
+
+      - name: Build
+        run: CGO_ENABLED=0 go build -trimpath ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: gofmt check
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "::error::gofmt needed for:"; echo "$out"; exit 1
+          fi
+
+      - name: Test
+        run: |
+          set -o pipefail
+          go test -count=1 -json ./... | tee test-results.json
+
+      # Guard against a silently-skipped suite (the 2026-07-30 Apocrypha incident).
+      # Package-level "pass" lines are emitted even for packages with no tests, so the
+      # count is restricted to lines carrying a "Test" field: individual test cases only.
+      - name: Verify tests actually ran
+        run: |
+          passed=$(grep '"Test":' test-results.json | grep -c '"Action":"pass"' || true)
+          echo "individual tests passed: $passed"
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::No individual test results were produced - the suite did not execute"
+            exit 1
+          fi
+
+      - name: Race detector
+        run: go test -count=1 -race ./...
+
+      - name: golangci-lint (best-effort until installed on the runner)
+        run: |
+          if command -v golangci-lint >/dev/null 2>&1; then
+            golangci-lint run
+          else
+            echo "::warning::golangci-lint not installed on runner; skipping lint lane"
+          fi

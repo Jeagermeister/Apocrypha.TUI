@@ -1,13 +1,20 @@
-# .NET
-bin/
-obj/
-out/
-*.user
+# Build artifacts
+/bin/
+/dist/
 
-# IDE
+# Test / coverage output
+coverage.out
+test-results.json
+*.test
+
+# Go workspace files (keep the module pinned to go.mod)
+go.work
+go.work.sum
+
+# IDE / OS
 .idea/
-.vs/
 .vscode/
-
-# OS
 .DS_Store
+
+# Local dev scratch
+/scratch/
