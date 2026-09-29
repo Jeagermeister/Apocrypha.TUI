@@ -105,3 +105,13 @@ GoReleaser: static linux/amd64 (+arm64 if free) tar.gz, `.deb` (nfpm), **AppImag
 - **Q3 — Hash-DB feed:** keep publishing a shared game-hashes feed (now needing a Go-native format), or go purely local (depotcache recognition per machine)? Local-only for v0.1.
 - **Q4 — Token storage:** SQLite (parity with C#) vs OS keyring via go-keyring from day one? (Lean: keyring with SQLite fallback.)
 - **Q5 — Advanced manual installer:** the C# two-pane mapping UX has no v0.x slot; unmatched archives get a clear "no installer matched" + browse-archive-extract-to-folder escape hatch. Acceptable? (Recommend yes for v0.1.)
+
+---
+
+## Implementation deviations (recorded per standing rule 5)
+
+### D14 — Makefile instead of Taskfile *(2026-09-28, Phase 0)*
+The plan specified a Taskfile; `task` is not installed on the dev box and `make` is. A Makefile provides the same targets (`build/test/race/vet/lint/tidy/cover`) with zero extra tooling. CI calls `go` directly and is unaffected. Revisit only if task-specific features (checksums, watches) become wanted.
+
+### D15 — Hand-rolled migration runner instead of golang-migrate *(2026-09-28, Phase 0.2)*
+D5 picked `golang-migrate`; its sqlite drivers are CGO-bound (mattn), which violates the `CGO_ENABLED=0` invariant (D3). The replacement is ~80 lines: embedded numbered `.sql` files, `schema_migrations` bookkeeping, one transaction per migration, forward-only. D5's *intent* — versioned, embedded migrations + schema-fingerprint drift guard — is fully preserved. Same reasoning will apply to any future "use library X" pick whose Go implementation drags in CGO.

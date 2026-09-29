@@ -1,0 +1,33 @@
+# golangci-lint v2 configuration.
+# Policy: the standard linter set plus misspell; errcheck stays ON (unchecked
+# errors are exactly the class of bug this project cannot afford around file
+# deletion and datastore writes) with two community-standard exclusions:
+#   - fmt.Fprint* to command output — a failed write to stdout is not actionable
+#   - (*sql.Rows).Close — deferred by contract
+# Test files relax errcheck (unchecked closes/prints in teardown are fine there).
+# Anything else gets fixed in code, typically `defer func() { _ = x.Close() }()`
+# on read-path resources — write paths MUST check Close explicitly.
+
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - misspell
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (*database/sql.Rows).Close
+  exclusions:
+    rules:
+      - path: _test\.go$
+        linters:
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

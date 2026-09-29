@@ -180,7 +180,7 @@ func (s *Store) IngestFile(ctx context.Context, path string) (Hash, int64, error
 	if err != nil {
 		return "", 0, fmt.Errorf("cas: open %s: %w", path, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return s.Ingest(ctx, f)
 }
 
@@ -235,7 +235,7 @@ func (s *Store) ExportTo(ctx context.Context, h Hash, destPath string) error {
 	if err != nil {
 		return err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 
 	dir := filepath.Dir(destPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -276,7 +276,7 @@ func (s *Store) Verify(ctx context.Context, h Hash) error {
 	if err != nil {
 		return err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	hasher := sha256.New()
 	if _, err := io.Copy(hasher, rc); err != nil {
 		return fmt.Errorf("%w: %s: decode: %v", ErrCorrupt, hh, err)
@@ -462,7 +462,7 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	return d.Sync()
 }
 
@@ -471,7 +471,7 @@ func randToken() []byte {
 	if _, err := rand.Read(b); err != nil {
 		// crypto/rand failed — fall back to time-based token; the temp name
 		// only needs uniqueness within this process's tmp dir.
-		var t int64 = time.Now().UnixNano()
+		t := time.Now().UnixNano()
 		for i := range b {
 			b[i] = byte(t >> (8 * i))
 		}

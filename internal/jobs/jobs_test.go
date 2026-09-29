@@ -605,8 +605,8 @@ func TestStressConcurrentJobs(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i, h := range handles {
-		switch {
-		case i%2 == 0: // actively draining subscriber
+		switch i % 2 {
+		case 0: // actively draining subscriber
 			wg.Go(func() {
 				for range h.Events() {
 				}

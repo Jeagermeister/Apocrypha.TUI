@@ -4,23 +4,23 @@
 
 ## Phase 0 — Foundations
 
-- [ ] 0.0 Repo scaffolding: `go.mod` (module `github.com/Jeagermeister/Apocrypha.TUI`), `cmd/apocrypha-tui/`, `internal/` tree per Plan 02 §1, Taskfile, `.editorconfig`, GPL-3.0 header boilerplate + provenance NOTICE (derivative-of Apocrypha/NMA lineage).
-- [ ] 0.0b CI: `.gitea/workflows/ci.yaml` — build, `go vet`, golangci-lint, `go test ./... -race`, golden-guard step, "tests actually ran" check (test output count > 0); GoReleaser dry-run job.
-- [ ] 0.1 `internal/config`: TOML load/save under `$XDG_CONFIG_HOME/apocrypha-tui/`; settings inventory ported from Analysis 03 §Settings (drop GUI-only entries: language/window-behavior; keep: storage paths, max-parallel-downloads, diagnostics sensitivity, log level, experimental toggles); slog setup (file + level setting).
-- [ ] 0.2 `internal/store/db`: modernc sqlite open (WAL, busy_timeout, foreign_keys), golang-migrate embed, **schema-fingerprint golden test** (dump `sqlite_master` → testdata golden; spec: C# `SchemaFailsafes` discipline).
-- [ ] 0.3 `internal/store/journal`: schema per Plan 02 §2; API: `BeginRevision(label) → Tx`, `Tx.Put/Del`, `Commit`, `ListRevisions`, `Diff(a,b)`, `Revert(toRev)` (inverse-apply); tests: round-trip, revert-after-multi-ops, concurrent readers.
-- [ ] 0.4 `internal/store/cas`: `Ingest(io.Reader) → (sha256, size)` streaming zstd write; `Open(hash)`, `ExportTo(hash, path)`; `AddRef/ReleaseRef(kind,id)`; GC: sweep unreferenced (mark phase from SQLite refs, TOCTOU re-check before delete — spec: `RunGarbageCollector.cs:25-74` semantics); tests: dedup, GC safety, corrupt-blob detection.
-- [ ] 0.5 `internal/jobs`: `Monitor.Submit(ctx, def) (Job, <-chan Event)`; states Created/Running/Paused/Completed/Cancelled/Failed (spec: `Sdk/Jobs/JobStatus.cs`); percent + rate + status-message channels; pause/resume honored by cooperative defs; group support (collection-install parent job); race-tested.
+- [x] 0.0 Repo scaffolding: `go.mod` (module `github.com/Jeagermeister/Apocrypha.TUI`, Go 1.27.1, CGO off), `cmd/apocrypha-tui/`, `internal/` tree per Plan 02 §1, **Makefile** (deviation → D14), `.editorconfig`, GPL-3.0 headers + NOTICE.md provenance + LICENSE. *(commit 51a3900)*
+- [x] 0.0b CI: `.gitea/workflows/ci.yaml` — build, `go vet`, gofmt-check, `go test -json` + individual-test-count guard ("tests actually ran"), `-race` lane, golangci-lint best-effort until installed on the runner. GoReleaser dry-run moved to 2.7 (packaging phase — nothing to release yet). **Unverified on the runner until first push.** *(commit 51a3900)*
+- [x] 0.1 `internal/config`: XDG paths (absolute-only env rule — the MyGamesOrFallback lesson; runtime-dir fallback chain), TOML settings (data_dir override, max_parallel_downloads [1,16], log_level, use_system_extractor, register_protocol_handlers) with typed Parse/Validation errors, atomic save (temp+rename, 0600), slog file logging via OpenLog. 13 tests. *(commit 8160f02)*
+- [x] 0.2 `internal/store/db`: modernc sqlite, per-connection DSN pragmas (WAL, synchronous=NORMAL, busy_timeout=5000, foreign_keys), embedded **hand-rolled migration runner** (deviation → D15), schema-fingerprint golden test (`GOLDEN_UPDATE=1` to regenerate). 0001_initial.sql = revisions + journal + cas_refs. 6 tests. *(commit 8160f02)*
+- [x] 0.3 `internal/store/journal`: Revise/Mutate + Codec (before/after JSON images), ListRevisions, Head, Diff(from,to] windows, Revert = inverse-apply inside a NEW revision (linear history; revert-of-revert works; revert-to-head is a no-op without empty-revision noise). 15 tests incl. rollback, interleaved entities, 10-way concurrency. *(commit 8160f02)*
+- [x] 0.4 `internal/store/cas`: sha256+zstd blobs at `blobs/<h0:2>/<h2:4>/<h>`, durable ingest (fsync → rename → dir-fsync), dedup, atomic ExportTo, Verify (recompute-through-decompress), refs (AddRef rejects dangling; idempotent), GC: min-age grace + double refcount check (TOCTOU) + stale-tmp sweep + shard pruning. 11 tests incl. 8-way concurrent same-content ingest + corruption detection. *(commit 8160f02)*
+- [x] 0.5 `internal/jobs`: Monitor/Handle/RunContext per D12 — Created/Running/Paused/Completed/Cancelled/Failed, cooperative pause (WaitIfPaused), cancel precedence over failure, panic→Failed, multi-subscriber events (64-slot buffers, progress drop under pressure, terminal events guaranteed via oldest-eviction, channel close after terminal), ReportBytes with ~2 s trailing rate window, groups, Wait ctx governs the wait only. Percent scale [0,1] per Percent.cs. 17 tests, race-clean. *(commit 8160f02)*
 - [ ] 0.6 `internal/extract`: `Sniff(header) → format` (spec: `SignatureChecker`); readers: stdlib zip/tar+gz, `bodgit/sevenzip`, `rardecode`; unified `fs.FS` façade; nested-archive recursion policy (spec: `AddLibraryFileJob.AnalyzeFile :81-123` — recurse .7z/.rar/.zip/.dat); temp-dir manager under `$XDG_STATE_HOME/apocrypha-tui/temp` (spec: `IFileExtractorSettings.cs:30-46` rationale — not /tmp); `7zz` fallback path (bundled binary resolution + `UseSystemExtractor` setting); **CI gate: extract the harvested `TestCasesPacked` corpus byte-identically**.
-- [ ] 0.7 Harvest commit (provenance-tagged, see R12):
-  - `testdata/fomod/` ← `tests/Games/Apocrypha.Games.FOMOD.Tests/TestCases{,Packed}/`
-  - `testdata/sync-scenarios/` ← catalog derived from `tests/Apocrypha.DataModel.Synchronizer.Tests/*.verified.md` (as written scenario specs)
-  - `testdata/steam/` ← sample `libraryfolders.vdf`, `appmanifest_*.acf`, depotcache `.manifest` (capture from own machine)
-  - `assets/graphql/` ← `src/Apocrypha.Networking.NexusWebApi/GraphQL/*.graphql`
-  - `assets/bepinex/` ← `src/Apocrypha.Games.BepInEx/Assets/{ecosystem-schema.json,bepinex-nexus-ids.json}`
-  - `assets/bethesda/stop-patterns.md` ← regex lists from `Games.CreationEngine/{Fallout4,SkyrimSE}/*.cs`
-  - `testdata/regpatch/` ← winhttp `user.reg` fixtures from BepInEx tests
-  - `LICENSES/` + NOTICES entries for each (GPL fixtures, MIT protos later, r2modman schema license)
+- [x] 0.7 Harvest commit (provenance-tagged per R12; catalogue in `LICENSES/HARVESTED.md`). *(commit 6f0b2ad)*
+  - `testdata/fomod/` ← `TestCases{,Packed}/` (4 projects + 16 packed `.fomod`: zip/7z/rar nesting, 5 broken-project negatives)
+  - `testdata/sync-scenarios/` ← 7 synchronizer `*.verified.md` snapshots (scenario catalog for 1.4)
+  - `testdata/steam/` ← real dev-machine capture: `libraryfolders.vdf` (2 libraries), 2 appmanifests, 824 KB depot manifest (self-consistent with appmanifest_1070560) + 135 B header-only stub; large manifests stay live-test-only via `APOCRYPHA_TEST_STEAM_ROOT`
+  - `assets/graphql/` ← 5 Nexus GraphQL documents (genqlient input)
+  - `assets/bepinex/` ← ecosystem-schema.json + bepinex-nexus-ids.json
+  - `assets/bethesda/stop-patterns.md` ← full StopPatternInstaller spec incl. root-prefix algorithm, MyGamesOrFallback, and a flagged reference-implementation regex quirk (port intent, not the bug)
+  - `assets/bethesda/dogfood-corpus.md` ← 23 real Nexus mods from the C# installer theories with edge-case notes (R2 mitigation list)
+  - `LICENSES/HARVESTED.md` + NOTICE.md — provenance + future-harvest catalogue (protos, reg fixtures, resolver scenarios, sanitizer vectors, FOMOD goldens)
 - [ ] **G0 gate review**
 
 ## Phase 1 — Synchronizer & Detection (test-first)
