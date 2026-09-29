@@ -12,21 +12,14 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Jeagermeister/Apocrypha.TUI/internal/config"
-	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/db"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
 )
-
-// datastoreFile is the SQLite file inside Paths.DataDir (Plan 02 §2 layout:
-// <data>/apocrypha.db with CAS blobs under <data>/cas/).
-func datastoreFile(cfg *config.Config) string {
-	return filepath.Join(cfg.Paths.DataDir, "apocrypha.db")
-}
 
 func newStatusCmd() *cobra.Command {
 	var showFingerprint bool
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Boot the datastore and report its state (Phase 0 gate G0)",
+		Short: "Boot the full app stack and report its state (Phase 0 gate G0)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runStatus(cmd, showFingerprint)
@@ -41,10 +34,13 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 	defer cancel()
 	out := cmd.OutOrStdout()
 
-	cfg, err := config.Load()
+	a, err := app.Open(ctx)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = a.Close() }()
+
+	cfg := a.Config
 	if _, err := os.Stat(cfg.File); err == nil {
 		fmt.Fprintf(out, "config file:   %s\n", cfg.File)
 	} else {
@@ -53,31 +49,25 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 	fmt.Fprintf(out, "data dir:      %s\n", cfg.Paths.DataDir)
 	fmt.Fprintf(out, "state dir:     %s\n", cfg.Paths.StateDir)
 	fmt.Fprintf(out, "log level:     %s\n", cfg.Settings.LogLevel)
-
-	d, err := db.Open(ctx, datastoreFile(cfg))
-	if err != nil {
-		return err
-	}
-	defer func() { _ = d.Close() }()
-
-	fmt.Fprintf(out, "datastore:     %s\n", d.Path())
-	fmt.Fprintf(out, "schema:        %s (migrations applied)\n", d.SchemaVersion())
+	fmt.Fprintf(out, "datastore:     %s\n", a.DB.Path())
+	fmt.Fprintf(out, "schema:        %s (migrations applied)\n", a.DB.SchemaVersion())
 
 	var revisions, refs int
-	if err := d.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM revisions`).Scan(&revisions); err != nil {
+	if err := a.DB.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM revisions`).Scan(&revisions); err != nil {
 		return err
 	}
-	if err := d.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM cas_refs`).Scan(&refs); err != nil {
+	if err := a.DB.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM cas_refs`).Scan(&refs); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "revisions:     %d\n", revisions)
 	fmt.Fprintf(out, "cas refs:      %d\n", refs)
 
-	blobs, blobBytes := countBlobs(filepath.Join(cfg.Paths.DataDir, "cas", "blobs"))
+	blobs, blobBytes := countBlobs(filepath.Join(cfg.Paths.DataDir, app.CASDir, "blobs"))
 	fmt.Fprintf(out, "cas blobs:     %d (%s on disk)\n", blobs, humanBytes(blobBytes))
+	fmt.Fprintf(out, "jobs live:     %d\n", len(a.Jobs.Jobs()))
 
 	if showFingerprint {
-		fp, err := d.Fingerprint(ctx)
+		fp, err := a.DB.Fingerprint(ctx)
 		if err != nil {
 			return err
 		}
