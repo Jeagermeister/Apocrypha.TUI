@@ -36,6 +36,7 @@
 
 ## Phase 2 — TUI Shell & MVP (v0.1.0)
 
+- [ ] 2.0 **Design review (owner gate — requested 2026-09-28):** walk the owner through design & look of every page/menu before implementation — shell chrome (status line, command bar, palette), per-screen wireframes (`Work/03-Design/`), keymap sheet, theme/density direction. Deliverables: wireframe doc per screen + an interactive Bubble Tea mockup shell with fake data (cheap once 2.2 primitives exist — can be built first as the review medium). Owner sign-off gates 2.2/2.4.
 - [ ] 2.1 Spike (D4 gate): `ui/widgets/table` virtualized (windowed render over paged queries, 10k rows, sorting/filtering/selection); tree widget; record decision (Bubble Tea stay vs tview fallback) in D4.
 - [ ] 2.2 `ui/shell`: router/screen-stack model, keymap registry, command bar (F-keys), `Ctrl+P` palette (fuzzy over screens+actions), `Ctrl+L` message log (in-app event bus: Go channel hub — CliMessages/OAuthMessages analog), status line (login, active jobs, rate budget), **dialog primitive** `Prompt(spec)→(button,input)` + **overlay primitive** (spec: Analysis 03 §b20 — the only two modal shapes needed); teatest harness.
 - [ ] 2.3 `ui/widgets/jobs`: monitor→tea.Msg bridge (goroutine pump), progress panel (multi-row: name/percent/rate/ETA), inline bar component; pause/resume/cancel keys.

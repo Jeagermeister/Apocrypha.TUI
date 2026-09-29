@@ -36,6 +36,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 
 | # | Work item | Exit criterion |
 |---|---|---|
+| 2.0 | **Design review with owner** (requested 2026-09-28): wireframes for every screen + keymap + theme direction in `Work/03-Design/`, presented as docs and as a navigable mockup shell with fake data | Owner sign-off on design & look **before** 2.2/2.4 implementation starts |
 | 2.1 | **Table-widget spike** (D4 gate): virtualized 10k-row table + tree in Bubble Tea v2; decide stay/fallback | Spike decision recorded in D4 |
 | 2.2 | `ui/shell`: screen stack/router, command bar, status line, palette, message log, **dialog + overlay primitives** | teatest-driven navigation & modal tests |
 | 2.3 | Jobs bridge → progress panel + inline bars | Live progress for sync/index jobs |
