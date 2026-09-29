@@ -37,6 +37,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 		RunE:          runRoot,
 	}
+	root.AddCommand(newStatusCmd())
 	return root
 }
 

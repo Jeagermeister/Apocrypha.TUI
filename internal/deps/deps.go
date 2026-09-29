@@ -9,8 +9,5 @@ package deps
 
 import (
 	_ "github.com/bodgit/sevenzip"
-	_ "github.com/klauspost/compress/zstd"
 	_ "github.com/nwaples/rardecode/v2"
-	_ "github.com/pelletier/go-toml/v2"
-	_ "modernc.org/sqlite"
 )
