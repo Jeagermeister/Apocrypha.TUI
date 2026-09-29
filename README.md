@@ -2,7 +2,7 @@
 
 A **pure-Go, terminal-native mod manager** — a clean-break rewrite of [Apocrypha](https://github.com/Jeagermeister/Apocrypha) (Linux-first, .NET/Avalonia) built on Bubble Tea v2, carrying over its defining ideas: git-like loadouts with revisions/diff/revert, a 3-way-merge synchronizer that never blind-overwrites your game folder, content-addressed file storage, and first-class Nexus Mods / Thunderstore / mod.io integration with Proton-aware launching.
 
-**Status: planning complete, implementation not started.** This repository currently contains the analysis and plan of record under [`Work/`](Work/); Go source arrives with Phase 0.
+**Status: Phase 0 (Foundations) complete — gate G0 passed 2026-09-28.** The Go implementation is live: `config`, `store/db` (SQLite+WAL, migrations, schema-fingerprint guard), `store/journal` (revisions/diff/revert), `store/cas` (sha256+zstd content-addressed blobs, refcount GC), `jobs` (monitor with pause/cancel/backpressure), `extract` (zip/7z/rar/tar with zip-slip hardening + 7z-binary fallback, golden-gated against the harvested fixture corpus), and the `internal/app` composition root behind `apocrypha-tui status`. 149 tests, race-clean. Next: Phase 1 — the synchronizer keystone. The plan of record lives under [`Work/`](Work/).
 
 - **Language/runtime:** Go (≥1.26, `CGO_ENABLED=0`, single static binary), Linux-first
 - **Data:** clean break — own SQLite+journal store and CAS file store; no compatibility with existing Apocrypha datastores

@@ -1,0 +1,556 @@
+{
+  "metadata": {
+    "schema": 1,
+    "generator": "GOLDEN_UPDATE=1 go test ./internal/extract/ -run TestCorpusExtraction -count=1",
+    "cross_validator": "/usr/bin/7z (7-Zip 26.03 (x64))",
+    "cross_validated": [
+      "Broken-EmptyGroup.fomod",
+      "Broken-EmptyOption.fomod",
+      "Broken-EmptyStep.fomod",
+      "Broken-NoModuleName.fomod",
+      "Broken-NoSteps.fomod",
+      "ComplexInstaller.fomod",
+      "ComplexInstallerCaseChanges.7z.fomod",
+      "DependencyOnFiles.fomod",
+      "MultipleNestingWithImages.7z.fomod",
+      "NestedWithImages.zip.fomod",
+      "NotAFomod.fomod",
+      "SimpleInstaller-7z.fomod",
+      "SimpleInstaller-rar.fomod",
+      "SimpleInstaller.fomod",
+      "WithImages.fomod",
+      "WithMissingImage.fomod"
+    ],
+    "not_cross_validated": []
+  },
+  "archives": [
+    {
+      "archive": "Broken-EmptyGroup.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "71e08938cdb7422ece8e4fb40a824a6bf97d7f8c924e181317387294d013639c",
+          "size": 472,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "Broken-EmptyOption.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "dc4e5484ee492e943d0ce69a083337c8570d3d868784d3b65c3b81c9385695a6",
+          "size": 649,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "Broken-EmptyStep.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "da69d33790f372cbc1a0d8040086c6636e54f7580743c3ba9833cba13f982b18",
+          "size": 320,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "Broken-NoModuleName.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "825770d9b37c7c0fcb910fc18e7aaefa1a73a04f487f8bcb09d7c96550349e2f",
+          "size": 840,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "Broken-NoSteps.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "e36e121e2334ed2ed363e93c36e2b63ad9e769129a3d795226d919b9a0f5c1a4",
+          "size": 257,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "ComplexInstaller.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "714ce1cd052a1ffb9a173520e20662d33c1114001cff151e1074325641b0bc4f",
+          "size": 2280,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "ComplexInstallerCaseChanges.7z.fomod",
+      "format": "7z",
+      "files": [
+        {
+          "path": "ComplexInstallerCaseChanges/random folder/FOMOD/moduleconfig.xml",
+          "sha256": "714ce1cd052a1ffb9a173520e20662d33c1114001cff151e1074325641b0bc4f",
+          "size": 2280,
+          "mode": "0644"
+        },
+        {
+          "path": "ComplexInstallerCaseChanges/random folder/G1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "ComplexInstallerCaseChanges/random folder/g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "ComplexInstallerCaseChanges/random folder/g2P1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "ComplexInstallerCaseChanges/random folder/g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "DependencyOnFiles.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fail/Active/Inactive.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        },
+        {
+          "path": "fail/Active/Missing.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        },
+        {
+          "path": "fail/Inactive/Active.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        },
+        {
+          "path": "fail/Inactive/Missing.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        },
+        {
+          "path": "fail/Missing/Active.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        },
+        {
+          "path": "fail/Missing/Inactive.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        },
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "c2be8c5d645893ff0b9f0f0c3833a6c7f05b5abea5e5e133d90f20a0793a691b",
+          "size": 3715,
+          "mode": "0644"
+        },
+        {
+          "path": "pass/Active.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        },
+        {
+          "path": "pass/Inactive.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        },
+        {
+          "path": "pass/Missing.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "MultipleNestingWithImages.7z.fomod",
+      "format": "7z",
+      "files": [
+        {
+          "path": "MultipleNestingWithImages/Random subfolder depth 1/random subfolder depth 2/fomod/ModuleConfig.xml",
+          "sha256": "a7dd108a0d899b0cddb89048ce3f55cc62ca8d207dfc20c33cbac02e3fe30116",
+          "size": 2455,
+          "mode": "0644"
+        },
+        {
+          "path": "MultipleNestingWithImages/Random subfolder depth 1/random subfolder depth 2/fomod/g1p1i1.png",
+          "sha256": "0a8d6f825b2ea8884a71d2f20f07ff8e45c0a374c2773c04432691bf8b57ac4f",
+          "size": 394,
+          "mode": "0644"
+        },
+        {
+          "path": "MultipleNestingWithImages/Random subfolder depth 1/random subfolder depth 2/fomod/g1p2i1.png",
+          "sha256": "0a2d39527e6e9dd55b79127d3166de8afab6ea3a0b5f6bb375a3771d28cc5135",
+          "size": 437,
+          "mode": "0644"
+        },
+        {
+          "path": "MultipleNestingWithImages/Random subfolder depth 1/random subfolder depth 2/fomod/moduleTitle.png",
+          "sha256": "fb3ff6cb1e1f8222b42b190fbe8ffce1def77b37cd233d6b7f0aae5bcf3b16da",
+          "size": 588,
+          "mode": "0644"
+        },
+        {
+          "path": "MultipleNestingWithImages/Random subfolder depth 1/random subfolder depth 2/g1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "MultipleNestingWithImages/Random subfolder depth 1/random subfolder depth 2/g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "MultipleNestingWithImages/Random subfolder depth 1/random subfolder depth 2/g2p1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "MultipleNestingWithImages/Random subfolder depth 1/random subfolder depth 2/g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "NestedWithImages.zip.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "NestedWithImages/random subfolder name/fomod/ModuleConfig.xml",
+          "sha256": "a7dd108a0d899b0cddb89048ce3f55cc62ca8d207dfc20c33cbac02e3fe30116",
+          "size": 2455,
+          "mode": "0644"
+        },
+        {
+          "path": "NestedWithImages/random subfolder name/fomod/g1p1i1.png",
+          "sha256": "0a8d6f825b2ea8884a71d2f20f07ff8e45c0a374c2773c04432691bf8b57ac4f",
+          "size": 394,
+          "mode": "0644"
+        },
+        {
+          "path": "NestedWithImages/random subfolder name/fomod/g1p2i1.png",
+          "sha256": "0a2d39527e6e9dd55b79127d3166de8afab6ea3a0b5f6bb375a3771d28cc5135",
+          "size": 437,
+          "mode": "0644"
+        },
+        {
+          "path": "NestedWithImages/random subfolder name/fomod/moduleTitle.png",
+          "sha256": "fb3ff6cb1e1f8222b42b190fbe8ffce1def77b37cd233d6b7f0aae5bcf3b16da",
+          "size": 588,
+          "mode": "0644"
+        },
+        {
+          "path": "NestedWithImages/random subfolder name/g1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "NestedWithImages/random subfolder name/g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "NestedWithImages/random subfolder name/g2p1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "NestedWithImages/random subfolder name/g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "NotAFomod.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/notAFomod.png",
+          "sha256": "240e70f846b9800a8a07f5fe0a47ac4c66f3df7cdd02249cdd91e51ba05b72a6",
+          "size": 204,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "SimpleInstaller-7z.fomod",
+      "format": "7z",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "f6442b8a3a7a21f98670b659a84aa235ad0c8fa07e3be748865a78ed05b36eb4",
+          "size": 2286,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "SimpleInstaller-rar.fomod",
+      "format": "rar",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "f6442b8a3a7a21f98670b659a84aa235ad0c8fa07e3be748865a78ed05b36eb4",
+          "size": 2286,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "SimpleInstaller.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "f6442b8a3a7a21f98670b659a84aa235ad0c8fa07e3be748865a78ed05b36eb4",
+          "size": 2286,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "WithImages.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "a7dd108a0d899b0cddb89048ce3f55cc62ca8d207dfc20c33cbac02e3fe30116",
+          "size": 2455,
+          "mode": "0644"
+        },
+        {
+          "path": "fomod/g1p1i1.png",
+          "sha256": "0a8d6f825b2ea8884a71d2f20f07ff8e45c0a374c2773c04432691bf8b57ac4f",
+          "size": 394,
+          "mode": "0644"
+        },
+        {
+          "path": "fomod/g1p2i1.png",
+          "sha256": "0a2d39527e6e9dd55b79127d3166de8afab6ea3a0b5f6bb375a3771d28cc5135",
+          "size": 437,
+          "mode": "0644"
+        },
+        {
+          "path": "fomod/moduleTitle.png",
+          "sha256": "fb3ff6cb1e1f8222b42b190fbe8ffce1def77b37cd233d6b7f0aae5bcf3b16da",
+          "size": 588,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    },
+    {
+      "archive": "WithMissingImage.fomod",
+      "format": "zip",
+      "files": [
+        {
+          "path": "fomod/ModuleConfig.xml",
+          "sha256": "a7dd108a0d899b0cddb89048ce3f55cc62ca8d207dfc20c33cbac02e3fe30116",
+          "size": 2455,
+          "mode": "0644"
+        },
+        {
+          "path": "fomod/g1p1i1.png",
+          "sha256": "0a8d6f825b2ea8884a71d2f20f07ff8e45c0a374c2773c04432691bf8b57ac4f",
+          "size": 394,
+          "mode": "0644"
+        },
+        {
+          "path": "fomod/moduleTitle.png",
+          "sha256": "fb3ff6cb1e1f8222b42b190fbe8ffce1def77b37cd233d6b7f0aae5bcf3b16da",
+          "size": 588,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p1f1.esp",
+          "sha256": "3bec743e8fe79ce0dd339a85315e7b7f65dcef5ce6ffc0c453e30eeb3a3a4d47",
+          "size": 36,
+          "mode": "0644"
+        },
+        {
+          "path": "g1p2f1.esp",
+          "sha256": "d946a2023ecb9e697a818a66929878cabf6023ac1c4a146e42a4d448efed958a",
+          "size": 32,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p1f1.esp",
+          "sha256": "c0aeabc0ca69c1aebfd95a07be406078e7fa950e184a315714d531184894794e",
+          "size": 68,
+          "mode": "0644"
+        },
+        {
+          "path": "g2p2f1.esp",
+          "sha256": "34218b4903b29a58f2adf391cbae518913a7837aa9815b36359d8037d0806105",
+          "size": 35,
+          "mode": "0644"
+        }
+      ]
+    }
+  ]
+}
