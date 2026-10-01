@@ -23,6 +23,12 @@ const (
 	ovNone overlayKind = iota
 	ovPalette
 	ovHelp
+	ovFomod
+	ovLogin
+	ovColl
+	ovJobs
+	ovWelcome
+	ovMessages
 )
 
 // ---------- toasts ----------
@@ -111,6 +117,54 @@ func (m *model) allPaletteItems() []paletteItem {
 		paletteItem{"Cycle layout (A stack / B sidebar / C hybrid)", func(m *model, _ string) tea.Cmd { m.cycleShape(); return nil }},
 		paletteItem{"Quit", func(m *model, _ string) tea.Cmd { return tea.Quit }},
 	)
+	// Session-3 surfaces
+	if m.loggedIn {
+		items = append(items, paletteItem{"Log out of Nexus (demo)", func(m *model, _ string) tea.Cmd {
+			m.loggedIn = false
+			return m.notify("! Logged out — oauth tokens deleted")
+		}})
+	} else {
+		items = append(items, paletteItem{"Log in to Nexus…", func(m *model, _ string) tea.Cmd { m.openLogin(); return nil }})
+	}
+	items = append(items,
+		paletteItem{"Jobs panel (ctrl+J)", func(m *model, _ string) tea.Cmd { m.openJobs(); return nil }},
+		paletteItem{"Message log (ctrl+L)", func(m *model, _ string) tea.Cmd { m.openMessages(); return nil }},
+		paletteItem{"Install collection from link…", func(m *model, _ string) tea.Cmd {
+			input := "nxm://collections/skyrimse/curated-vanilla-plus"
+			m.dialog = &dialogSpec{
+				title:      "Install collection from link",
+				body:       []string{"Paste an nxm:// collection link (or accept the demo link)."},
+				inputLabel: "Link",
+				input:      &input,
+				inputFocus: true,
+				buttons: []dialogButton{
+					{label: "Cancel"},
+					{label: "Resolve", act: func(m *model, in string) tea.Cmd {
+						if !strings.Contains(in, "nxm://") {
+							return m.notify("! Not an nxm:// link")
+						}
+						return m.notify("⇣ Resolving revision via GraphQL… (mockup)")
+					}},
+					{label: "Open wizard", act: func(m *model, _ string) tea.Cmd { m.openCollection(); return nil }},
+				},
+				sel: 1,
+			}
+			return nil
+		}},
+		paletteItem{"Show welcome tour", func(m *model, _ string) tea.Cmd { m.openWelcome(); return nil }},
+	)
+	if gi, li, ok := m.topContext(); ok {
+		items = append(items,
+			paletteItem{"Health check (diagnostics)", func(m *model, _ string) tea.Cmd {
+				m.gotoRoot(stackEntry{scr: scrGame, gi: gi, li: -1}, stackEntry{scr: scrMods, gi: gi, li: li}, stackEntry{scr: scrDiagnostics, gi: gi, li: li})
+				return nil
+			}},
+			paletteItem{"Show pending apply diff", func(m *model, _ string) tea.Cmd {
+				m.gotoRoot(stackEntry{scr: scrGame, gi: gi, li: -1}, stackEntry{scr: scrMods, gi: gi, li: li}, stackEntry{scr: scrApplyDiff, gi: gi, li: li})
+				return nil
+			}},
+		)
+	}
 	for _, p := range allPalettes {
 		p := p
 		items = append(items, paletteItem{"Use theme — " + p.label(), func(m *model, _ string) tea.Cmd {
@@ -194,11 +248,13 @@ var helpSections = []struct {
 		{"g", "Library: cycle game filter"},
 		{"i", "Library: cycle installed filter"},
 		{"o", "Library: cycle sort order"},
+		{"s", "Diagnostics: cycle severity filter"},
 	}},
 	{"CONTEXT ACTIONS", [][2]string{
 		{"F2", "new loadout (game screen)"},
 		{"F4", "revisions (mods screen)"},
-		{"F9", "apply loadout (mods screen)"},
+		{"F5", "diagnostics / health check (game context)"},
+		{"F9", "apply loadout (mods / diff screens)"},
 		{"F10", "launch game (mods screen)"},
 		{"x", "unmanage game / cancel download"},
 	}},
@@ -221,6 +277,8 @@ var helpSections = []struct {
 	}},
 	{"GLOBAL", [][2]string{
 		{"ctrl+P", "command palette"},
+		{"ctrl+J", "jobs panel (progress, pause/cancel)"},
+		{"ctrl+L", "message log (event bus)"},
 		{"F1  ?", "this help sheet"},
 		{"q", "quit"},
 	}},
@@ -241,7 +299,18 @@ func (m *model) helpView() string {
 		}
 		lines = append(lines, "")
 	}
-	lines = append(lines, m.th.meta.Render("esc close"))
+	// window the sheet so it fits short terminals; scroll with ↑↓
+	maxL := max(4, m.h-8)
+	if len(lines) > maxL {
+		m.helpOff = clampi(m.helpOff, 0, len(lines)-maxL)
+		shown := append([]string(nil), lines[m.helpOff:m.helpOff+maxL]...)
+		more := len(lines) - (m.helpOff + maxL)
+		hint := fmt.Sprintf("esc close · ↑↓ scroll (%d above, %d below)", m.helpOff, more)
+		shown = append(shown, m.th.meta.Render(hint))
+		lines = shown
+	} else {
+		lines = append(lines, m.th.meta.Render("esc close"))
+	}
 	return m.th.overlay.Width(innerW + 6).Render(strings.Join(m.capOverlay(lines), "\n"))
 }
 
@@ -390,6 +459,12 @@ func (m *model) applyDialog() {
 		body:  body,
 		buttons: []dialogButton{
 			{label: "Cancel"},
+			{label: "Show diff", act: func(m *model, _ string) tea.Cmd {
+				if gi, li, ok := m.topContext(); ok {
+					m.push(stackEntry{scr: scrApplyDiff, gi: gi, li: li})
+				}
+				return nil
+			}},
 			{label: "Apply", act: func(m *model, _ string) tea.Cmd {
 				for i := range l.mods {
 					l.mods[i].base = l.mods[i].enabled
@@ -401,7 +476,7 @@ func (m *model) applyDialog() {
 				return m.notify(fmt.Sprintf("✓ Applied %s — rev %d", l.name, l.rev))
 			}},
 		},
-		sel: 1,
+		sel: 2,
 	}
 }
 
@@ -495,12 +570,17 @@ func (m *model) modDetailDialog(libIdx int) {
 	if md.installed > 0 {
 		inst = fmt.Sprintf("Installed in %d loadouts", md.installed)
 	}
+	kind := "Standard archive — installs as-is"
+	if md.isFomod() {
+		kind = "FOMOD installer — choices requested during install"
+	}
 	body := []string{
 		fmt.Sprintf("%s · version %s · %s · source: %s", md.game, md.version, md.size, md.source),
 		"",
 		md.desc,
 		"",
 		inst,
+		kind,
 	}
 	_, l := m.curLoadout()
 	installLabel := "Install"
@@ -513,13 +593,29 @@ func (m *model) modDetailDialog(libIdx int) {
 		buttons: []dialogButton{
 			closeBtn(),
 			{label: installLabel, act: func(m *model, _ string) tea.Cmd {
-				if l == nil {
+				if l == nil && !md.isFomod() {
 					return m.notify("! No loadout context — open a loadout first")
+				}
+				if md.isFomod() {
+					m.openFomod(md.name)
+					return nil
 				}
 				return m.notify("⇣ Queued install: " + md.name + " → " + l.name + " (mockup)")
 			}},
 		},
 		sel: 1,
+	}
+}
+
+// diagDetailDialog renders a diagnostic entry as plaintext (spec: Analysis 03 —
+// markdown details degrade to plain text in the TUI).
+func (m *model) diagDetailDialog(i int) {
+	d := m.diagnostics[i]
+	body := append([]string{fmt.Sprintf("severity: %s · source: %s", d.sev, d.source), ""}, strings.Split(d.detail, "\n")...)
+	m.dialog = &dialogSpec{
+		title:   d.title,
+		body:    body,
+		buttons: []dialogButton{closeBtn()},
 	}
 }
 

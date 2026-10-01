@@ -412,6 +412,10 @@ func (m *model) screenLen() int {
 		return len(m.downloads)
 	case scrSettings:
 		return len(m.settings)
+	case scrDiagnostics:
+		return len(m.diagIndices())
+	case scrApplyDiff:
+		return len(m.diffVisible())
 	}
 	return 0
 }
@@ -438,6 +442,10 @@ func (m *model) viewContent(b box) []string {
 		lines = m.viewDownloads(b)
 	case scrSettings:
 		lines = m.viewSettings(b)
+	case scrDiagnostics:
+		lines = m.viewDiagnostics(b)
+	case scrApplyDiff:
+		lines = m.viewApplyDiff(b)
 	}
 	return fitLines(lines, b.h)
 }
@@ -782,4 +790,175 @@ func (m *model) viewSettings(b box) []string {
 	}
 	m.lay.rows = rowRegion{top: rowTop, idxAtY: idxAtY, scr: scrSettings}
 	return lines
+}
+
+// ---------- diagnostics (spec: Analysis 03 — severity filters + counts + plaintext details) ----------
+
+var diagSeverities = []string{"", "error", "warn", "info"}
+
+func (m *model) diagIndices() []int {
+	var out []int
+	for i, d := range m.diagnostics {
+		if m.diagSev == "" || d.sev == m.diagSev {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func (m *model) sevCell(sev string) cellStr {
+	switch sev {
+	case "error":
+		return cellStr{s: "✗ error", col: m.th.errCol, bold: true}
+	case "warn":
+		return cellStr{s: "! warn", col: m.th.warn}
+	default:
+		return cellStr{s: "· info", col: m.th.dim}
+	}
+}
+
+func (m *model) viewDiagnostics(b box) []string {
+	idx := m.diagIndices()
+	lst := m.lst(scrDiagnostics)
+	counts := map[string]int{}
+	for _, d := range m.diagnostics {
+		counts[d.sev]++
+	}
+	meta := fmt.Sprintf("%d error · %d warn · %d info", counts["error"], counts["warn"], counts["info"])
+	g, l := m.curLoadout()
+	title := "Diagnostics"
+	if g != nil {
+		title = "Diagnostics — " + g.short
+		if l != nil {
+			title += " · " + l.name
+		}
+	}
+	lines := []string{m.titleLine(b.w, title, meta)}
+	sevVal := "all"
+	if m.diagSev != "" {
+		sevVal = m.diagSev
+	}
+	sevStyle := m.th.meta
+	if m.diagSev != "" {
+		sevStyle = lipgloss.NewStyle().Foreground(m.th.accent).Bold(true)
+	}
+	optLine := "  " + m.th.section.Render("severity: ") + sevStyle.Render(sevVal) + m.th.meta.Render("   (s cycles)")
+	if lipgloss.Width(optLine) > b.w {
+		optLine = ansi.Truncate(optLine, b.w, "")
+	}
+	lines = append(lines, optLine)
+	lines = append(lines, m.blank()...)
+	cols := []tcol{{"", 8, false}, {"TITLE", 0, false}, {"SOURCE", 30, false}}
+	rows, off := m.renderRows(b.w, b.h-len(lines)-1, len(idx), lst, func(i int, sel bool) string {
+		d := m.diagnostics[idx[i]]
+		return m.rowLine(b.w, cols, []cellStr{m.sevCell(d.sev), cell(d.title), ccol(d.source, m.th.dim)}, sel)
+	})
+	m.lay.rows = rowRegion{top: b.y + len(lines), idxAtY: seq(off, len(rows)), scr: scrDiagnostics}
+	lines = append(lines, rows...)
+	return lines
+}
+
+// ---------- apply diff file tree (spec: Analysis 03 §b12 — ApplyDiffPage / DiffTreeViewModel) ----------
+
+// diffVisible flattens the tree honoring collapsed directories.
+func (m *model) diffVisible() []int {
+	nodes := m.diffNodes
+	var out []int
+	skipBelow := -1
+	for i, n := range nodes {
+		if skipBelow >= 0 {
+			if n.depth > skipBelow {
+				continue
+			}
+			skipBelow = -1
+		}
+		out = append(out, i)
+		if n.dir && m.diffCollapsed[i] {
+			skipBelow = n.depth
+		}
+	}
+	return out
+}
+
+func (m *model) diffStats() (add, del, rep int, size string) {
+	var total float64
+	for _, n := range m.diffNodes {
+		if n.dir {
+			continue
+		}
+		total += sizeMB(n.size)
+		switch n.state {
+		case '+':
+			add++
+		case '−':
+			del++
+		case '~':
+			rep++
+		}
+	}
+	size = fmt.Sprintf("%.1f MB", total)
+	return
+}
+
+func (m *model) viewApplyDiff(b box) []string {
+	vis := m.diffVisible()
+	lst := m.lst(scrApplyDiff)
+	add, del, rep, size := m.diffStats()
+	meta := fmt.Sprintf("+%d −%d ~%d files · %s", add, del, rep, size)
+	title := "Apply diff"
+	if _, l := m.curLoadout(); l != nil {
+		title = "Apply diff — " + l.name
+	}
+	lines := []string{m.titleLine(b.w, title, meta)}
+	lines = append(lines, "  "+
+		ccolS("+ add", m.th.ok)+"  "+
+		ccolS("− remove", m.th.errCol)+"  "+
+		ccolS("~ replace", m.th.warn)+"  "+
+		m.th.meta.Render("enter expand/collapse · F9 apply"))
+	lines = append(lines, m.blank()...)
+	nameW := b.w - 2 - 3 - 10
+	if nameW < 20 {
+		nameW = 20
+	}
+	rows, off := m.renderRows(b.w, b.h-len(lines)-1, len(vis), lst, func(i int, sel bool) string {
+		n := m.diffNodes[vis[i]]
+		icon, ic := " ", m.th.dim
+		switch n.state {
+		case '+':
+			icon, ic = "+", m.th.ok
+		case '−':
+			icon, ic = "−", m.th.errCol
+		case '~':
+			icon, ic = "~", m.th.warn
+		}
+		indent := m.th.meta.Render(strings.Repeat(" ", 2*n.depth))
+		name := indent + lipgloss.NewStyle().Foreground(ic).Bold(n.dir).Render(icon+" "+m.diffMark(vis[i], n)+" "+n.name)
+		styled := "  " + padStyled(name, nameW) + m.th.meta.Render(padLeft(n.size, 10))
+		if lipgloss.Width(styled) > b.w {
+			styled = ansi.Truncate(styled, b.w, "")
+		}
+		if sel {
+			return m.th.rowSel.Width(b.w).Render(styled)
+		}
+		return padStyled(styled, b.w)
+	})
+	m.lay.rows = rowRegion{top: b.y + len(lines), idxAtY: seq(off, len(rows)), scr: scrApplyDiff}
+	lines = append(lines, rows...)
+	return lines
+}
+
+// diffMark returns the expand/collapse marker for a diff tree node.
+func (m *model) diffMark(i int, n diffNode) string {
+	if !n.dir {
+		return " "
+	}
+	if m.diffCollapsed[i] {
+		return "▸"
+	}
+	return "▾"
+}
+
+// ccolS renders a colored string (helper for legend lines).
+func ccolS(s string, c color.Color) string {
+	return lipgloss.NewStyle().Foreground(c).Render(s)
 }

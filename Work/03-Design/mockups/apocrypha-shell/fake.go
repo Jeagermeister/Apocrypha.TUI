@@ -256,3 +256,192 @@ func revisionsFor(l *loadout) []revisionRow {
 	}
 	return rows
 }
+
+// ---------- diagnostics (spec: Analysis 03 — severity filters, counts, plaintext details) ----------
+
+type diagRow struct {
+	sev    string // error | warn | info
+	title  string
+	source string
+	detail string
+}
+
+func fakeDiagnostics() []diagRow {
+	return []diagRow{
+		{"error", "Frostfall.esp missing master Campfire.esm", "Frostfall - Hypothermia Camping Survival",
+			"The plugin Frostfall.esp requires Campfire.esm to be loaded, but Campfire is disabled in this loadout.\n\nEnable Campfire - Complete Camping System, or remove Frostfall.\n\nAffected files:\n  Data/Frostfall.esp\n  Data/Campfire.esm (missing dependency)"},
+		{"error", "Executable in use — cannot sync", "Skyrim Special Edition",
+			"TESV.exe (via Proton) is currently running. Apply is blocked until the game exits.\n\nClose the game and press F9 again."},
+		{"warn", "2 mods modify the same file", "Vanilla+",
+			"Both Static Mesh Improvement Mod and A Quality World Map write:\n  Data/textures/worldspace/map.dds\n\nSMIM currently wins by priority. Open Rules → Conflicts to reorder."},
+		{"warn", "Mod installed outside any collection", "Ordinator - Perks of Skyrim",
+			"This item lives in the loadout root. Consider moving it into a collection for easier updates."},
+		{"warn", "Game version unknown", "Fallout 4",
+			"The installed game version could not be matched against the hash database.\nRun Recognize from the Apply footer, or check depotcache indexing."},
+		{"info", "SKSE64 is up to date (2.2.6)", "SKSE64", "Local version matches the latest known release."},
+		{"info", "Loadout applied 2 minutes ago", "Vanilla+", "Disk state matches revision 42. No pending changes besides the queued toggle."},
+		{"info", "12 external changes ingested since last apply", "Skyrim Special Edition",
+			"Files modified outside Apocrypha were backed up to the CAS and recorded as external changes.\nReview them under Game → External Changes before the next apply."},
+	}
+}
+
+// ---------- apply-diff file tree (spec: Analysis 03 §b12 ApplyDiffPage / DiffTreeViewModel) ----------
+
+type diffNode struct {
+	name  string
+	dir   bool
+	state rune // '+' add, '−' remove, '~' replace
+	size  string
+	depth int
+}
+
+func fakeDiffTree() []diffNode {
+	return []diffNode{
+		{"Data", true, '~', "", 0},
+		{"meshes", true, '~', "", 1},
+		{"clutter", true, '~', "", 2},
+		{"steelhelmet.nif", false, '~', "82 KB", 3},
+		{"ironhelm.nif", false, '~', "76 KB", 3},
+		{"Immersive Citizens", true, '−', "", 1},
+		{"iCAI_overrides.esp", false, '−', "1.2 MB", 2},
+		{"iCAI_data.pex", false, '−', "340 KB", 2},
+		{"Ordinator", true, '+', "", 1},
+		{"Ordinator.esm", false, '+', "2.4 MB", 2},
+		{"perks_interface.swf", false, '+', "118 KB", 2},
+		{"textures", true, '~', "", 1},
+		{"worldspace", true, '~', "", 2},
+		{"map.dds", false, '~', "4.1 MB", 3},
+		{"SKSE", true, '+', "", 0},
+		{"Plugins", true, '+', "", 1},
+		{"fiss.cfg", false, '+', "1 KB", 2},
+	}
+}
+
+// ---------- jobs panel (spec: Plan 02 §4 — IJobMonitor progress surface) ----------
+
+type jobRow struct {
+	name  string
+	kind  string // download | sync | install | index
+	pct   float64
+	rate  string
+	eta   string
+	state string // running | paused | done | failed
+}
+
+func fakeJobs() []jobRow {
+	return []jobRow{
+		{"Ordinator - Perks of Skyrim 9.3.1", "download", 0.45, "3.2 MB/s", "3s", "running"},
+		{"Apocalypse - Magic of Skyrim 9.3", "download", 0.62, "—", "—", "paused"},
+		{"Apply Vanilla+ → Skyrim SE", "sync", 0.78, "—", "1s", "running"},
+		{"Index Fallout 4 game files", "index", 1.0, "—", "—", "done"},
+		{"Install SkyUI → Vanilla+", "install", 1.0, "—", "—", "done"},
+		{"Fetch Nexus update feed", "download", 0.0, "—", "—", "failed"},
+	}
+}
+
+// ---------- message log (spec: Plan 02 §4 — ctrl+L, fed by in-app event bus) ----------
+
+type msgRow struct {
+	when string
+	sev  string // ok | warn | err | info
+	text string
+}
+
+func fakeMessages() []msgRow {
+	return []msgRow{
+		{"14:02:11", "ok", "Applied Vanilla+ to Skyrim SE (rev 42) — 8 files changed"},
+		{"14:01:58", "info", "sync: backed up 8 game files to CAS (12.4 MB)"},
+		{"14:01:40", "info", "cli: loadout synchronize --id vanilla-plus (via IPC)"},
+		{"13:58:02", "warn", "diagnostic: Frostfall.esp missing master Campfire.esm"},
+		{"13:47:19", "ok", "Installed SkyUI 5.2 → Vanilla+ (revision 41)"},
+		{"13:46:55", "info", "download: SKSE64-2.2.6.7z complete (900 KB, verified sha256)"},
+		{"13:40:08", "err", "download: Nexus update feed — 429 rate limited, retry in 60s"},
+		{"13:32:44", "info", "oauth: session refreshed (expires in 24h)"},
+		{"13:30:01", "info", "nxm:// protocol handler registered for this install path"},
+		{"13:29:58", "ok", "Welcome to Apocrypha — storage at /data/apocrypha (412 GB free)"},
+	}
+}
+
+// ---------- FOMOD wizard (spec: Analysis 03 §b6 / Analysis 04 §3.3 — IGuidedInstaller step-walker) ----------
+
+type fomodOpt struct {
+	name     string
+	desc     string
+	required bool // locked-checked, cannot be toggled
+	checked  bool
+}
+
+type fomodGroup struct {
+	name string
+	kind string // radio | check
+	opts []fomodOpt
+}
+
+type fomodStep struct {
+	title  string
+	groups []fomodGroup
+}
+
+func fakeFomod() []fomodStep {
+	return []fomodStep{
+		{title: "Installation Type", groups: []fomodGroup{
+			{name: "Choose a preset", kind: "radio", opts: []fomodOpt{
+				{name: "Default (recommended)", desc: "Balanced appearance overhaul — works with most setups.", checked: true},
+				{name: "Vanilla styles", desc: "Keeps stock face geometry; only textures are replaced."},
+				{name: "Custom", desc: "Pick individual components on the next step."},
+			}},
+		}},
+		{title: "Components", groups: []fomodGroup{
+			{name: "Core", kind: "check", opts: []fomodOpt{
+				{name: "Core files", desc: "Base textures and meshes. Cannot be skipped.", required: true, checked: true},
+			}},
+			{name: "Appearance", kind: "check", opts: []fomodOpt{
+				{name: "Hair replacer", desc: "Replaces female hair meshes with higher-poly variants.", checked: true},
+				{name: "Makeup overhaul", desc: "New makeup textures for all races."},
+				{name: "Freckles", desc: "Adds high-resolution freckle overlays."},
+			}},
+			{name: "Compatibility", kind: "radio", opts: []fomodOpt{
+				{name: "None", desc: "No compatibility patches.", checked: true},
+				{name: "USSEP patch", desc: "Recommended if you run the Unofficial Patch."},
+			}},
+		}},
+		{title: "Confirm", groups: []fomodGroup{
+			{name: "Summary", kind: "check", opts: []fomodOpt{
+				{name: "Install 42 files (68 MB) into Vanilla+", desc: "Existing files are backed up to the CAS before any change.", required: true, checked: true},
+			}},
+		}},
+	}
+}
+
+// Library mods whose Install action routes through the FOMOD wizard (mockup flag).
+var fomodMods = map[string]bool{
+	"Bijin Warmaidens":                         true,
+	"Campfire - Complete Camping System":       true,
+	"Frostfall - Hypothermia Camping Survival": true,
+}
+
+func (md libraryMod) isFomod() bool { return fomodMods[md.name] }
+
+// ---------- collection install wizard (spec: Analysis 03 §b8 — required/optional, manual MD5 verify) ----------
+
+type collItem struct {
+	name     string
+	size     string
+	source   string // nexus | external | manual
+	required bool
+	status   string // queued | downloading | downloaded | manual | installing | installed | failed
+	pct      float64
+}
+
+func fakeCollection() (title, author string, desc string, items []collItem) {
+	return "Curated Vanilla+", "Jaeger", "A hand-picked stability-first collection: bugfixes, UI, and light visuals.", []collItem{
+		{"Unofficial Skyrim Special Edition Patch", "12 MB", "nexus", true, "downloaded", 1},
+		{"SkyUI", "4 MB", "nexus", true, "installed", 1},
+		{"SKSE64", "900 KB", "external", true, "manual", 0},
+		{"Static Mesh Improvement Mod", "45 MB", "nexus", true, "downloading", 0.34},
+		{"A Quality World Map", "8 MB", "nexus", true, "queued", 0},
+		{"Ordinator - Perks of Skyrim", "15 MB", "nexus", false, "queued", 0},
+		{"Apocalypse - Magic of Skyrim", "10 MB", "nexus", false, "queued", 0},
+		{"Bijin Warmaidens", "70 MB", "nexus", false, "queued", 0},
+	}
+}

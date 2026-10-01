@@ -26,8 +26,29 @@ defaults (**C hybrid · standard · dark**); the toggles remain for comparison.
 | `F6` | theme **dark** · **dracula** · **nord** · **tokyo night** · **monokai** · **light** | **D-UI-7: dark default** (terminal colors); the four named palettes + light ship as options. Named palettes are full-bleed truecolor; also settable via `ctrl+P` → "Use theme — …" or Settings → Theme |
 
 Navigation: arrows + `Enter` + `Esc` + `Tab` (sidebar ↔ content in B/C), `space` toggles mods /
-pauses downloads, `F9` apply, `F10` launch, `F4` revisions, `F2` new loadout, `x`
-unmanage/cancel, `ctrl+P` palette, `F1` full keymap sheet, `q` quit.
+pauses downloads, `F9` apply, `F10` launch, `F4` revisions, `F2` new loadout, `F5` diagnostics,
+`x` unmanage/cancel, `ctrl+P` palette, `ctrl+J` jobs panel, `ctrl+L` message log, `F1` full keymap
+sheet (scrollable), `q` quit.
+
+Session-3 surfaces to try:
+
+- **FOMOD wizard** — Library → `Bijin Warmaidens` (or Campfire/Frostfall) → Install: multi-step
+  installer, radio/checkbox groups, Required options locked, cursor option shows its description.
+- **Nexus login** — `ctrl+P` → "Log in to Nexus…" (log out first via palette to see the
+  not-logged-in status segment): OAuth URL + `o` open-browser + paste-callback input + API-key
+  fallback + 3-min window. Paste anything containing `code=` to reach the success state.
+- **Collection install wizard** — `ctrl+P` → "Install collection from link…" → Open wizard:
+  required/optional tabs (`←→`), per-item `d`/`i`/`m` actions, bulk buttons, manual-download
+  sub-overlay with MD5 verify (try a `.7z` path vs a `.txt` path).
+- **Diagnostics** — `F5` on Mods (or palette → "Health check"): severity filter `s`, counts,
+  plaintext detail on Enter.
+- **Apply diff file tree** — `F9` on Mods → "Show diff": `+ − ~` tree, Enter collapses/expands
+  directories, `F9` applies from here.
+- **Jobs panel** — `ctrl+J`: all job kinds with bars/rates/ETAs, `space` pause/resume, `x` cancel,
+  Enter jumps to Downloads.
+- **Welcome tour** — `ctrl+P` → "Show welcome tour": 4-step first-run (intro → storage →
+  theme with **live preview** on ↑↓ → scan results).
+- **Message log** — `ctrl+L`: event-bus feed (CliMessages/OAuthMessages analog).
 
 Library filters (**D-UI-9**): `g` cycles the game filter, `i` cycles installed / not-installed /
 all, `o` cycles sort (game ▸ name ▸ size ▸ source), `/` free-text filter — all combinable, and the
@@ -49,8 +70,8 @@ go build -o /tmp/apocrypha-shell .
 
 Flags: `-shape a|b|c`, `-style compact|standard|heavy`,
 `-theme dark|dracula|nord|tokyonight|monokai|light` (or `-light`), `-w`, `-h`,
-`-screen home|games|game|mods|revisions|library|downloads|settings`,
-`-dialog apply|new|detail|unmanage|palette|help`.
+`-screen home|games|game|mods|revisions|library|downloads|settings|diagnostics|diff`,
+`-dialog apply|new|detail|unmanage|palette|help|fomod|login|collection|jobs|welcome|messages`.
 
 ## Tests
 
@@ -58,7 +79,9 @@ Flags: `-shape a|b|c`, `-style compact|standard|heavy`,
 go test ./...
 ```
 
-Headless (no TTY): render matrix (3 shapes × 3 styles × 6 palettes × 6 sizes × 8 screen stacks,
+Headless (no TTY): render matrix (3 shapes × 3 styles × 6 palettes × 6 sizes × 10 screen stacks,
 frame contract = exactly `h` rows × ≤ `w` cells), full-bleed palette painting, overlay/dialog/
-palette rendering, keyboard navigation, library filter combinations, mouse click/wheel mapping,
-apply flow.
+palette rendering, wizard overlay interaction (FOMOD steps, login paste/error paths, collection
+tabs/bulk/manual-MD5, jobs, welcome, message log), diagnostics + apply-diff screens, global
+overlay keys (ctrl+J/ctrl+L, help scroll, modal focus trap), keyboard navigation, library filter
+combinations, mouse click/wheel mapping, apply flow.

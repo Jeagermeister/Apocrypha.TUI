@@ -51,6 +51,8 @@ var testStacks = [][]stackEntry{
 	{{scr: scrLibrary, gi: -1, li: -1}},
 	{{scr: scrDownloads, gi: -1, li: -1}},
 	{{scr: scrSettings, gi: -1, li: -1}},
+	{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}, {scr: scrDiagnostics, gi: 0, li: 0}},
+	{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}, {scr: scrApplyDiff, gi: 0, li: 0}},
 }
 
 func TestRenderMatrix(t *testing.T) {
@@ -402,5 +404,301 @@ func TestPaintedPalettes(t *testing.T) {
 			}
 		}
 		assertFrame(t, m, "palette="+pal.label())
+	}
+}
+
+// key helpers for the wizard tests
+func wk(code rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: code} }
+func wt(s string) tea.KeyPressMsg  { return tea.KeyPressMsg{Text: s, Code: []rune(s)[0]} }
+
+func TestWizardOverlays(t *testing.T) {
+	m := sized(t, 120, 32)
+	m.stack = []stackEntry{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}}
+
+	// --- FOMOD wizard: walk all steps and install ---
+	m.openFomod("Bijin Warmaidens")
+	assertFrame(t, m, "fomod-step1")
+	m.Update(wk(tea.KeyDown)) // move within radio group
+	m.Update(wt(" "))         // select "Vanilla styles"
+	if !m.fomod.steps[0].groups[0].opts[1].checked {
+		t.Fatal("space did not select radio option")
+	}
+	if m.fomod.steps[0].groups[0].opts[0].checked {
+		t.Fatal("radio group allowed two selections")
+	}
+	m.Update(wk(tea.KeyTab)) // focus buttons
+	m.Update(wk(tea.KeyEnter))
+	if m.fomod.step != 1 {
+		t.Fatalf("next did not advance: step=%d", m.fomod.step)
+	}
+	assertFrame(t, m, "fomod-step2")
+	// cursor starts on the required (locked) option — space must not uncheck it
+	m.Update(wt(" "))
+	if !m.fomod.steps[1].groups[0].opts[0].checked {
+		t.Fatal("required option lost its locked-checked state")
+	}
+	m.Update(wk(tea.KeyTab))
+	m.Update(wk(tea.KeyEnter)) // → step 3
+	m.Update(wk(tea.KeyTab))
+	m.Update(wk(tea.KeyEnter)) // Install
+	if m.overlay != ovNone || m.toast == "" {
+		t.Fatal("FOMOD install did not complete")
+	}
+
+	// --- login overlay: paste-callback success path ---
+	m.loggedIn = false
+	m.openLogin()
+	assertFrame(t, m, "login-start")
+	m.Update(wk(tea.KeyTab)) // → Paste callback button? sel starts 0; tab moves right
+	m.login.sel = 2
+	m.Update(wk(tea.KeyEnter))
+	if m.login.step != "paste" {
+		t.Fatalf("login step = %s", m.login.step)
+	}
+	for _, r := range "nxm://oauth/callback?code=abc123&state=8f3ac1" {
+		m.Update(wt(string(r)))
+	}
+	m.Update(wk(tea.KeyEnter))
+	if m.login.step != "success" || !m.loggedIn {
+		t.Fatalf("login did not succeed: step=%s loggedIn=%v", m.login.step, m.loggedIn)
+	}
+	assertFrame(t, m, "login-success")
+	m.Update(wk(tea.KeyEnter)) // Close
+	if m.overlay != ovNone {
+		t.Fatal("login success did not close")
+	}
+	// error path: bad callback URL
+	m.openLogin()
+	m.login.step, m.login.sel = "paste", 1
+	m.Update(wt("x"))
+	m.Update(wk(tea.KeyEnter))
+	if m.login.step != "error" && m.login.err == "" {
+		t.Fatal("invalid callback did not produce an error")
+	}
+	assertFrame(t, m, "login-error")
+	m.overlay = ovNone
+
+	// --- collection wizard: tabs, bulk download, manual verify, install ---
+	m.openCollection()
+	assertFrame(t, m, "collection")
+	m.Update(wk(tea.KeyRight)) // → optional tab
+	if m.coll.tab != 1 {
+		t.Fatal("right did not switch tab")
+	}
+	m.Update(wk(tea.KeyLeft))
+	m.Update(wt("d")) // first item is 'downloaded' — no-op, must not crash
+	// bulk download: button 1
+	m.coll.btns, m.coll.btn = true, 1
+	m.Update(wk(tea.KeyEnter))
+	dl := 0
+	for _, it := range m.coll.items {
+		if it.status == "downloading" {
+			dl++
+		}
+	}
+	if dl < 2 {
+		t.Fatalf("bulk download queued %d items", dl)
+	}
+	// manual download flow
+	manualIdx := -1
+	for i, it := range m.coll.items {
+		if it.status == "manual" {
+			manualIdx = i
+			break
+		}
+	}
+	if manualIdx < 0 {
+		t.Fatal("no manual item in fake collection")
+	}
+	m.coll.manual = &manualState{idx: manualIdx}
+	assertFrame(t, m, "manual-download")
+	for _, r := range "/home/jaeger/Downloads/skse64.7z" {
+		m.Update(wt(string(r)))
+	}
+	m.coll.btn = 2
+	m.Update(wk(tea.KeyEnter)) // Verify
+	if m.coll.manual != nil || m.coll.items[manualIdx].status != "downloaded" {
+		t.Fatal("manual verify did not ingest the file")
+	}
+	// bad path → mismatch error
+	m.coll.manual = &manualState{idx: manualIdx}
+	for _, r := range "/tmp/wrong.txt" {
+		m.Update(wt(string(r)))
+	}
+	m.coll.btn = 2
+	m.Update(wk(tea.KeyEnter))
+	if m.coll.manual == nil || m.coll.manual.err == "" {
+		t.Fatal("MD5 mismatch was not reported")
+	}
+	m.coll.manual = nil
+	// install required
+	m.coll.btns, m.coll.btn = true, 2
+	m.Update(wk(tea.KeyEnter))
+	installed := 0
+	for _, it := range m.coll.items {
+		if it.required && it.status == "installed" {
+			installed++
+		}
+	}
+	if installed < 2 {
+		t.Fatalf("install required produced %d installed", installed)
+	}
+	m.overlay = ovNone
+
+	// --- jobs panel: pause/resume/cancel ---
+	m.openJobs()
+	assertFrame(t, m, "jobs")
+	n0 := len(m.jobs)
+	m.Update(wt(" ")) // pause/resume first job
+	m.Update(wt("x")) // cancel it
+	if len(m.jobs) != n0-1 {
+		t.Fatal("x did not cancel the job")
+	}
+	m.Update(wk(tea.KeyEscape))
+	if m.overlay != ovNone {
+		t.Fatal("esc did not close jobs")
+	}
+
+	// --- welcome tour: walk all four steps, theme preview applies live ---
+	pal0 := m.pal
+	m.openWelcome()
+	assertFrame(t, m, "welcome-0")
+	m.Update(wk(tea.KeyEnter)) // → storage
+	m.Update(wk(tea.KeyEnter)) // → theme
+	m.Update(wk(tea.KeyDown))  // live theme preview
+	if m.pal == pal0 {
+		t.Fatal("welcome theme step did not apply a live preview")
+	}
+	assertFrame(t, m, "welcome-2")
+	m.Update(wk(tea.KeyEnter)) // → done
+	m.Update(wk(tea.KeyEnter)) // Finish
+	if m.overlay != ovNone {
+		t.Fatal("welcome did not finish")
+	}
+	m.setTheme(pal0)
+
+	// --- message log ---
+	m.openMessages()
+	assertFrame(t, m, "messages")
+	m.Update(wk(tea.KeyDown))
+	m.Update(wk(tea.KeyPgDown))
+	m.Update(wk(tea.KeyEscape))
+	if m.overlay != ovNone {
+		t.Fatal("esc did not close message log")
+	}
+
+	// all overlays must hold the frame contract at the minimum size
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.openFomod("Bijin Warmaidens")
+	assertFrame(t, m, "fomod-80x24")
+	m.overlay = ovNone
+	m.openLogin()
+	assertFrame(t, m, "login-80x24")
+	m.overlay = ovNone
+	m.openCollection()
+	assertFrame(t, m, "collection-80x24")
+	m.overlay = ovNone
+	m.openJobs()
+	assertFrame(t, m, "jobs-80x24")
+	m.overlay = ovNone
+	m.openWelcome()
+	assertFrame(t, m, "welcome-80x24")
+	m.overlay = ovNone
+	m.openMessages()
+	assertFrame(t, m, "messages-80x24")
+}
+
+func TestDiagnosticsAndDiffScreens(t *testing.T) {
+	m := sized(t, 120, 32)
+	m.stack = []stackEntry{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}}
+
+	// F5 from mods pushes diagnostics
+	m.Update(wk(tea.KeyF5))
+	if m.top().scr != scrDiagnostics {
+		t.Fatalf("F5 did not push diagnostics: %v", m.top().scr)
+	}
+	all := len(m.diagIndices())
+	m.Update(wt("s")) // severity → error
+	if m.diagSev != "error" {
+		t.Fatalf("s did not cycle severity: %q", m.diagSev)
+	}
+	if got := len(m.diagIndices()); got >= all {
+		t.Fatalf("error filter returned %d of %d", got, all)
+	}
+	assertFrame(t, m, "diagnostics-filtered")
+	m.Update(wk(tea.KeyEnter)) // detail dialog
+	if m.dialog == nil {
+		t.Fatal("enter did not open the diagnostic detail")
+	}
+	assertFrame(t, m, "diagnostic-detail")
+	m.dialog = nil
+	m.Update(wk(tea.KeyEscape)) // back to mods
+
+	// apply dialog → Show diff pushes the diff screen
+	m.applyDialog()
+	m.dialog.sel = 1 // Show diff
+	m.Update(wk(tea.KeyEnter))
+	if m.top().scr != scrApplyDiff {
+		t.Fatalf("Show diff did not push apply-diff: %v", m.top().scr)
+	}
+	vis0 := len(m.diffVisible())
+	// collapse the first directory
+	m.lst(scrApplyDiff).cur = 0
+	m.Update(wk(tea.KeyEnter))
+	if !m.diffCollapsed[0] {
+		t.Fatal("enter did not collapse the root directory")
+	}
+	if len(m.diffVisible()) >= vis0 {
+		t.Fatal("collapse did not reduce visible nodes")
+	}
+	assertFrame(t, m, "diff-collapsed")
+	m.Update(wk(tea.KeyEnter)) // expand again
+	if m.diffCollapsed[0] {
+		t.Fatal("enter did not expand the directory")
+	}
+	// F9 from the diff screen opens the apply dialog
+	m.Update(wk(tea.KeyF9))
+	if m.dialog == nil {
+		t.Fatal("F9 on diff screen did not open apply dialog")
+	}
+}
+
+func TestGlobalOverlayKeys(t *testing.T) {
+	m := sized(t, 120, 32)
+	m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
+	if m.overlay != ovJobs {
+		t.Fatal("ctrl+j did not open jobs")
+	}
+	assertFrame(t, m, "jobs-open")
+	m.overlay = ovNone
+	m.Update(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
+	if m.overlay != ovMessages {
+		t.Fatal("ctrl+l did not open message log")
+	}
+	m.overlay = ovNone
+
+	// help sheet scrolls at short heights and closes on esc
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 24})
+	m.Update(wk(tea.KeyF1))
+	if m.overlay != ovHelp {
+		t.Fatal("F1 did not open help")
+	}
+	assertFrame(t, m, "help-90x24")
+	m.Update(wk(tea.KeyPgDown))
+	if m.helpOff <= 0 {
+		t.Fatal("pgdn did not scroll the help sheet")
+	}
+	assertFrame(t, m, "help-scrolled")
+	m.Update(wk(tea.KeyEscape))
+	if m.overlay != ovNone || m.helpOff != 0 {
+		t.Fatal("esc did not close/reset help")
+	}
+
+	// modal focus trap: q must NOT quit while a wizard overlay is open
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
+	m.openCollection()
+	_, cmd := m.Update(wt("q"))
+	if cmd != nil {
+		t.Fatal("q quit while collection overlay was open (focus trap broken)")
 	}
 }

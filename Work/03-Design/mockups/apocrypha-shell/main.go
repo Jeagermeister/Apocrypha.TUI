@@ -38,6 +38,8 @@ const (
 	scrLibrary
 	scrDownloads
 	scrSettings
+	scrDiagnostics
+	scrApplyDiff
 )
 
 func (s screenID) label() string {
@@ -58,6 +60,10 @@ func (s screenID) label() string {
 		return "Downloads"
 	case scrSettings:
 		return "Settings"
+	case scrDiagnostics:
+		return "Diagnostics"
+	case scrApplyDiff:
+		return "Apply diff"
 	}
 	return "?"
 }
@@ -155,9 +161,26 @@ type model struct {
 	settings  []settingRow
 	activity  []activityRow
 
+	// Session-3 surfaces
+	diagnostics   []diagRow
+	diagSev       string
+	diffNodes     []diffNode
+	diffCollapsed map[int]bool
+	jobs          []jobRow
+	jobsSel       int
+	loggedIn      bool
+	messages      []msgRow
+	msgSel        int
+	msgOff        int
+	fomod         *fomodState
+	login         *loginState
+	coll          *collState
+	welcome       *welcomeState
+
 	overlay overlayKind
 	palette paletteState
 	dialog  *dialogSpec
+	helpOff int
 
 	toast    string
 	toastSeq int
@@ -169,17 +192,23 @@ const sideInnerW = 26
 
 func newModel() *model {
 	m := &model{
-		shape:     shapeHybrid, // D-UI-5: C hybrid is the decided shell shape
-		variant:   styleStandard,
-		pal:       palDark,
-		lists:     map[screenID]*listState{},
-		expanded:  map[int]bool{0: true},
-		stack:     []stackEntry{{scr: scrHome, gi: -1, li: -1}},
-		games:     fakeGames(),
-		library:   fakeLibrary(),
-		downloads: fakeDownloads(),
-		settings:  fakeSettings(),
-		activity:  fakeActivity(),
+		shape:         shapeHybrid, // D-UI-5: C hybrid is the decided shell shape
+		variant:       styleStandard,
+		pal:           palDark,
+		lists:         map[screenID]*listState{},
+		expanded:      map[int]bool{0: true},
+		stack:         []stackEntry{{scr: scrHome, gi: -1, li: -1}},
+		games:         fakeGames(),
+		library:       fakeLibrary(),
+		downloads:     fakeDownloads(),
+		settings:      fakeSettings(),
+		activity:      fakeActivity(),
+		diagnostics:   fakeDiagnostics(),
+		diffNodes:     fakeDiffTree(),
+		diffCollapsed: map[int]bool{},
+		jobs:          fakeJobs(),
+		loggedIn:      true,
+		messages:      fakeMessages(),
 	}
 	m.th = newTheme(m.variant, m.pal)
 	m.rebuildSidebar()
@@ -187,7 +216,7 @@ func newModel() *model {
 }
 
 func (m *model) Init() tea.Cmd {
-	return m.notify("Design mockup — F8 cycles layouts · F7 style · F6 theme · F1 help · ctrl+P palette")
+	return m.notify("Design mockup — ctrl+P palette · ctrl+J jobs · ctrl+L log · F1 help · F6/F7/F8 look")
 }
 
 // ---------- small helpers ----------
@@ -451,7 +480,11 @@ func (m *model) viewStatus() string {
 			segs = append(segs, lipgloss.NewStyle().Foreground(m.th.ok).Render(fmt.Sprintf("%s ● rev %d", l.name, l.rev)))
 		}
 	}
-	segs = append(segs, m.th.meta.Render("⚡ Jaeger (premium)"))
+	if m.loggedIn {
+		segs = append(segs, m.th.meta.Render("⚡ Jaeger (premium)"))
+	} else {
+		segs = append(segs, lipgloss.NewStyle().Foreground(m.th.warn).Render("⚡ not logged in"))
+	}
 	rightFull := m.th.meta.Render(fmt.Sprintf("rl 180/200 · %s · %s · %s", m.shape.label(), m.variant.label(), m.pal.label()))
 	rightShort := m.th.meta.Render(fmt.Sprintf("%s · %s · %s", m.shape.label(), m.variant.label(), m.pal.label()))
 	fits := func(l, r string) bool { return lipgloss.Width(l)+lipgloss.Width(r)+3 <= m.w }
@@ -504,7 +537,7 @@ func (m *model) viewCmdBar() string {
 		case scrGame:
 			left = []hint{{"enter", "open loadout"}, {"F2", "new loadout"}, {"x", "unmanage"}}
 		case scrMods:
-			left = []hint{{"space", "toggle"}, {"F9", "apply"}, {"F10", "launch"}, {"F4", "revisions"}}
+			left = []hint{{"space", "toggle"}, {"F9", "apply"}, {"F10", "launch"}, {"F4", "revisions"}, {"F5", "diagnostics"}}
 		case scrRevisions:
 			left = []hint{{"enter", "view diff"}}
 		case scrLibrary:
@@ -513,6 +546,10 @@ func (m *model) viewCmdBar() string {
 			left = []hint{{"space", "pause/resume"}, {"x", "cancel"}}
 		case scrSettings:
 			left = []hint{{"enter", "change value"}}
+		case scrDiagnostics:
+			left = []hint{{"enter", "details"}, {"s", "severity filter"}}
+		case scrApplyDiff:
+			left = []hint{{"enter", "expand/collapse"}, {"F9", "apply"}}
 		}
 		if len(m.stack) > 1 || m.sideVisibleNow() {
 			left = append(left, hint{"esc", "back"})
@@ -640,6 +677,18 @@ func (m *model) View() tea.View {
 		ov = m.paletteView()
 	case m.overlay == ovHelp:
 		ov = m.helpView()
+	case m.overlay == ovFomod:
+		ov = m.fomodView()
+	case m.overlay == ovLogin:
+		ov = m.loginView()
+	case m.overlay == ovColl:
+		ov = m.collView()
+	case m.overlay == ovJobs:
+		ov = m.jobsView()
+	case m.overlay == ovWelcome:
+		ov = m.welcomeView()
+	case m.overlay == ovMessages:
+		ov = m.messagesView()
 	}
 	if ov != "" {
 		frame = m.composeOverlay(frame, ov)
@@ -716,18 +765,53 @@ func (m *model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case ovPalette:
 		return m.paletteKey(k, msg)
 	case ovHelp:
-		m.overlay = ovNone
+		switch k {
+		case "up", "k":
+			m.helpOff--
+		case "down", "j":
+			m.helpOff++
+		case "pgup", "pageup":
+			m.helpOff -= 10
+		case "pgdn", "pgdown", "pagedown":
+			m.helpOff += 10
+		case "home":
+			m.helpOff = 0
+		case "end":
+			m.helpOff = 1000
+		default:
+			m.overlay = ovNone
+			m.helpOff = 0
+		}
 		return m, nil
+	case ovFomod:
+		return m.fomodKey(k, msg)
+	case ovLogin:
+		return m.loginKey(k, msg)
+	case ovColl:
+		return m.collKey(k, msg)
+	case ovJobs:
+		return m.jobsKey(k, msg)
+	case ovWelcome:
+		return m.welcomeKey(k, msg)
+	case ovMessages:
+		return m.messagesKey(k, msg)
 	}
 	if m.filtering {
 		return m.filterKey(k, msg)
 	}
 	switch k {
 	case "f1", "?":
+		m.helpOff = 0
 		m.overlay = ovHelp
 		return m, nil
 	case "ctrl+p":
 		m.openPalette()
+		return m, nil
+	case "ctrl+j":
+		m.openJobs()
+		return m, nil
+	case "ctrl+l":
+		m.openMessages()
 		return m, nil
 	case "f6":
 		m.cycleTheme()
@@ -850,6 +934,11 @@ func (m *model) screenKey(k string) (tea.Model, tea.Cmd) {
 		if t.scr == scrLibrary {
 			m.cycleLibSort()
 		}
+	case "s":
+		if t.scr == scrDiagnostics {
+			m.diagSev = cycleOption(diagSeverities, m.diagSev)
+			m.lst(scrDiagnostics).cur, m.lst(scrDiagnostics).off = 0, 0
+		}
 	case "f2":
 		if t.scr == scrGame && t.gi >= 0 {
 			m.newLoadoutDialog(t.gi)
@@ -860,8 +949,12 @@ func (m *model) screenKey(k string) (tea.Model, tea.Cmd) {
 				m.push(stackEntry{scr: scrRevisions, gi: gi, li: li})
 			}
 		}
+	case "f5":
+		if t.scr == scrMods || t.scr == scrGame || t.scr == scrRevisions {
+			m.push(stackEntry{scr: scrDiagnostics, gi: t.gi, li: t.li})
+		}
 	case "f9":
-		if t.scr == scrMods {
+		if t.scr == scrMods || t.scr == scrApplyDiff {
 			m.applyDialog()
 		}
 	case "f10":
@@ -909,6 +1002,19 @@ func (m *model) activate() (tea.Model, tea.Cmd) {
 		}
 	case scrSettings:
 		return m, m.cycleSetting(lst.cur)
+	case scrDiagnostics:
+		idx := m.diagIndices()
+		if lst.cur < len(idx) {
+			m.diagDetailDialog(idx[lst.cur])
+		}
+	case scrApplyDiff:
+		vis := m.diffVisible()
+		if lst.cur < len(vis) {
+			i := vis[lst.cur]
+			if m.diffNodes[i].dir {
+				m.diffCollapsed[i] = !m.diffCollapsed[i]
+			}
+		}
 	}
 	return m, nil
 }
@@ -1199,8 +1305,8 @@ func dumpFrame() bool {
 	light := flag.Bool("light", false, "shorthand for -theme light")
 	w := flag.Int("w", 120, "width")
 	h := flag.Int("h", 32, "height")
-	screen := flag.String("screen", "home", "home|games|game|mods|revisions|library|downloads|settings")
-	dialog := flag.String("dialog", "", "apply|new|detail|unmanage (optional)")
+	screen := flag.String("screen", "home", "home|games|game|mods|revisions|library|downloads|settings|diagnostics|diff")
+	dialog := flag.String("dialog", "", "apply|new|detail|unmanage|palette|help|fomod|login|collection|jobs|welcome|messages (optional)")
 	flag.Parse()
 	if !*dump {
 		return false
@@ -1240,6 +1346,10 @@ func dumpFrame() bool {
 		m.gotoRoot(stackEntry{scr: scrDownloads, gi: -1, li: -1})
 	case "settings":
 		m.gotoRoot(stackEntry{scr: scrSettings, gi: -1, li: -1})
+	case "diagnostics":
+		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrMods, gi: 0, li: 0}, stackEntry{scr: scrDiagnostics, gi: 0, li: 0})
+	case "diff":
+		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrMods, gi: 0, li: 0}, stackEntry{scr: scrApplyDiff, gi: 0, li: 0})
 	}
 	switch *dialog {
 	case "apply":
@@ -1254,6 +1364,18 @@ func dumpFrame() bool {
 		m.openPalette()
 	case "help":
 		m.overlay = ovHelp
+	case "fomod":
+		m.openFomod("Bijin Warmaidens")
+	case "login":
+		m.openLogin()
+	case "collection":
+		m.openCollection()
+	case "jobs":
+		m.openJobs()
+	case "welcome":
+		m.openWelcome()
+	case "messages":
+		m.openMessages()
 	}
 	fmt.Println(m.View().Content)
 	return true

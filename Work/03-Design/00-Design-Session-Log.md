@@ -153,3 +153,73 @@ sign-off → **2.2 (shell primitives) and the reviewed screens of 2.4 are unbloc
 stays open until the remaining screens are designed (FOMOD wizard, Nexus login, collection
 install, diagnostics, apply-diff file tree, jobs overlay, first-run) and per-screen wireframe
 docs are extracted.
+
+## Session 3 — 2026-09-30 (evening)
+
+Owner direction: finish the design sessions, then extract per-screen wireframe docs, then start
+Phase 1 (game detection → Nexus API). This session mocked up the remaining seven surfaces + the
+Plan 02 §4 message log, all spec-cited and all routed through the two modal primitives (D-UI-2).
+
+### Shipped in Session 3
+
+- **FOMOD wizard** (overlay host; spec: Analysis 03 §b6, Analysis 04 §3.3 `IGuidedInstaller`):
+  multi-step walker — step dots + percent bar, radio groups (single-select) / checkbox groups,
+  **Required options locked-checked**, cursor option's description rendered inline (images→text
+  per Analysis 03 §e), Back/Next/Install button bar, cancel = "nothing written" toast. Reached
+  from Library → mod detail → Install on FOMOD-flagged items.
+- **Nexus login overlay** (spec: Analysis 05 §1.1 OAuth2+PKCE): full authorize URL shown (truncated)
+  + `o` = xdg-open, "waiting for callback · 2:47 remaining (3-min window)", **paste-callback** input
+  (`nxm://oauth/callback?code=…` — validated: missing `code=` → inline error), **API-key fallback**
+  step, success state (persona + rate budget), cancel semantics. Status bar login segment is now
+  stateful: `⚡ Jaeger (premium)` vs warn `⚡ not logged in`; palette offers Log in / Log out (demo).
+- **Collection install wizard** (spec: Analysis 03 §b8): title/author/desc + installed progress
+  bar, **Required/Optional tabs** (`←→`), per-item status badges (queued/downloading %/downloaded/
+  manual needed/installed/failed), per-item `d`/`i`/`m` + bulk **Download all required** (premium
+  parallel note) / **Install required** (blocked-by-manual guard), and the **manual-download
+  sub-overlay**: expected MD5/size, browser open, path input, hash-verify (mismatch → rejected,
+  nothing ingested). Reached via palette → "Install collection from link…" (nxm:// input dialog
+  → resolve → wizard), matching the deep-link flow (Analysis 03 §b9).
+- **Diagnostics screen** (spec: Analysis 03 pages — severity filters/counts, plaintext details):
+  pushed via **F5** from any game-context screen or palette "Health check"; severity cycle `s`
+  (all ▸ error ▸ warn ▸ info), counts in title meta, Enter → plaintext detail dialog
+  (markdown→plain per Analysis 03 §e).
+- **Apply-diff file tree screen** (spec: Analysis 03 §b12 ApplyDiffPage/`DiffTreeViewModel`):
+  `+ − ~` colored tree with directory expand/collapse (Enter), per-file sizes, summary meta
+  (+N −N ~N · total MB), legend line, F9 applies directly from the diff. Reached via apply
+  dialog's new **Show diff** button (Cancel | Show diff | Apply, default = Apply).
+- **Jobs panel** (`ctrl+J`; spec: Plan 02 §4 `IJobMonitor` surface, task 2.3): all job kinds
+  (download ⇣ / sync ⇄ / index ▦ / install ⚙ / failed ✗) with bars, rates, ETAs; space
+  pause/resume, x cancel, Enter → Downloads screen.
+- **Message log** (`ctrl+L`; spec: Plan 02 §4 — event-bus fed, CliMessages/OAuthMessages analog):
+  scrollable timestamped event feed with severity icons.
+- **First-run welcome tour** (spec: Analysis 03 §b2 WelcomeOverlay): 4 steps with dot stepper —
+  intro → storage location (path input) → theme (**live preview on ↑↓** — actually applies the
+  palette) → scan results (per-game managed state) → Finish. Replayable via palette.
+- **Help sheet is now scrollable** (windowed + "N above/below" indicator) since the keymap outgrew
+  short terminals; opens at top on F1, resets on close.
+- Tests: matrix stacks 8 → **10** (+diagnostics, +diff); new `TestWizardOverlays` (FOMOD radio/
+  required-lock/step-walk, login success+error paths, collection tabs/bulk/manual-verify/
+  mismatch, jobs pause/cancel, welcome live-theme, messages scroll, all overlays at 80×24),
+  `TestDiagnosticsAndDiffScreens` (F5 push, severity filter, detail dialog, collapse/expand,
+  F9-from-diff), `TestGlobalOverlayKeys` (ctrl+J/ctrl+L, help scroll, **modal focus trap**: q
+  must not quit while a wizard is open). All pass.
+
+### Pending owner decision — Session 3
+
+- **P-6 Text editor screen (keep/drop)** (backlog 2.0 item; C# had AvaloniaEdit over FileStore —
+  Analysis 03 page 46). **Recommendation: drop the built-in editor for v0.1.** Replace with
+  (a) read-only file preview in the group-files view + (b) "edit in $EDITOR" handoff: export from
+  CAS → temp file → `$EDITOR` → re-hash + backup + tx update on save (same semantics as
+  `TextEditorPageViewModel.SaveCommand :85-113`, zero editor widget to build).
+- **P-7 Jobs panel binding**: `ctrl+J` proposed (message log `ctrl+L` is already Plan 02 §4).
+  Alternative: no binding — jobs only via status-bar segment click/palette.
+- **P-8 Diagnostics entry points**: F5 from game-context screens + palette. Alternative: also a
+  permanent sidebar item per game (C# had it in the loadout left menu).
+
+### Not yet covered (remaining before wireframe extraction)
+
+Sort order & file conflicts screen (Rules sub-tab analog, Phase 5) · Collection detail screen
+(read-only Nexus collection view, Phase 6) · Loadout group files / External changes screen ·
+Changelog page (Analysis 03 §e says drop — confirm) · narrow-terminal (80-col) degradation rules
+(mostly emerged organically: C auto-collapse <110, GAME column <96, cmd-bar left truncates,
+status right segments yield — needs codifying as a D-UI record) · per-screen ASCII wireframe docs.
