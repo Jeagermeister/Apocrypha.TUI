@@ -111,6 +111,7 @@ func (m *model) allPaletteItems() []paletteItem {
 		)
 	}
 	items = append(items,
+		paletteItem{"Help — keyboard & command list (F1)", func(m *model, _ string) tea.Cmd { m.helpOff = 0; m.overlay = ovHelp; return nil }},
 		paletteItem{"Check for mod updates", func(m *model, _ string) tea.Cmd { return m.notify("⇣ Checking for updates… (mockup)") }},
 		paletteItem{"Cycle theme (F6)", func(m *model, _ string) tea.Cmd { m.cycleTheme(); return nil }},
 		paletteItem{"Cycle style (compact / standard / heavy)", func(m *model, _ string) tea.Cmd { m.cycleStyle(); return nil }},
@@ -276,10 +277,10 @@ var helpSections = []struct {
 		{"ctrl+B", "collapse sidebar (B/C)"},
 	}},
 	{"GLOBAL", [][2]string{
-		{"ctrl+P", "command palette"},
+		{"ctrl+P", "command palette — every action, searchable"},
 		{"ctrl+J", "jobs panel (progress, pause/cancel)"},
 		{"ctrl+L", "message log (event bus)"},
-		{"F1  ?", "this help sheet"},
+		{"F1  ?", "this help sheet (from any screen)"},
 		{"q", "quit"},
 	}},
 }
@@ -309,7 +310,7 @@ func (m *model) helpView() string {
 		shown = append(shown, m.th.meta.Render(hint))
 		lines = shown
 	} else {
-		lines = append(lines, m.th.meta.Render("esc close"))
+		lines = append(lines, m.th.meta.Render("esc close · ctrl+P searches every command"))
 	}
 	return m.th.overlay.Width(innerW + 6).Render(strings.Join(m.capOverlay(lines), "\n"))
 }

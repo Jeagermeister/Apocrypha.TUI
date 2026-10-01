@@ -204,17 +204,31 @@ Plan 02 §4 message log, all spec-cited and all routed through the two modal pri
   F9-from-diff), `TestGlobalOverlayKeys` (ctrl+J/ctrl+L, help scroll, **modal focus trap**: q
   must not quit while a wizard is open). All pass.
 
-### Pending owner decision — Session 3
+### Pending owner decision — Session 3: ALL RESOLVED 2026-09-30 (→ D-UI-10…D-UI-12)
 
-- **P-6 Text editor screen (keep/drop)** (backlog 2.0 item; C# had AvaloniaEdit over FileStore —
-  Analysis 03 page 46). **Recommendation: drop the built-in editor for v0.1.** Replace with
-  (a) read-only file preview in the group-files view + (b) "edit in $EDITOR" handoff: export from
-  CAS → temp file → `$EDITOR` → re-hash + backup + tx update on save (same semantics as
-  `TextEditorPageViewModel.SaveCommand :85-113`, zero editor widget to build).
-- **P-7 Jobs panel binding**: `ctrl+J` proposed (message log `ctrl+L` is already Plan 02 §4).
-  Alternative: no binding — jobs only via status-bar segment click/palette.
-- **P-8 Diagnostics entry points**: F5 from game-context screens + palette. Alternative: also a
-  permanent sidebar item per game (C# had it in the loadout left menu).
+- **P-6 Text editor screen (keep/drop)** → **RESOLVED: DROP (D-UI-10)**. Owner: "I never even
+  used it in the C# application anyway." Replace with read-only preview + $EDITOR handoff.
+- **P-7 Jobs panel binding** → **RESOLVED: ctrl+J (D-UI-11)**, with the owner's discoverability
+  condition: help must be reachable as a command — palette now carries a "Help — keyboard &
+  command list (F1)" item, `?` opens the sheet from any screen, and the sheet footer points at
+  ctrl+P as the searchable full command list.
+- **P-8 Diagnostics entry points** → **RESOLVED: F5 + palette (D-UI-12)**; sidebar stays
+  strictly games+loadouts.
+
+### Decided — Session 3 (owner sign-off 2026-09-30)
+
+- **D-UI-10 — No built-in text editor in v0.1** (resolves P-6; drops the C# Text Editor page,
+  Analysis 03 page 46). Group-files views get a **read-only preview**; editing goes through an
+  **"edit in $EDITOR" handoff**: export from CAS → temp file → `$EDITOR` → on save re-hash +
+  `BackupFiles` + tx update (same semantics as `TextEditorPageViewModel.SaveCommand :85-113`).
+  External edits remain safe via external-changes ingest regardless.
+- **D-UI-11 — Jobs panel on ctrl+J; help discoverability rule** (resolves P-7). Every command
+  must be findable without memorization: `ctrl+P` palette includes a Help entry, `F1`/`?` open
+  the (scrollable) keymap sheet from any screen, the command bar always shows the global trio
+  (`F1 help · ctrl+P palette · q quit`), and the help sheet footer advertises the palette as the
+  searchable full command list. `ctrl+L` message log stays per Plan 02 §4.
+- **D-UI-12 — Diagnostics entry: F5 from game-context screens + palette "Health check"**
+  (resolves P-8). No per-game sidebar entry — the sidebar tree stays games+loadouts only.
 
 ### Not yet covered (remaining before wireframe extraction)
 

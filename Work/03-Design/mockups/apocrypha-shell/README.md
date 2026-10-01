@@ -27,8 +27,8 @@ defaults (**C hybrid · standard · dark**); the toggles remain for comparison.
 
 Navigation: arrows + `Enter` + `Esc` + `Tab` (sidebar ↔ content in B/C), `space` toggles mods /
 pauses downloads, `F9` apply, `F10` launch, `F4` revisions, `F2` new loadout, `F5` diagnostics,
-`x` unmanage/cancel, `ctrl+P` palette, `ctrl+J` jobs panel, `ctrl+L` message log, `F1` full keymap
-sheet (scrollable), `q` quit.
+`x` unmanage/cancel, `ctrl+P` palette (includes a Help entry), `ctrl+J` jobs panel, `ctrl+L`
+message log, `F1` or `?` full keymap sheet (scrollable), `q` quit.
 
 Session-3 surfaces to try:
 
