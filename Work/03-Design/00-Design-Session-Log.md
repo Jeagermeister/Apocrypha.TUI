@@ -1,0 +1,155 @@
+# Design Session Log — Task 2.0 (Owner Design Gate)
+
+> Living document for the Phase 2.0 design review (owner gate for 2.2/2.4).
+> Decisions recorded here are the design record; the runnable mockup under
+> `mockups/` is the review medium. Format: wireframes/mockup first, decisions
+> appended as they are made, wireframe docs to follow per screen.
+
+## Session 1 — 2026-09-29
+
+### Tooling
+
+- Installed the **`tui-design` skill** ([pageton/tui-design-skill](https://github.com/pageton/tui-design-skill), MIT) globally for OpenCode:
+  `~/.config/opencode/skills/tui-design/` + `/tui-design` slash command. Source checkout kept at
+  `/home/sirjeager/Source/tui-design-skill` (update via `git pull` + re-copy).
+  - The second candidate link (`podo/design-agent-skills`) is only a catalogue stub redirecting to
+    `gfargo/tui-design-skill`; the pageton pack supersedes it and has native OpenCode install docs.
+- Skill guidance applied: keyboard-first with visible hints, one visible focus at all times,
+  monochrome base + restrained color (status only), spacing scale, minimum-size gate (80×24),
+  designed empty/loading states, the two-modal-primitive rule from Plan 02 §4.
+
+### Decided
+
+- **D-UI-1 — Keybinding philosophy: arrow-first, mouse-friendly** (owner choice).
+  - Canonical keys: arrows + `Enter` + `Esc` + `Tab`; F-keys for screen actions; contextual hints
+    always visible in the command bar; full keymap sheet on `F1`.
+  - Mouse is additive: click selects, click-again opens, wheel scrolls (sidebar-aware).
+  - `hjkl` also bound silently as an accommodation (never advertised in hints).
+  - Global: `ctrl+P` palette · `F1` help · `q` quit · `ctrl+C` quit. Matches the skill's
+    universal-bindings table; `ctrl+P` matches Plan 02 §4.
+- **D-UI-2 — Two modal primitives suffice** (validates Plan 02 §4 / Analysis 03 §b20):
+  everything in the mockup (confirm, destructive confirm, text-input, detail view, diff view,
+  palette, help) is expressed as either a *dialog* (title/body/optional input/buttons) or an
+  *overlay host*. No third shape needed.
+- **D-UI-3 — Status line segment priority** (draft, exercised in mockup): toast ▸ jobs summary ▸
+  loadout context (applied/pending) ▸ login ▸ rate budget ▸ look-indicator (mockup only).
+  On narrow terminals the *right* segments yield first; left segments drop last-to-first.
+- **D-UI-4 — Frame contract**: the UI owns exactly the terminal grid (alt screen); minimum size
+  80×24 with a polite message below it; no line may ever wrap (enforced by a render safety net +
+  headless render-matrix tests).
+
+### Pending owner decision — ALL RESOLVED 2026-09-30 (see D-UI-5…D-UI-9 in Session 2)
+
+- **P-1 Shell shape** (`F8` cycles) → **RESOLVED: C hybrid (D-UI-5)**:
+  - **A — stack + chrome**: full-width screens, breadcrumb header, palette for jumps. Max table width.
+  - **B — persistent sidebar**: games+loadouts tree (C# Spine/LeftMenu analog), `Tab` swaps focus.
+  - **C — hybrid**: B when ≥110 cols, auto-collapses to A-chrome when narrow or via `ctrl+B`.
+- **P-2 Style density** (`F7` cycles) → **RESOLVED: standard (D-UI-6)**: compact (no borders,
+  tight) / standard (rounded borders, breathing room) / heavy (double borders, boxed dashboard).
+- **P-3 Default theme** (`F6` cycles, revised in Session 2) → **RESOLVED: dark (D-UI-7)**: dark /
+  **dracula** / **nord** / **tokyo night** / **monokai** / light. (Production will auto-detect
+  with override.)
+- **P-4 Command bar format** → **RESOLVED: contextual format (D-UI-8)**: current mockup shows
+  `key action · key action` left (contextual) + global right. Owner: "I appreciate the commands
+  listed out easily for me or anyone to see." (C#-style `F1 Help  F2 Add …` labels rejected.)
+- **P-5 Library organization** (new in Session 2) → **RESOLVED: keep cycle-key filters
+  (D-UI-9)**: `g` game filter, `i` installed filter, `o` sort cycle, `/` text filter, conditional
+  GAME column, always-visible options line. Grouped section headers / saved presets deferred.
+
+### Review medium
+
+`mockups/apocrypha-shell/` — runnable Bubble Tea **v2** mockup (charm.land/bubbletea/v2 v2.0.10 +
+lipgloss v2 v2.0.6 — same pins the real app will use, so this doubles as an early feel-test for
+D4/2.1). Fake data, real navigation, isolated Go module (never imported by the main module).
+See its `README.md` for run/dump/test instructions.
+
+### Screens covered so far
+
+Home (jump-back-in + activity) · Games (detect/manage/unmanage) · Game overview (loadouts table) ·
+Mods (enable toggles, pending-changes footer, apply/launch/revisions actions) · Revisions (+diff
+view) · Library (game/installed/sort/text filters, detail, install) · Downloads (progress bars,
+pause/cancel) · Settings (data-driven toggle/combo/path rows incl. live theme setting) · Command
+palette · Help/keymap sheet ·
+Dialogs: apply-confirm, manage, unmanage (destructive), new-loadout (text input), mod detail, diff.
+
+### Not yet covered (next design sessions)
+
+FOMOD wizard overlay · Nexus login overlay · Collection install wizard · Diagnostics screen ·
+Apply-diff (file tree) screen · Jobs/progress panel as overlay (`ctrl+J`?) · First-run/welcome ·
+Text-editor screen decision (keep/drop) · Narrow-terminal (80-col) table degradation rules ·
+Screen-by-screen ASCII wireframe docs in this folder (to be extracted from the mockup once
+P-1/P-2 are decided).
+
+## Session 2 — 2026-09-30
+
+Owner tried the mockup (all shapes/styles, full drill-through). Feedback + responses:
+
+### Owner feedback
+
+1. **Command bar approved in spirit**: "I appreciate the commands listed out easily for me or
+   anyone to see" → P-4 near-decided (contextual `key action · …` format).
+2. **Downloads**: excited to see real downloads with live progress → no design change; that is
+   backlog 2.3 (`ui/widgets/jobs` monitor→tea.Msg bridge) feeding 3.x download flows. The mockup
+   screen is the layout target.
+3. **Library organization** felt weak → new pending decision **P-5**; first iteration shipped
+   this session (below).
+4. **Themes**: owner asked for **Dracula, Nord, Tokyo Night, Monokai** → shipped this session;
+   **P-3 revised** to a six-way palette choice.
+
+### Shipped in Session 2
+
+- **Library filters & options** (P-5 iteration 1): `g` game filter (cycles All → each game),
+  `i` installed filter (all / installed / not installed), `o` sort (game ▸ name ▸ size ▸ source),
+  `/` text filter now also matches game + source; all combinable. Always-visible options line
+  under the title with non-default values accent-highlighted; GAME column shown when unfiltered
+  and ≥96 cols; fake library extended to 24 items across Skyrim SE / Fallout 4 / Lethal Company
+  (nexus / thunderstore / local sources). Detail dialog now shows the game.
+- **Theme palettes**: dark · dracula · nord · tokyo night · monokai · light, via `F6`, Settings →
+  Theme, or palette ("Use theme — …"). Named palettes are full-bleed truecolor — implemented as a
+  final frame paint pass (`paintFrame` in the mockup's main.go): lipgloss v2 child spans end in a
+  full SGR reset, so bg+base-fg are re-applied after every reset (CSS-inheritance style) and the
+  status line paints with the palette's alt background. **Production note for 2.2**: the real
+  shell needs the same paint-at-composition strategy (or per-style Background plumbing) — cheap
+  to port, already proven by the render-matrix tests. Default dark/light keep the terminal's own
+  background (zero-risk fallback, D-UI-3 colors unchanged).
+- Tests: render matrix now 3 shapes × 3 styles × **6 palettes** × 6 sizes × 8 stacks; new
+  `TestLibraryFilters` (filter combos + frame contract under filters) and `TestPaintedPalettes`
+  (every row painted, contract holds). All pass.
+
+### Design rationale notes
+
+- Library filters use **cycle keys on the table** (g/i/o) instead of a filter-bar widget: keeps
+  the two-modal-primitive rule (D-UI-2) intact — no third "dropdown" primitive — and every state
+  is visible in the options line. If the owner wants richer filtering (multi-select, saved
+  presets), the palette (ctrl+P) is the escape hatch rather than a new widget type.
+- Sort defaults to "group by game, curated order within" so the unfiltered view reads as
+  game-grouped sections without section-header rows (which would complicate row↔index mapping
+  and mouse hit-testing).
+
+### Decided — owner sign-off 2026-09-30
+
+Owner exercised every shape/style/theme combination and the full drill-through, then confirmed:
+
+- **D-UI-5 — Shell shape: C hybrid** (resolves P-1). Persistent games+loadouts sidebar at ≥110
+  cols; auto-collapse to stack+breadcrumb chrome when narrow; `ctrl+B` manual toggle; `Tab` swaps
+  sidebar ↔ content focus. Mockup now boots in C.
+- **D-UI-6 — Density: standard** (resolves P-2). Rounded borders + section breathing room is the
+  shipping default; compact/heavy stay in the mockup for comparison only (revisit as a setting
+  only if real use demands it).
+- **D-UI-7 — Theme: dark (terminal colors) default** (resolves P-3). ANSI-256 on the terminal's
+  own background ships as default; **dracula / nord / tokyo night / monokai / light** ship as
+  bundled options (full-bleed truecolor); production auto-detects terminal light/dark with a
+  Settings override.
+- **D-UI-8 — Command bar: contextual `key action · …` format** (resolves P-4). Left = contextual
+  hints for the focused surface, right = global `F1 help · ctrl+P palette · q quit`; left hints
+  truncate first on narrow terminals.
+- **D-UI-9 — Library organization: cycle-key filters** (resolves P-5). `g` game · `i` installed ·
+  `o` sort · `/` text, combinable, state always visible in the options line; GAME column when
+  unfiltered and ≥96 cols. Grouped section headers and saved presets deferred (possible post-v1
+  revisit).
+
+**Gate status:** shell chrome + the 8 core screens + keymap + theme/density direction have owner
+sign-off → **2.2 (shell primitives) and the reviewed screens of 2.4 are unblocked**. Task 2.0
+stays open until the remaining screens are designed (FOMOD wizard, Nexus login, collection
+install, diagnostics, apply-diff file tree, jobs overlay, first-run) and per-screen wireframe
+docs are extracted.

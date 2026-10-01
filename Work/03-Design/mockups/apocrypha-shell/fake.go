@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Apocrypha.TUI contributors
+//
+// Design-review mockup (backlog task 2.0). Fake hand-authored data — no domain
+// coupling, no persistence. Numbers and rows exist to exercise layout only.
+
+package main
+
+import "fmt"
+
+// ---------- library ----------
+
+type libraryMod struct {
+	name      string
+	game      string // short name of the game this mod belongs to
+	version   string
+	size      string
+	source    string // nexus | thunderstore | modio | local
+	installed int    // number of loadouts using it; 0 = not installed
+	desc      string
+}
+
+func fakeLibrary() []libraryMod {
+	return []libraryMod{
+		{"Unofficial Skyrim Special Edition Patch", "Skyrim SE", "4.2.6a", "12 MB", "nexus", 2, "A comprehensive bugfix compilation covering hundreds of issues Bethesda never addressed."},
+		{"SkyUI", "Skyrim SE", "5.2", "4 MB", "nexus", 2, "Overhauled interface for keyboard+mouse and gamepad: inventory, crafting, HUD."},
+		{"SKSE64", "Skyrim SE", "2.2.6", "900 KB", "local", 2, "The Script Extender for Skyrim SE — required by most complex mods."},
+		{"Static Mesh Improvement Mod", "Skyrim SE", "3.1", "45 MB", "nexus", 1, "Improves 15,000+ static meshes with smoother geometry and better UVs."},
+		{"Alternate Start - Live Another Life", "Skyrim SE", "4.1.4", "1 MB", "nexus", 1, "New character start options; skip the Helgen cart intro entirely."},
+		{"Immersive Citizens - AI Overhaul", "Skyrim SE", "0.4.2", "6 MB", "nexus", 0, "Enhances NPC AI: schedules, reactions to weather, combat behavior."},
+		{"A Quality World Map", "Skyrim SE", "8.4", "8 MB", "nexus", 1, "High-quality world map textures with clearly visible roads."},
+		{"Relationship Dialogue Overhaul", "Skyrim SE", "1.2", "200 KB", "nexus", 1, "Restores ~5,000 cut dialogue lines for followers and spouses."},
+		{"Cutting Room Floor", "Skyrim SE", "2.0.4", "400 KB", "nexus", 1, "Restores content cut from the game: scenes, items, quests."},
+		{"Ordinator - Perks of Skyrim", "Skyrim SE", "9.3.1", "15 MB", "nexus", 0, "Overhauls the perk trees with 400+ new perks and synergies."},
+		{"Apocalypse - Magic of Skyrim", "Skyrim SE", "9.3", "10 MB", "nexus", 0, "Adds 155 new balanced spells with unique effects."},
+		{"Campfire - Complete Camping System", "Skyrim SE", "1.9", "3 MB", "nexus", 1, "Feature-rich camping: fires, tents, bedrolls, wet/cold mechanics."},
+		{"Frostfall - Hypothermia Camping Survival", "Skyrim SE", "3.3", "5 MB", "nexus", 1, "Exposure-based survival: cold, hypothermia, weather awareness."},
+		{"Trade and Barter", "Skyrim SE", "5.3", "300 KB", "nexus", 0, "Merchant and economy tweaks; sell any item to any vendor type."},
+		{"FNIS Behavior", "Skyrim SE", "7.6", "2 MB", "nexus", 1, "Animation engine required by most animation mods."},
+		{"Bijin Warmaidens", "Skyrim SE", "4.1", "70 MB", "nexus", 0, "NPC appearance overhaul for 60+ female characters."},
+		{"Unofficial Fallout 4 Patch", "Fallout 4", "2.1.3", "18 MB", "nexus", 1, "Comprehensive bugfix compilation for the Commonwealth."},
+		{"Workshop Framework", "Fallout 4", "3.2", "2 MB", "nexus", 1, "Fixes and extends settlement workshop mechanics."},
+		{"AWKCR", "Fallout 4", "8.1", "25 MB", "nexus", 0, "Armorsmith Workbench Combined Keywords Resource — craft and modify any armor."},
+		{"F4SE", "Fallout 4", "0.6.23", "1 MB", "local", 1, "Fallout 4 Script Extender — required by most complex mods."},
+		{"BepInEx Pack", "Lethal Company", "5.4.2100", "6 MB", "thunderstore", 1, "BepInEx modding framework for Unity games."},
+		{"LethalLib", "Lethal Company", "0.14.0", "500 KB", "thunderstore", 1, "Library for registering custom content in Lethal Company."},
+		{"TooManyEmotes", "Lethal Company", "2.1.2", "3 MB", "thunderstore", 1, "Adds 200+ emotes for players and NPCs."},
+		{"BiggerLobby", "Lethal Company", "1.4.3", "200 KB", "thunderstore", 0, "Raises the lobby player cap with shared audio channels."},
+	}
+}
+
+// ---------- loadouts / games ----------
+
+type loMod struct {
+	name    string
+	version string
+	enabled bool
+	base    bool // enabled-state at last apply — pending = enabled != base
+}
+
+func (l loMod) isPending() bool { return l.enabled != l.base }
+
+type loadout struct {
+	name        string
+	lastApplied string
+	rev         int
+	mods        []loMod
+}
+
+func (l *loadout) pendingCount() int {
+	n := 0
+	for _, md := range l.mods {
+		if md.isPending() {
+			n++
+		}
+	}
+	return n
+}
+
+func (l *loadout) enabledCount() int {
+	n := 0
+	for _, md := range l.mods {
+		if md.enabled {
+			n++
+		}
+	}
+	return n
+}
+
+func mkMods(picks []int, off []bool, lib []libraryMod) []loMod {
+	out := make([]loMod, 0, len(picks))
+	for i, p := range picks {
+		en := true
+		if i < len(off) {
+			en = !off[i]
+		}
+		out = append(out, loMod{name: lib[p].name, version: lib[p].version, enabled: en, base: en})
+	}
+	return out
+}
+
+type game struct {
+	name     string
+	short    string
+	store    string
+	appid    string
+	path     string
+	proton   string
+	managed  bool
+	applied  int // index into loadouts of the applied loadout, -1 = none
+	loadouts []*loadout
+}
+
+func fakeGames() []*game {
+	lib := fakeLibrary()
+	skyrim := &game{
+		name: "Skyrim Special Edition", short: "Skyrim SE", store: "steam", appid: "489830",
+		path:    "~/.local/share/Steam/steamapps/common/Skyrim Special Edition",
+		proton:  "~/.local/share/Steam/steamapps/compatdata/489830/pfx",
+		managed: true, applied: 0,
+		loadouts: []*loadout{
+			{name: "Vanilla+", lastApplied: "2 minutes ago", rev: 42,
+				mods: mkMods([]int{0, 1, 2, 3, 4, 6, 7, 14}, []bool{false, false, true, false, false, false, false, false}, lib)},
+			{name: "Modded Madness", lastApplied: "3 days ago", rev: 118,
+				mods: mkMods([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14}, []bool{false, false, false, true, false, true, false, false, false, false, false, false, true, false}, lib)},
+			{name: "Testing", lastApplied: "never", rev: 4,
+				mods: mkMods([]int{2, 9, 10}, nil, lib)},
+		},
+	}
+	// Seed pending (unsynced) changes so the apply flow and warn states are
+	// visible on first launch: one queued disable per big loadout.
+	skyrim.loadouts[0].mods[2].base = true // Immersive Citizens: disabled, pending
+	skyrim.loadouts[1].mods[3].base = true // SMIM: disabled, pending
+	fo4 := &game{
+		name: "Fallout 4", short: "Fallout 4", store: "steam", appid: "377160",
+		path:    "~/.local/share/Steam/steamapps/common/Fallout 4",
+		proton:  "~/.local/share/Steam/steamapps/compatdata/377160/pfx",
+		managed: true, applied: 0,
+		loadouts: []*loadout{
+			{name: "Wasteland Reborn", lastApplied: "3 days ago", rev: 33, mods: []loMod{
+				{name: "Unofficial Fallout 4 Patch", version: "2.1.3", enabled: true, base: true},
+				{name: "Workshop Framework", version: "3.2", enabled: true, base: true},
+				{name: "AWKCR", version: "8.1", enabled: false, base: false},
+				{name: "F4SE", version: "0.6.23", enabled: true, base: true},
+			}},
+			{name: "Vanilla", lastApplied: "2 weeks ago", rev: 2, mods: nil},
+		},
+	}
+	lethal := &game{
+		name: "Lethal Company", short: "Lethal Company", store: "steam", appid: "1966720",
+		path:    "~/.local/share/Steam/steamapps/common/Lethal Company",
+		proton:  "~/.local/share/Steam/steamapps/compatdata/1966720/pfx",
+		managed: true, applied: 0,
+		loadouts: []*loadout{
+			{name: "Modded", lastApplied: "1 week ago", rev: 21, mods: []loMod{
+				{name: "BepInEx Pack", version: "5.4.2100", enabled: true, base: true},
+				{name: "LethalLib", version: "0.14.0", enabled: true, base: true},
+				{name: "TooManyEmotes", version: "2.1.2", enabled: true, base: true},
+				{name: "BiggerLobby", version: "1.4.3", enabled: false, base: false},
+			}},
+		},
+	}
+	bg3 := &game{
+		name: "Baldur's Gate 3", short: "Baldur's Gate 3", store: "steam", appid: "1086940",
+		path:    "~/.local/share/Steam/steamapps/common/Baldurs Gate 3",
+		proton:  "~/.local/share/Steam/steamapps/compatdata/1086940/pfx",
+		managed: false, applied: -1,
+	}
+	return []*game{skyrim, fo4, lethal, bg3}
+}
+
+// ---------- downloads ----------
+
+type dlRow struct {
+	name  string
+	size  string
+	pct   float64 // 0..1
+	rate  string
+	state string // downloading | paused | done
+}
+
+func fakeDownloads() []dlRow {
+	return []dlRow{
+		{"Ordinator - Perks of Skyrim 9.3.1", "15 MB", 0.45, "3.2 MB/s", "downloading"},
+		{"Apocalypse - Magic of Skyrim 9.3", "10 MB", 0.62, "—", "paused"},
+		{"Static Mesh Improvement Mod 3.1", "45 MB", 1.0, "—", "done"},
+	}
+}
+
+// ---------- settings ----------
+
+type settingRow struct {
+	section string
+	name    string
+	kind    string // toggle | combo | path
+	value   string
+	opts    []string
+	hint    string
+}
+
+func fakeSettings() []settingRow {
+	return []settingRow{
+		{"General", "Storage location", "path", "/data/apocrypha", nil, "CAS + archives (restart)"},
+		{"General", "Max parallel downloads", "combo", "4", []string{"1", "2", "4", "8", "16"}, ""},
+		{"General", "Health check sensitivity", "combo", "Normal", []string{"Low", "Normal", "High"}, ""},
+		{"General", "Log level", "combo", "info", []string{"debug", "info", "warn", "error"}, "restart"},
+		{"General", "Theme", "combo", "dark", []string{"dark", "dracula", "nord", "tokyo night", "monokai", "light"}, "applies immediately"},
+		{"Interface", "Use system 7z extractor", "toggle", "on", nil, "falls back to bundled reader"},
+		{"Interface", "Register protocol handlers", "toggle", "on", nil, "nxm:// + ror2mm:// via xdg"},
+		{"Experimental", "Enable Thunderstore", "toggle", "off", nil, "restart"},
+		{"Experimental", "Enable mod.io", "toggle", "off", nil, "restart"},
+		{"Advanced", "Show exception dialogs", "toggle", "on", nil, "restart"},
+	}
+}
+
+// ---------- activity ----------
+
+type activityRow struct {
+	icon string
+	text string
+	when string
+	col  string // ok | warn | err | accent | dim
+}
+
+func fakeActivity() []activityRow {
+	return []activityRow{
+		{"✓", "Applied Vanilla+ to Skyrim SE (rev 42)", "2m ago", "ok"},
+		{"✓", "Installed SkyUI 5.2 → Vanilla+", "14m ago", "ok"},
+		{"⇣", "Downloaded SKSE64 2.2.6", "1h ago", "accent"},
+		{"+", "Managed Fallout 4", "3h ago", "dim"},
+		{"!", "Frostfall.esp missing master Campfire.esm", "5h ago", "warn"},
+		{"✓", "Applied Wasteland Reborn to Fallout 4 (rev 33)", "3d ago", "ok"},
+	}
+}
+
+// ---------- revisions ----------
+
+type revisionRow struct {
+	rev     int
+	label   string
+	when    string
+	changes string
+	pending bool
+}
+
+func revisionsFor(l *loadout) []revisionRow {
+	labels := []string{"enabled SkyUI", "installed SKSE64 2.2.6", "disabled Trade and Barter", "installed Campfire 1.9", "initial revision"}
+	whens := []string{"2 minutes ago", "1 hour ago", "yesterday", "3 days ago", "2 weeks ago"}
+	changes := []string{"+1", "+4", "−1", "+3 −1", "+128"}
+	var rows []revisionRow
+	if n := l.pendingCount(); n > 0 {
+		rows = append(rows, revisionRow{rev: l.rev + 1, label: "(pending changes)", when: "—", changes: fmt.Sprintf("~%d", n), pending: true})
+	}
+	for i := 0; i < len(labels) && l.rev-i >= 1; i++ {
+		rows = append(rows, revisionRow{rev: l.rev - i, label: labels[i], when: whens[i], changes: changes[i]})
+	}
+	return rows
+}
