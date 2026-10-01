@@ -40,6 +40,10 @@ const (
 	scrSettings
 	scrDiagnostics
 	scrApplyDiff
+	scrRules
+	scrCollection
+	scrGroupFiles
+	scrExternal
 )
 
 func (s screenID) label() string {
@@ -64,6 +68,14 @@ func (s screenID) label() string {
 		return "Diagnostics"
 	case scrApplyDiff:
 		return "Apply diff"
+	case scrRules:
+		return "Rules"
+	case scrCollection:
+		return "Collection"
+	case scrGroupFiles:
+		return "Files"
+	case scrExternal:
+		return "External changes"
 	}
 	return "?"
 }
@@ -72,6 +84,7 @@ type stackEntry struct {
 	scr screenID
 	gi  int // game index, -1 if none
 	li  int // loadout index, -1 if none
+	mi  int // mod index (scrGroupFiles) / collection index (scrCollection), -1 if none
 }
 
 type listState struct{ cur, off int }
@@ -177,6 +190,16 @@ type model struct {
 	coll          *collState
 	welcome       *welcomeState
 
+	// Session-4 surfaces
+	loadOrder   []pluginRow
+	conflicts   []conflictRow
+	rulesTab    int // 0 load order · 1 file conflicts
+	collections []collEntry
+	libTab      int // 0 mods · 1 collections
+	groupFiles  []diffNode
+	gfCollapsed map[int]bool
+	extChanges  []extChangeRow
+
 	overlay overlayKind
 	palette paletteState
 	dialog  *dialogSpec
@@ -209,6 +232,11 @@ func newModel() *model {
 		jobs:          fakeJobs(),
 		loggedIn:      true,
 		messages:      fakeMessages(),
+		loadOrder:     fakeLoadOrder(),
+		conflicts:     fakeConflicts(),
+		collections:   fakeCollections(),
+		extChanges:    fakeExternalChanges(),
+		gfCollapsed:   map[int]bool{},
 	}
 	m.th = newTheme(m.variant, m.pal)
 	m.rebuildSidebar()

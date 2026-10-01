@@ -6,7 +6,10 @@
 
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // ---------- library ----------
 
@@ -443,5 +446,134 @@ func fakeCollection() (title, author string, desc string, items []collItem) {
 		{"Ordinator - Perks of Skyrim", "15 MB", "nexus", false, "queued", 0},
 		{"Apocalypse - Magic of Skyrim", "10 MB", "nexus", false, "queued", 0},
 		{"Bijin Warmaidens", "70 MB", "nexus", false, "queued", 0},
+	}
+}
+
+// ---------- load order & file conflicts (spec: Analysis 03 §b13 — move keys → resolver calls) ----------
+
+type pluginRow struct {
+	name string
+	kind string // esm | esp | esl
+	mod  string
+}
+
+func fakeLoadOrder() []pluginRow {
+	return []pluginRow{
+		{"Skyrim.esm", "esm", "(game)"},
+		{"Update.esm", "esm", "(game)"},
+		{"Dawnguard.esm", "esm", "(game)"},
+		{"HearthFires.esm", "esm", "(game)"},
+		{"Dragonborn.esm", "esm", "(game)"},
+		{"Unofficial Skyrim Special Edition Patch.esp", "esp", "USSEP"},
+		{"SkyUI.esp", "esp", "SkyUI"},
+		{"SMIM-SE-MergedAll.esp", "esp", "Static Mesh Improvement Mod"},
+		{"A Quality World Map.esp", "esp", "A Quality World Map"},
+		{"iCAI_overrides.esp", "esp", "Immersive Citizens"},
+	}
+}
+
+type conflictRow struct {
+	path string
+	// mods in priority order: first wins (ResolveFileConflicts semantics)
+	mods  []string
+	files int
+}
+
+func fakeConflicts() []conflictRow {
+	return []conflictRow{
+		{"Data/textures/worldspace/map.dds", []string{"Static Mesh Improvement Mod", "A Quality World Map"}, 1},
+		{"Data/meshes/clutter/steelhelmet.nif", []string{"Static Mesh Improvement Mod", "Bijin Warmaidens"}, 3},
+		{"Data/interface/inventory.swf", []string{"SkyUI", "Immersive Citizens"}, 1},
+		{"Data/scripts/frostfall.pex", []string{"Frostfall", "Campfire"}, 12},
+	}
+}
+
+// ---------- library collections tab + collection detail (spec: Analysis 03 pages 39/41) ----------
+
+type collEntry struct {
+	name      string
+	game      string
+	rev       int
+	mods      int
+	optional  int
+	size      string
+	status    string // installed | update available | downloaded
+	endorse   string
+	downloads string
+	rating    string
+	desc      string
+}
+
+func fakeCollections() []collEntry {
+	return []collEntry{
+		{"Curated Vanilla+", "Skyrim SE", 17, 5, 3, "76 MB", "update available", "412", "8.9K", "94%",
+			"A hand-picked stability-first collection: bugfixes, UI, and light visuals. No gameplay overhauls."},
+		{"Wasteland Reborn Essentials", "Fallout 4", 4, 4, 0, "46 MB", "installed", "88", "2.1K", "91%",
+			"The essentials for a clean modded Commonwealth: UF4P, Workshop Framework, F4SE."},
+	}
+}
+
+// ---------- group files + external changes (spec: Analysis 03 page 45; D-UI-10 $EDITOR handoff) ----------
+
+func fakeGroupFiles(modName string) []diffNode {
+	return []diffNode{
+		{modName, true, ' ', "", 0},
+		{"Data", true, ' ', "", 1},
+		{"meshes", true, ' ', "", 2},
+		{"steelhelmet.nif", false, ' ', "82 KB", 3},
+		{"ironhelm.nif", false, ' ', "76 KB", 3},
+		{"textures", true, ' ', "", 2},
+		{"armor", true, ' ', "", 3},
+		{"steel_d.dds", false, ' ', "2.1 MB", 4},
+		{"steel_n.dds", false, ' ', "1.8 MB", 4},
+		{modName + ".ini", false, ' ', "1 KB", 1},
+	}
+}
+
+type extChangeRow struct {
+	path   string
+	change string // modified | added | deleted
+	when   string
+	size   string
+}
+
+func fakeExternalChanges() []extChangeRow {
+	return []extChangeRow{
+		{"Data/Skyrim.ini", "modified", "2 hours ago", "4 KB"},
+		{"Data/SkyrimPrefs.ini", "modified", "2 hours ago", "9 KB"},
+		{"Data/meshes/actor/dragon/dragon_skeleton.nif", "modified", "yesterday", "410 KB"},
+		{"Data/screenshots/20260928_141201.png", "added", "2 days ago", "2.2 MB"},
+		{"Data/old_save_backup.esp", "deleted", "3 days ago", "—"},
+		{"skse64_steam_loader.dll", "modified", "4 days ago", "180 KB"},
+	}
+}
+
+// fakeFilePreview returns plausible read-only preview lines for a file.
+func fakeFilePreview(name string) []string {
+	if strings.HasSuffix(name, ".ini") {
+		return []string{
+			"[General]",
+			"sLanguage=ENGLISH",
+			"uGridsToLoad=5",
+			"[Display]",
+			"iMaxAnisotropy=16",
+			"fShadowDistance=3000.0",
+			"",
+			"… 142 lines total — full edit via $EDITOR (D-UI-10)",
+		}
+	}
+	if strings.HasSuffix(name, ".swf") || strings.HasSuffix(name, ".nif") ||
+		strings.HasSuffix(name, ".dds") || strings.HasSuffix(name, ".pex") {
+		return []string{
+			"(binary file — no text preview)",
+			"",
+			"sha256 3f2a9c41…b03a77 · stored in CAS",
+			"Open in $EDITOR is not offered for binary files.",
+		}
+	}
+	return []string{
+		"(text file preview)",
+		"",
+		"… content rendered read-only; edit via $EDITOR (D-UI-10)",
 	}
 }

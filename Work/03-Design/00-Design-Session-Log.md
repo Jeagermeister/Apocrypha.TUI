@@ -237,3 +237,69 @@ Sort order & file conflicts screen (Rules sub-tab analog, Phase 5) · Collection
 Changelog page (Analysis 03 §e says drop — confirm) · narrow-terminal (80-col) degradation rules
 (mostly emerged organically: C auto-collapse <110, GAME column <96, cmd-bar left truncates,
 status right segments yield — needs codifying as a D-UI record) · per-screen ASCII wireframe docs.
+
+## Session 4 — 2026-09-30 late — **WIP, PAUSED MID-SESSION**
+
+Goal: mock up the final uncovered surfaces (rules/conflicts, collection detail, group files,
+external changes), then extract wireframe docs. Paused at a clean compile point — everything
+below "DONE" is committed and tests pass; the new screens exist but are **not yet routable**
+(no keybindings lead to them).
+
+### DONE (committed)
+
+- `fake.go`: `fakeLoadOrder()` (10 plugins), `fakeConflicts()` (4 paths w/ priority lists),
+  `fakeCollections()` (2 entries), `fakeGroupFiles(modName)` (tree), `fakeExternalChanges()`
+  (6 rows), `fakeFilePreview(name)` (ini/binary/text variants — references D-UI-10).
+- `main.go`: screenIDs `scrRules`/`scrCollection`/`scrGroupFiles`/`scrExternal` + labels;
+  `stackEntry.mi` field (mod index for group-files / collection index for detail); model fields
+  `loadOrder, conflicts, rulesTab, collections, libTab, groupFiles, gfCollapsed, extChanges`;
+  newModel inits.
+- `screens.go`: `screenLen`/`viewContent` cases; Library `libTab` branch + `libTabsLine` +
+  `subTabs` helper; `viewLibraryCollections`; `viewRules` (Load order / File conflicts tabs,
+  ←→ strip); `moveLoadOrder(delta)`; `cycleConflictWinner()`; `collActions` + `curCollection` +
+  `viewCollection` (info header + 5 action rows, danger styling); `gfVisible` + `viewGroupFiles`
+  (lazy-builds `groupFiles` when empty); `viewExternal`. All compile; existing tests untouched
+  and green (6.6s).
+
+### TODO (exact resume checklist)
+
+1. **screenKey routing (main.go)**: `left/right` → libTab (scrLibrary) / rulesTab (scrRules)
+   switch + reset `lst.cur/off`; `[`/`]` → `moveLoadOrder(∓1)` on rules tab 0; `w` →
+   `cycleConflictWinner()` on rules tab 1; `v` on scrMods → **set `m.groupFiles =
+   fakeGroupFiles(l.mods[lst(scrMods).cur].name)` then push** `scrGroupFiles{gi,li,mi:cur}`
+   (view only lazy-builds when empty — MUST seed on push or every mod shows the same tree);
+   `f3` → scrMods pushes `scrRules{gi,li}`, scrGame pushes `scrExternal{gi}`; `i`/`k` on
+   scrExternal → ingest/keep confirm dialogs.
+2. **activate() cases**: scrLibrary+libTab 1 → push `scrCollection{mi: lst.cur}`; scrRules
+   tab 1 → `conflictDialog(i)`; scrCollection → run `collActions[lst.cur]` (0 toggle toast ·
+   1 update dialog → rev++ + status "installed" · 2 editable-copy toast · 3 xdg-open toast ·
+   4 danger uninstall dialog → toast + pop); scrGroupFiles → dir toggle `gfCollapsed` / file
+   `previewDialog(name)`; scrExternal → `previewDialog(path)`.
+3. **overlay.go dialogs**: `conflictDialog` (priority list, first wins, spec cite §b13),
+   `previewDialog` (body = `fakeFilePreview`, buttons Close / **Edit in $EDITOR** / Delete file
+   danger — toasts per D-UI-10: "$EDITOR handoff → re-hash + CAS backup on save"),
+   ingest-all + keep-all confirms (CAS + journal rev language), collection update/uninstall
+   confirms.
+4. **viewCmdBar hints**: scrMods += `v files`, `F3 rules`; scrGame += `F3 external`;
+   scrLibrary += `←→ mods/collections`; scrRules `←→ tab · [ ] move · w winner · enter report`;
+   scrCollection `enter run`; scrGroupFiles `enter preview/expand`; scrExternal `i ingest ·
+   k keep · enter preview`.
+5. **Help sheet**: rows for F3, v, `[`/`]`, w, ←→ sub-tabs. **Palette**: "Rules — load order &
+   conflicts" + "Review external changes" (both context-gated on topContext).
+6. **Dump flags**: `-screen rules|collection|files|external` (chains: mods→rules;
+   library→collection mi=0; mods→groupfiles mi=1; game→external).
+7. **Tests**: testStacks += rules/collection/groupfiles/external stacks; new interaction test
+   (F3 push, `[`/`]` reorder assert, `w` winner rotation, library ←→ tab, collection actions,
+   group-files collapse + preview dialog, external i/k dialogs, frame contract at 80×24).
+8. **Docs**: README (Session-4 surfaces block), this log (Session 4 completion + decisions),
+   backlog 2.0 note.
+9. **New owner questions to ask after trying**: P-9 changelog page — confirm DROP (Analysis 03
+   §e; browser via palette instead) · D-UI-13 narrow-width degradation ladder — codify as
+   written record (≥110 full sidebar ▸ <110 auto-collapse ▸ <96 GAME column drops ▸ options
+   row/cmd-bar truncate left-first ▸ status right segments yield ▸ 80×24 hard floor).
+
+### THEN (owner-stated sequence)
+
+Extract per-screen ASCII wireframe docs into `Work/03-Design/` (all ~14 screens + overlays,
+now that shapes/density/themes are decided) → close gate 2.0 → start **Phase 1.1 game
+detection**, eventually Nexus API (Phase 3).

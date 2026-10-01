@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -407,6 +408,9 @@ func (m *model) screenLen() int {
 			return len(revisionsFor(l))
 		}
 	case scrLibrary:
+		if m.libTab == 1 {
+			return len(m.collections)
+		}
 		return len(m.libIndices())
 	case scrDownloads:
 		return len(m.downloads)
@@ -416,6 +420,17 @@ func (m *model) screenLen() int {
 		return len(m.diagIndices())
 	case scrApplyDiff:
 		return len(m.diffVisible())
+	case scrRules:
+		if m.rulesTab == 1 {
+			return len(m.conflicts)
+		}
+		return len(m.loadOrder)
+	case scrCollection:
+		return len(collActions)
+	case scrGroupFiles:
+		return len(m.gfVisible())
+	case scrExternal:
+		return len(m.extChanges)
 	}
 	return 0
 }
@@ -446,6 +461,14 @@ func (m *model) viewContent(b box) []string {
 		lines = m.viewDiagnostics(b)
 	case scrApplyDiff:
 		lines = m.viewApplyDiff(b)
+	case scrRules:
+		lines = m.viewRules(b)
+	case scrCollection:
+		lines = m.viewCollection(b)
+	case scrGroupFiles:
+		lines = m.viewGroupFiles(b)
+	case scrExternal:
+		lines = m.viewExternal(b)
 	}
 	return fitLines(lines, b.h)
 }
@@ -621,6 +644,9 @@ func (m *model) viewRevisions(b box) []string {
 }
 
 func (m *model) viewLibrary(b box) []string {
+	if m.libTab == 1 {
+		return m.viewLibraryCollections(b)
+	}
 	idx := m.libIndices()
 	lst := m.lst(scrLibrary)
 	meta := fmt.Sprintf("%d items", len(m.library))
@@ -628,7 +654,7 @@ func (m *model) viewLibrary(b box) []string {
 		meta = fmt.Sprintf("%d of %d items", len(idx), len(m.library))
 	}
 	lines := []string{m.titleLine(b.w, "Library", meta)}
-	lines = append(lines, m.libOptionsLine(b.w))
+	lines = append(lines, m.libTabsLine(m.libOptionsLine(b.w)))
 	lines = append(lines, m.blank()...)
 	// The GAME column is redundant once a specific game is filtered, and is
 	// dropped on narrow terminals so the important columns survive.
@@ -699,6 +725,279 @@ func (m *model) libSortLabel() string {
 		return "game"
 	}
 	return m.libSort
+}
+
+// libTabsLine renders the Mods | Collections sub-tab strip above the options line.
+func (m *model) libTabsLine(rest string) string {
+	return "  " + m.subTabs([]string{"Mods", "Collections"}, m.libTab) + " " + m.th.meta.Render("· ←→ tab") + rest
+}
+
+// subTabs renders a tab strip with the active tab underlined.
+func (m *model) subTabs(names []string, active int) string {
+	out := ""
+	for i, n := range names {
+		s := " " + n + " "
+		if i == active {
+			out += lipgloss.NewStyle().Foreground(m.th.base).Bold(true).Underline(true).UnderlineSpaces(true).Render(s)
+		} else {
+			out += m.th.meta.Render(s)
+		}
+	}
+	return out
+}
+
+// viewLibraryCollections renders the Collections tab of the Library
+// (spec: Analysis 03 page 39 — downloaded revision cards, add-from-link).
+func (m *model) viewLibraryCollections(b box) []string {
+	lst := m.lst(scrLibrary)
+	lines := []string{m.titleLine(b.w, "Library", fmt.Sprintf("%d collections", len(m.collections)))}
+	lines = append(lines, m.libTabsLine(""))
+	lines = append(lines, m.blank()...)
+	cols := []tcol{{"NAME", 0, false}, {"GAME", 13, false}, {"REV", 5, true}, {"MODS", 6, true}, {"SIZE", 8, true}, {"STATUS", 17, false}}
+	rows, off := m.renderRows(b.w, b.h-len(lines)-1, len(m.collections), lst, func(i int, sel bool) string {
+		c := m.collections[i]
+		st, sc := c.status, colDim
+		switch c.status {
+		case "installed":
+			st, sc = "✓ installed", colOk
+		case "update available":
+			st, sc = "⇡ update r"+fmt.Sprint(c.rev+1), colWarn
+		}
+		return m.rowLine(b.w, cols, []cellStr{
+			cell(c.name), ccol(c.game, m.th.dim), ccol(fmt.Sprint(c.rev), m.th.dim),
+			ccol(fmt.Sprintf("%d+%d", c.mods, c.optional), m.th.dim), ccol(c.size, m.th.dim),
+			ccol(st, m.alias(sc)),
+		}, sel)
+	})
+	m.lay.rows = rowRegion{top: b.y + len(lines), idxAtY: seq(off, len(rows)), scr: scrLibrary}
+	lines = append(lines, rows...)
+	return lines
+}
+
+// ---------- rules: load order + file conflicts (spec: Analysis 03 §b13) ----------
+
+func (m *model) viewRules(b box) []string {
+	lst := m.lst(scrRules)
+	title := "Rules"
+	if _, l := m.curLoadout(); l != nil {
+		title = "Rules — " + l.name
+	}
+	lines := []string{m.titleLine(b.w, title, "")}
+	lines = append(lines, "  "+m.subTabs([]string{
+		fmt.Sprintf("Load order (%d)", len(m.loadOrder)),
+		fmt.Sprintf("File conflicts (%d)", len(m.conflicts)),
+	}, m.rulesTab)+" "+m.th.meta.Render("· ←→ tab"))
+	lines = append(lines, m.blank()...)
+	var rows []string
+	var off int
+	if m.rulesTab == 0 {
+		cols := []tcol{{"#", 4, true}, {"PLUGIN", 0, false}, {"KIND", 5, false}, {"FROM MOD", 28, false}}
+		rows, off = m.renderRows(b.w, b.h-len(lines)-1, len(m.loadOrder), lst, func(i int, sel bool) string {
+			p := m.loadOrder[i]
+			return m.rowLine(b.w, cols, []cellStr{
+				ccol(fmt.Sprint(i+1), m.th.dim), cell(p.name), ccol(p.kind, m.th.dim), ccol(p.mod, m.th.dim),
+			}, sel)
+		})
+	} else {
+		cols := []tcol{{"PATH", 0, false}, {"WINS", 26, false}, {"FILES", 6, true}}
+		rows, off = m.renderRows(b.w, b.h-len(lines)-1, len(m.conflicts), lst, func(i int, sel bool) string {
+			c := m.conflicts[i]
+			return m.rowLine(b.w, cols, []cellStr{
+				cell(c.path), ccol(c.mods[0], m.th.ok), ccol(fmt.Sprint(c.files), m.th.dim),
+			}, sel)
+		})
+	}
+	m.lay.rows = rowRegion{top: b.y + len(lines), idxAtY: seq(off, len(rows)), scr: scrRules}
+	lines = append(lines, rows...)
+	return lines
+}
+
+// moveLoadOrder swaps the selected plugin with its neighbor ([ up, ] down).
+// Real app: MoveItems/MoveItemDelta (Analysis 03 §b13).
+func (m *model) moveLoadOrder(delta int) {
+	lst := m.lst(scrRules)
+	i := lst.cur
+	j := i + delta
+	if i < 0 || j < 0 || i >= len(m.loadOrder) || j >= len(m.loadOrder) {
+		return
+	}
+	m.loadOrder[i], m.loadOrder[j] = m.loadOrder[j], m.loadOrder[i]
+	lst.cur = j
+}
+
+// cycleConflictWinner rotates the priority list — first entry wins
+// (real app: ILoadoutManager.ResolveFileConflicts, Analysis 03 §b13).
+func (m *model) cycleConflictWinner() tea.Cmd {
+	lst := m.lst(scrRules)
+	if lst.cur >= len(m.conflicts) {
+		return nil
+	}
+	c := &m.conflicts[lst.cur]
+	if len(c.mods) < 2 {
+		return nil
+	}
+	c.mods = append(c.mods[1:], c.mods[0])
+	return m.notify("⇅ " + c.mods[0] + " now wins " + c.path + " (mockup)")
+}
+
+// ---------- collection detail (spec: Analysis 03 page 41 — read-only Nexus collection) ----------
+
+var collActions = []struct {
+	label  string
+	danger bool
+}{
+	{label: "Disable whole collection"},
+	{label: "Update to newer revision"},
+	{label: "Make local editable copy"},
+	{label: "View on Nexus"},
+	{label: "Uninstall collection", danger: true},
+}
+
+func (m *model) curCollection() *collEntry {
+	t := m.top()
+	if t.mi >= 0 && t.mi < len(m.collections) {
+		return &m.collections[t.mi]
+	}
+	if len(m.collections) > 0 {
+		return &m.collections[0]
+	}
+	return nil
+}
+
+func (m *model) viewCollection(b box) []string {
+	c := m.curCollection()
+	if c == nil {
+		return []string{m.titleLine(b.w, "Collection", ""), m.th.meta.Render("  (none selected)")}
+	}
+	lst := m.lst(scrCollection)
+	lines := []string{m.titleLine(b.w, c.name, c.game)}
+	lines = append(lines, "  "+m.th.meta.Render(fmt.Sprintf("revision %d · %d mods (+%d optional) · %s · endorsed %s · %s downloads · %s positive",
+		c.rev, c.mods, c.optional, c.size, c.endorse, c.downloads, c.rating)))
+	st, sc := c.status, colDim
+	switch c.status {
+	case "installed":
+		st, sc = "✓ installed", colOk
+	case "update available":
+		st, sc = fmt.Sprintf("⇡ update available → r%d", c.rev+1), colWarn
+	}
+	lines = append(lines, "  "+m.th.section.Render("status: ")+ccolS(st, m.alias(sc)))
+	lines = append(lines, m.blank()...)
+	for _, wl := range wrapPlain(c.desc, b.w-4) {
+		lines = append(lines, "  "+m.th.meta.Render(wl))
+	}
+	lines = append(lines, m.blank()...)
+	lines = append(lines, m.th.section.Render("ACTIONS"))
+	rowTop := b.y + len(lines)
+	for i, a := range collActions {
+		label := a.label
+		if i == 1 && c.status == "update available" {
+			label = fmt.Sprintf("Update to revision %d (current r%d)", c.rev+1, c.rev)
+		}
+		line := "  " + truncPad(label, b.w-6)
+		if i == lst.cur {
+			st := m.th.rowSel
+			if a.danger {
+				st = lipgloss.NewStyle().Reverse(true)
+			}
+			line = st.Width(b.w).Render("▸ " + truncPad(label, b.w-6))
+		} else if a.danger {
+			line = "  " + m.th.btnDanger.Render(truncPad(label, b.w-6))
+		}
+		lines = append(lines, padStyled(line, b.w))
+	}
+	m.lay.rows = rowRegion{top: rowTop, idxAtY: seq(0, len(collActions)), scr: scrCollection}
+	return lines
+}
+
+// ---------- group files (spec: Analysis 03 page 45; preview + $EDITOR per D-UI-10) ----------
+
+func (m *model) gfVisible() []int {
+	var out []int
+	skipBelow := -1
+	for i, n := range m.groupFiles {
+		if skipBelow >= 0 {
+			if n.depth > skipBelow {
+				continue
+			}
+			skipBelow = -1
+		}
+		out = append(out, i)
+		if n.dir && m.gfCollapsed[i] {
+			skipBelow = n.depth
+		}
+	}
+	return out
+}
+
+func (m *model) viewGroupFiles(b box) []string {
+	t := m.top()
+	modName := "Mod"
+	if _, l := m.curLoadout(); l != nil && t.mi >= 0 && t.mi < len(l.mods) {
+		modName = l.mods[t.mi].name
+	}
+	if len(m.groupFiles) == 0 {
+		m.groupFiles = fakeGroupFiles(modName)
+	}
+	vis := m.gfVisible()
+	lst := m.lst(scrGroupFiles)
+	files := 0
+	for _, n := range m.groupFiles {
+		if !n.dir {
+			files++
+		}
+	}
+	lines := []string{m.titleLine(b.w, "Files — "+modName, fmt.Sprintf("%d files", files))}
+	lines = append(lines, "  "+m.th.meta.Render("enter: folder expand/collapse · file preview (read-only, D-UI-10) · editing via $EDITOR"))
+	lines = append(lines, m.blank()...)
+	nameW := b.w - 2 - 10
+	if nameW < 20 {
+		nameW = 20
+	}
+	rows, off := m.renderRows(b.w, b.h-len(lines)-1, len(vis), lst, func(i int, sel bool) string {
+		n := m.groupFiles[vis[i]]
+		name := m.th.meta.Render(strings.Repeat(" ", 2*n.depth)) +
+			lipgloss.NewStyle().Foreground(m.th.base).Bold(n.dir).Render(m.diffMark(vis[i], n)+" "+n.name)
+		styled := "  " + padStyled(name, nameW) + m.th.meta.Render(padLeft(n.size, 10))
+		if lipgloss.Width(styled) > b.w {
+			styled = ansi.Truncate(styled, b.w, "")
+		}
+		if sel {
+			return m.th.rowSel.Width(b.w).Render(styled)
+		}
+		return padStyled(styled, b.w)
+	})
+	m.lay.rows = rowRegion{top: b.y + len(lines), idxAtY: seq(off, len(rows)), scr: scrGroupFiles}
+	lines = append(lines, rows...)
+	return lines
+}
+
+// ---------- external changes (spec: Analysis 03 §b3 — ingest/keep, 3-way semantics) ----------
+
+func (m *model) viewExternal(b box) []string {
+	lst := m.lst(scrExternal)
+	g := m.curGame()
+	title := "External changes"
+	if g != nil {
+		title = "External changes — " + g.short
+	}
+	lines := []string{m.titleLine(b.w, title, fmt.Sprintf("%d since last apply", len(m.extChanges)))}
+	lines = append(lines, "  "+m.th.meta.Render("files touched outside Apocrypha · i ingest all → CAS + journal · k keep (mark ignored)"))
+	lines = append(lines, m.blank()...)
+	cols := []tcol{{"PATH", 0, false}, {"CHANGE", 10, false}, {"WHEN", 12, false}, {"SIZE", 8, true}}
+	rows, off := m.renderRows(b.w, b.h-len(lines)-1, len(m.extChanges), lst, func(i int, sel bool) string {
+		r := m.extChanges[i]
+		cc := colWarn
+		switch r.change {
+		case "added":
+			cc = colOk
+		case "deleted":
+			cc = colErr
+		}
+		return m.rowLine(b.w, cols, []cellStr{cell(r.path), ccol(r.change, m.alias(cc)), ccol(r.when, m.th.dim), ccol(r.size, m.th.dim)}, sel)
+	})
+	m.lay.rows = rowRegion{top: b.y + len(lines), idxAtY: seq(off, len(rows)), scr: scrExternal}
+	lines = append(lines, rows...)
+	return lines
 }
 
 func (m *model) viewDownloads(b box) []string {
