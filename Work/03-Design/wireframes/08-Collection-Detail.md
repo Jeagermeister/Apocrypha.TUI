@@ -1,7 +1,7 @@
 # 08 — Collection Detail — Apocrypha.TUI Wireframe
 
 > Screen `scrCollection` · Production: backlog 2.4 · package `internal/ui/screens/collection` (Plan 02 §4)
-> Spec: Analysis 03 §a pages table — Collection read-only (p41) · §b8 collection flows · Plan 02 §4 "Collection detail" row · Decisions: D-UI-1, D-UI-2, D-UI-13 · frozen against mockup `5b957ed`
+> Spec: Analysis 03 §a pages table — Collection read-only (p41) · §b8 collection flows · Plan 02 §4 "Collection detail" row · Decisions: D-UI-1, D-UI-2, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 Read-only detail of one downloaded Nexus collection + a five-row ACTIONS list: info header (revision · mods (+optional) · size; endorsed · downloads · % positive; status badge), wrapped description, actions run with Enter. C# parity: CollectionLoadoutPage (`CollectionLoadoutViewModel` — Analysis 03 §a p41): enable/disable whole, uninstall, view page, update to newer revision, "Make local editable copy".

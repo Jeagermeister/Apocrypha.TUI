@@ -3,7 +3,7 @@
 > Hosted by: **overlay host** — one of the two modal primitives (D-UI-2) · Production: backlog 2.2 (primitive) / 2.4 (wiring) · `internal/ui/shell` (Plan 02 §1 tree — shell owns the overlay host; jobs rows arrive via the `ui/widgets` jobs bridge, task 2.3)
 > Spec: Plan 02 §4 — chrome = status line + command bar + `ctrl+P` palette + `ctrl+L` message log fed by an in-app event bus · Analysis 03 §b17 (`IJobMonitor` progress surfaces), §b20 (two primitives suffice), §c (event bus reusable as-is)
 > Decisions: D-UI-2 · D-UI-8 (command bar) · D-UI-11 (`ctrl+J` jobs + help discoverability rule) · D-UI-14 (changelog → browser via palette)
-> Frozen against mockup `5b957ed` (`Work/03-Design/mockups/apocrypha-shell`). Frames: headless `-dump`, hybrid · standard · dark · 118×30 (set-wide capture settings per `README.md`; C-hybrid sidebar visible at ≥110 cols — D-UI-5/D-UI-13). The overlay host composes on top of the full frame.
+> Frozen against mockup `b6dfeb2` (`Work/03-Design/mockups/apocrypha-shell`). Frames: headless `-dump`, hybrid · standard · dark · 118×30 (set-wide capture settings per `README.md`; C-hybrid sidebar visible at ≥110 cols — D-UI-5/D-UI-13). The overlay host composes on top of the full frame.
 > **Focus trap (all overlays + dialogs, tested — `TestGlobalOverlayKeys`):** every key routes to the open modal — `q` never quits while one is open (`ctrl+C` always does); mouse clicks/wheel are ignored. `esc` closes with "nothing written" semantics. Only one modal at a time: an acting surface closes before the next opens.
 
 ## Command palette — `ctrl+P`

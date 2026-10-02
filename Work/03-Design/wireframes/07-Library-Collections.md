@@ -1,7 +1,7 @@
 # 07 — Library (Collections) — Apocrypha.TUI Wireframe
 
 > Screen `scrLibrary` (libTab 1 · Collections) · Production: backlog 2.4 · package `internal/ui/screens/library` (Plan 02 §4)
-> Spec: Analysis 03 §a pages table — Library, Collections tab (p39) · §b8/§b9 collection flows · Plan 02 §4 "Library" row · Decisions: D-UI-1, D-UI-2, D-UI-9, D-UI-13 · frozen against mockup `0806a3b`
+> Spec: Analysis 03 §a pages table — Library, Collections tab (p39) · §b8/§b9 collection flows · Plan 02 §4 "Library" row · Decisions: D-UI-1, D-UI-2, D-UI-9, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 Second sub-tab of the Library screen: one row per downloaded Nexus collection revision — name, game, revision, mods (+optional), size, status badge (✓ installed / ⇡ update rN); Enter drills into the Collection Detail screen (doc 08). C# parity: LibraryPage Collections tab — downloaded revision cards (`CollectionCardViewModel`), browse-Nexus, add-from-link (Analysis 03 §a p39).

@@ -1,7 +1,7 @@
 # 13 — Rules (Load Order + File Conflicts) — Apocrypha.TUI Wireframe
 
 > Screen `scrRules` · Production: backlog 2.4 · package `internal/ui/screens/rules` (Plan 02 §4)
-> Spec: Analysis 03 §b13 (`LoadOrderViewModel`, `FileConflictsViewModel`) + §a Loadout Rules sub-tab (p40) · Plan 02 §4 "Sort order / Conflicts (move keys → resolver calls)" phase 5 · Decisions: D-UI-1, D-UI-2, D-UI-13 · frozen against mockup `5b957ed`
+> Spec: Analysis 03 §b13 (`LoadOrderViewModel`, `FileConflictsViewModel`) + §a Loadout Rules sub-tab (p40) · Plan 02 §4 "Sort order / Conflicts (move keys → resolver calls)" phase 5 · Decisions: D-UI-1, D-UI-2, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 One screen, two sub-tabs: **Load order** — the loadout's plugin list, reorderable with `[`/`]`;

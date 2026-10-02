@@ -1,7 +1,7 @@
 # 06 — Library (Mods) — Apocrypha.TUI Wireframe
 
 > Screen `scrLibrary` (libTab 0 · Mods) · Production: backlog 2.4 · package `internal/ui/screens/library` (Plan 02 §4)
-> Spec: Analysis 03 §a pages table — Library (p39) · §b6 install flow · Plan 02 §4 "Library" row · Decisions: D-UI-1, D-UI-2, D-UI-8, D-UI-9, D-UI-13 · frozen against mockup `0806a3b`
+> Spec: Analysis 03 §a pages table — Library (p39) · §b6 install flow · Plan 02 §4 "Library" row · Decisions: D-UI-1, D-UI-2, D-UI-8, D-UI-9, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 Cross-game table of every library item (nexus / thunderstore / local sources) with combinable cycle-key filters

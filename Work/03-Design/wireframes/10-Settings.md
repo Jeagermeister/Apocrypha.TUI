@@ -1,7 +1,7 @@
 # 10 — Settings — Apocrypha.TUI Wireframe
 
 > Screen `scrSettings` · Production: backlog 2.4 · package `internal/ui/screens/settings` (Plan 02 §4)
-> Spec: Analysis 03 §a pages table — Settings (p48) + Settings inventory · §b16 file pickers · Plan 02 §4 "Settings" row · Decisions: D-UI-1, D-UI-6, D-UI-7, D-UI-13 · frozen against mockup `0806a3b`
+> Spec: Analysis 03 §a pages table — Settings (p48) + Settings inventory · §b16 file pickers · Plan 02 §4 "Settings" row · Decisions: D-UI-1, D-UI-6, D-UI-7, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 Data-driven settings editor: rows enumerated from the config inventory, grouped in sections, exactly three row kinds — toggle `[✓] on` / `[ ] off`, combo `< value >`, path — 1:1 with the C# container types Boolean / SingleValueMultipleChoice / ConfigurablePaths (Analysis 03 Settings inventory). Enter cycles/edits in place; the Theme row live-applies the six D-UI-7 palettes. C# parity: SettingsPage (`SettingsPageViewModel` — Analysis 03 §a p48).

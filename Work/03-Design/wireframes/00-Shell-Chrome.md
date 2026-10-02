@@ -2,7 +2,7 @@
 
 > Production: backlog 2.2 (shell primitives) · `internal/ui/shell` + per-screen packages (Plan 02 §4 tree)
 > Spec: Plan 02 §4 — "Shell = screen stack + persistent chrome" · Decisions: D-UI-1…5, 7, 8, 11, 13
-> Frozen against mockup commit `5b957ed` (Work/03-Design/mockups/apocrypha-shell).
+> Frozen against mockup commit `b6dfeb2` (Work/03-Design/mockups/apocrypha-shell).
 
 ## Anatomy
 

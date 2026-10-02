@@ -1,7 +1,7 @@
 # 09 — Downloads — Apocrypha.TUI Wireframe
 
 > Screen `scrDownloads` · Production: backlog 2.4 · package `internal/ui/screens/downloads` (Plan 02 §4)
-> Spec: Analysis 03 §a pages table — Downloads (p47) · §b17 progress surfaces · Plan 02 §4 "Downloads" row · Decisions: D-UI-1, D-UI-3, D-UI-11, D-UI-13 · frozen against mockup `5b957ed`
+> Spec: Analysis 03 §a pages table — Downloads (p47) · §b17 progress surfaces · Plan 02 §4 "Downloads" row · Decisions: D-UI-1, D-UI-3, D-UI-11, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 Live table of download jobs — per-row 12-cell progress bar + percent, size, rate, state (downloading accent · paused warn · ✓ done ok) — with per-row pause/resume/cancel. C# parity: DownloadsPage (`DownloadsPageViewModel` — Analysis 03 §a p47): `IDownloadsService` rows, per-row pause/resume/cancel, toolbar bulk ops, empty state; the spine's aggregate badge (§b17) lives in the status-line segment (D-UI-3).

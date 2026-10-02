@@ -1,7 +1,7 @@
 # 15 — External Changes — Apocrypha.TUI Wireframe
 
 > Screen `scrExternal` · Production: backlog 2.4 · package `internal/ui/screens/external` (Plan 02 §4)
-> Spec: Analysis 03 §b3 (external-changes detection, 3-way Cancel/Keep/Clean) + LeftMenu "External Changes (when overrides group exists)" + §d4 `GetExternalChangesItems` · Plan 02 §4 Games row ("external-changes prompt") + §3 execute ops · Decisions: D-UI-1 (`x` not `k`), D-UI-2, D-UI-13 · frozen against mockup `5b957ed`
+> Spec: Analysis 03 §b3 (external-changes detection, 3-way Cancel/Keep/Clean) + LeftMenu "External Changes (when overrides group exists)" + §d4 `GetExternalChangesItems` · Plan 02 §4 Games row ("external-changes prompt") + §3 execute ops · Decisions: D-UI-1 (`x` not `k`), D-UI-2, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 Per-managed-game review of files modified/added/deleted **outside Apocrypha** since the last

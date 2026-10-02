@@ -311,3 +311,68 @@ extraction into `Work/03-Design/` — then the gate closes. 2.2/2.4 were already
 Extract per-screen ASCII wireframe docs into `Work/03-Design/` (all ~14 screens + overlays,
 now that shapes/density/themes are decided) → close gate 2.0 → start **Phase 1.1 game
 detection**, eventually Nexus API (Phase 3).
+
+## Wireframe extraction — 2026-10-02 — **GATE 2.0 CLOSED**
+
+Owner drove the full mockup (`go run .`) on 2026-10-02 and approved: "AWESOME … Great
+navigation, easy to use and easy to reference, good filtering and sorting. I say we are good to
+take [wireframe extraction & Phase 1.1]."
+
+### Deliverable
+
+`Work/03-Design/wireframes/` — **20 docs**, committed `b6dfeb2`:
+
+- `README.md` — index + frame-regeneration procedure (dumps are machine-captured, never hand-drawn)
+- `00-Shell-Chrome.md` — chrome anatomy, all three shapes framed, density/theme variants,
+  frame contract, D-UI-13 ladder (incl. the content-box nuance: column gates measure the content
+  box, so the ≥96 GAME column needs ≈126 terminal cols with the sidebar visible), global keys
+- `01`–`15` — one doc per screen: purpose + C# parity cite, entry points, verbatim reference
+  frame (hybrid · standard · dark · 118×30) plus minimum-size/wide/state frames where relevant,
+  keys table verified against the mockup source, states, production notes
+- `16-Overlays-Global.md` — palette / help / jobs (ctrl+J) / messages (ctrl+L) + the shared
+  focus-trap rules · `17-Overlays-Wizards.md` — welcome (4 steps), login (OAuth states), FOMOD
+  (3 steps), collection install + manual-download sub-overlay (12 frames) ·
+  `18-Dialogs.md` — dialog primitive anatomy + geometry + full 15-row dialog inventory
+
+All docs frozen against mockup commit `b6dfeb2`; frames regenerated via the extended dump flags
+(`-screen librarycoll|rules|conflicts|collection|files|external`, `-step N` wizard states,
+`-shape a` fixed to actually select stack, default now `c` = decided hybrid).
+
+### Extraction review found (and fixed) real defects
+
+The doc-writer review pass doubled as a design QA gate — three mockup defects found, fixed at
+the source before freezing (`0806a3b`, `b6dfeb2`):
+
+1. **Settings hint-column off-by-2** — `hintW` subtracted 56 for a 58-cell row prefix; a
+   full-width hint wrapped and the frame safety-net clip ate the command bar (D-UI-4 violation).
+2. **Library tabs-line overflow** — tab prefix prepended to an options line truncated only to the
+   full content width → wrapped with active filters. `libTabsLine` now budgets the prefix.
+3. **Collections-tab chrome leaks** — filter keys mutated hidden Mods-tab state and the cmd bar
+   showed Mods hints; keys are now guarded per sub-tab, hints scoped, tab strip renders without
+   the options line (original session-4 design restored).
+
+Regression guard: `assertFrame` now requires the bottom row to be the command bar (below the
+80×24 floor exempt) — wrapped-row bugs can no longer pass the render matrix.
+
+Also fixed during extraction: dead `x unmanage` hint on the Game screen (now bound), Enter on
+Mods now opens group files (dead click-again affordance), F5 hints advertised on Game/Revisions,
+`-dialog detail` opens the highlighted row, stale fake.go comment, dump `-shape a` semantics.
+
+### Production hand-off notes parked in the docs (for 2.2/2.4)
+
+Palette: scrolling match window (mockup renders first 9, no scroll) + feed palette/help/cmd-bar
+from one command registry · Dialogs: bodies need scroll/clamp (capOverlay silently clips tails —
+long diagnostic details) · Rules: per-variety sort orders (`ISortOrderVariety`) post-v0.1 ·
+Settings: windowed list for the real config inventory; rows must truncate like `rowLine` ·
+Apply-diff: recompute-on-push + palette refresh entry (C# had a Refresh button) · External
+changes: everything `isTextFile` rejects previews as binary · Overlays: consider centering
+dialogs on the content region instead of the full terminal (sidebar overlap is cosmetic) ·
+Manual-download mismatch: TUI deliberately deviates from C# (rejects ingest, keeps the file on
+disk; C# deleted it) — documented in doc 17.
+
+### Gate status
+
+**2.0 CLOSED.** Design record: D-UI-1…14 + P-1…P-9 all resolved; 20 wireframe docs frozen at
+`b6dfeb2`; mockup remains runnable as the executable spec. **2.1 (table spike), 2.2 (shell
+primitives), 2.3 (jobs bridge), 2.4 (screens) fully unblocked.** Phase 1.1 shipped the same day
+(commit `c045205` — see backlog for the completion note); next coding path: 1.2 indexer.

@@ -1,7 +1,7 @@
 # 14 — Group Files — Apocrypha.TUI Wireframe
 
 > Screen `scrGroupFiles` · Production: backlog 2.4 · package `internal/ui/screens/groupfiles` (Plan 02 §4)
-> Spec: Analysis 03 §a Loadout Group Files (p45) + Text Editor (p46 — dropped) · Plan 02 §4 Mods-in-loadout row + §1 `domain/loadout`, `store/cas` · Decisions: D-UI-10, D-UI-2, D-UI-13 · frozen against mockup `5b957ed`
+> Spec: Analysis 03 §a Loadout Group Files (p45) + Text Editor (p46 — dropped) · Plan 02 §4 Mods-in-loadout row + §1 `domain/loadout`, `store/cas` · Decisions: D-UI-10, D-UI-2, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 File tree of one mod's loadout group: read-only preview, `$EDITOR` handoff for text files,

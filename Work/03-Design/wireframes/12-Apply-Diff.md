@@ -1,7 +1,7 @@
 # 12 — Apply Diff — Apocrypha.TUI Wireframe
 
 > Screen `scrApplyDiff` · Production: backlog 2.4 · package `internal/ui/screens/applydiff` (Plan 02 §4)
-> Spec: Analysis 03 §b12 + §a Apply Diff page (p44, `DiffTreeViewModel` + `ISynchronizerService`) · Plan 02 §4 Loadout-footer row (Apply/status/Launch/Recognize/**Diff** — sync, jobs) + §3 pipeline · Decisions: D-UI-2, D-UI-13 · frozen against mockup `5b957ed`
+> Spec: Analysis 03 §b12 + §a Apply Diff page (p44, `DiffTreeViewModel` + `ISynchronizerService`) · Plan 02 §4 Loadout-footer row (Apply/status/Launch/Recognize/**Diff** — sync, jobs) + §3 pipeline · Decisions: D-UI-2, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 File-tree preview of everything the next apply will change: `+` add / `−` remove / `~` replace

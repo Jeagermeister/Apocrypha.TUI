@@ -3,7 +3,7 @@
 > Hosted by: **dialog primitive** — the second of the two modal primitives (D-UI-2) · Production: backlog 2.2 · `internal/ui/shell` — `Prompt(spec) → (buttonID, inputText)` (Plan 02 §4)
 > Spec: Analysis 03 §b20 — the C# `DialogFactory` (title/text/markdown/input-label/`DialogButtonDefinition` with Accept·Reject·Destructive·Primary styling) collapses into this one shape; §e — markdown bodies degrade to plain text
 > Decisions: D-UI-2 · D-UI-10 ($EDITOR handoff button on the file-preview dialog)
-> Frozen against mockup `5b957ed`. Frames: headless `-dump`, hybrid · standard · dark · 118×30 (capture-settings note: doc 16 header); each dialog shown over the screen that triggers it. Focus trap: doc 16 header — `q` never quits while a dialog is open; mouse is ignored.
+> Frozen against mockup `b6dfeb2`. Frames: headless `-dump`, hybrid · standard · dark · 118×30 (capture-settings note: doc 16 header); each dialog shown over the screen that triggers it. Focus trap: doc 16 header — `q` never quits while a dialog is open; mouse is ignored.
 
 ## The primitive (D-UI-2)
 

@@ -3,7 +3,7 @@
 > Hosted by: **overlay host** — the single blocking-overlay primitive (D-UI-2). Production 2.2 builds **one OverlayHost**; the wizards below are content models it renders, not per-wizard chrome (`internal/ui/shell` + `internal/ui/widgets/wizard`, Plan 02 §1 tree).
 > Spec: Analysis 03 §b2 (WelcomeOverlay) · §b6 + Analysis 04 §3.3 (FOMOD `IGuidedInstaller`) · §b8 (collection install + manual-download overlay) · §b9 (nxm:// deep links) · **Analysis 05 §1.1 (OAuth2 authorization-code + PKCE)** · Plan 02 §4 (wizard rows, phases 3/4/6)
 > Decisions: D-UI-2 · D-UI-7 (six theme palettes — welcome previews them live) · D-UI-11 (every wizard reachable from the palette)
-> Frozen against mockup `5b957ed`. Frames: headless `-dump`, hybrid · standard · dark · 118×30 (capture-settings note: doc 16 header). Focus trap + `esc` = "nothing written": doc 16 header applies to every overlay here.
+> Frozen against mockup `b6dfeb2`. Frames: headless `-dump`, hybrid · standard · dark · 118×30 (capture-settings note: doc 16 header). Focus trap + `esc` = "nothing written": doc 16 header applies to every overlay here.
 
 ## First-run welcome tour — 4 steps
 

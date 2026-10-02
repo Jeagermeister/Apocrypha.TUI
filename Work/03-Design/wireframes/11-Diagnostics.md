@@ -1,7 +1,7 @@
 # 11 — Diagnostics — Apocrypha.TUI Wireframe
 
 > Screen `scrDiagnostics` · Production: backlog 2.4 · package `internal/ui/screens/diagnostics` (Plan 02 §4)
-> Spec: Analysis 03 §a Diagnostics list/details (p43) + LeftMenu Health-Check entry · Plan 02 §4 "Diagnostics (severity filters, plaintext details)" phase 5 · Decisions: D-UI-12, D-UI-2, D-UI-13 · frozen against mockup `5b957ed`
+> Spec: Analysis 03 §a Diagnostics list/details (p43) + LeftMenu Health-Check entry · Plan 02 §4 "Diagnostics (severity filters, plaintext details)" phase 5 · Decisions: D-UI-12, D-UI-2, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose
 Read-only health report for the current game/loadout context: severity-iconned entries with counts
