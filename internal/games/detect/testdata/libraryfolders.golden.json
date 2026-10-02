@@ -1,0 +1,221 @@
+{
+  "Key": "libraryfolders",
+  "Value": "",
+  "Object": true,
+  "Children": [
+    {
+      "Key": "0",
+      "Value": "",
+      "Object": true,
+      "Children": [
+        {
+          "Key": "path",
+          "Value": "/home/sirjeager/.local/share/Steam",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "label",
+          "Value": "",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "contentid",
+          "Value": "4411671701343220342",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "totalsize",
+          "Value": "0",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "update_clean_bytes_tally",
+          "Value": "2148673226",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "time_last_update_verified",
+          "Value": "1790349463",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "apps",
+          "Value": "",
+          "Object": true,
+          "Children": [
+            {
+              "Key": "228980",
+              "Value": "177083846",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "526870",
+              "Value": "30197902335",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "1070560",
+              "Value": "222685392",
+              "Object": false,
+              "Children": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Key": "1",
+      "Value": "",
+      "Object": true,
+      "Children": [
+        {
+          "Key": "path",
+          "Value": "/var/tmp/SteamLibrary",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "label",
+          "Value": "",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "contentid",
+          "Value": "2794210890250140162",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "totalsize",
+          "Value": "1996101832704",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "update_clean_bytes_tally",
+          "Value": "2149549624",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "time_last_update_verified",
+          "Value": "1789306846",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "apps",
+          "Value": "",
+          "Object": true,
+          "Children": [
+            {
+              "Key": "230410",
+              "Value": "56464753789",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "394360",
+              "Value": "7225913665",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "427520",
+              "Value": "4844866835",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "596970",
+              "Value": "3361098793",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "892970",
+              "Value": "4225813226",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "949230",
+              "Value": "90276049826",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "1084020",
+              "Value": "254285233",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "1203620",
+              "Value": "44998366792",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "1391110",
+              "Value": "676965917",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "1493710",
+              "Value": "1536847620",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "2344520",
+              "Value": "172949899113",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "2570210",
+              "Value": "4932618341",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "2747330",
+              "Value": "5031466984",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "3086180",
+              "Value": "78601148",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "3156770",
+              "Value": "52652044723",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "4183110",
+              "Value": "672162947",
+              "Object": false,
+              "Children": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

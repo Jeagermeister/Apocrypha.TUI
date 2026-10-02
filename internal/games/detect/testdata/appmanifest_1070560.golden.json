@@ -1,0 +1,135 @@
+{
+  "Key": "AppState",
+  "Value": "",
+  "Object": true,
+  "Children": [
+    {
+      "Key": "appid",
+      "Value": "1070560",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "Universe",
+      "Value": "1",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "name",
+      "Value": "Steam Linux Runtime 1.0 (scout)",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "StateFlags",
+      "Value": "4",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "installdir",
+      "Value": "SteamLinuxRuntime",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "LastUpdated",
+      "Value": "1789306846",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "LastPlayed",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "SizeOnDisk",
+      "Value": "222685392",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "StagingSize",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "buildid",
+      "Value": "23825428",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "LastOwner",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "DownloadType",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "AutoUpdateBehavior",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "AllowOtherDownloadsWhileRunning",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "ScheduledAutoUpdate",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "InstalledDepots",
+      "Value": "",
+      "Object": true,
+      "Children": [
+        {
+          "Key": "1070561",
+          "Value": "",
+          "Object": true,
+          "Children": [
+            {
+              "Key": "manifest",
+              "Value": "4956520704156364317",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "size",
+              "Value": "222685392",
+              "Object": false,
+              "Children": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Key": "UserConfig",
+      "Value": "",
+      "Object": true,
+      "Children": null
+    },
+    {
+      "Key": "MountedConfig",
+      "Value": "",
+      "Object": true,
+      "Children": null
+    }
+  ]
+}

@@ -1,0 +1,259 @@
+{
+  "Key": "AppState",
+  "Value": "",
+  "Object": true,
+  "Children": [
+    {
+      "Key": "appid",
+      "Value": "228980",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "Universe",
+      "Value": "1",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "name",
+      "Value": "Steamworks Common Redistributables",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "StateFlags",
+      "Value": "4",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "installdir",
+      "Value": "Steamworks Shared",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "LastUpdated",
+      "Value": "1789320221",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "LastPlayed",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "SizeOnDisk",
+      "Value": "177083846",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "StagingSize",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "buildid",
+      "Value": "24098430",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "LastOwner",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "DownloadType",
+      "Value": "4",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "UpdateResult",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "BytesToDownload",
+      "Value": "19214528",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "BytesDownloaded",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "BytesToStage",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "BytesStaged",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "TargetBuildID",
+      "Value": "24098430",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "AutoUpdateBehavior",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "AllowOtherDownloadsWhileRunning",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "ScheduledAutoUpdate",
+      "Value": "0",
+      "Object": false,
+      "Children": null
+    },
+    {
+      "Key": "InstalledDepots",
+      "Value": "",
+      "Object": true,
+      "Children": [
+        {
+          "Key": "228983",
+          "Value": "",
+          "Object": true,
+          "Children": [
+            {
+              "Key": "manifest",
+              "Value": "8124929965194586177",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "size",
+              "Value": "19265607",
+              "Object": false,
+              "Children": null
+            }
+          ]
+        },
+        {
+          "Key": "228988",
+          "Value": "",
+          "Object": true,
+          "Children": [
+            {
+              "Key": "manifest",
+              "Value": "6645201662696499616",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "size",
+              "Value": "29212173",
+              "Object": false,
+              "Children": null
+            }
+          ]
+        },
+        {
+          "Key": "228989",
+          "Value": "",
+          "Object": true,
+          "Children": [
+            {
+              "Key": "manifest",
+              "Value": "5753583882400741046",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "size",
+              "Value": "25674515",
+              "Object": false,
+              "Children": null
+            }
+          ]
+        },
+        {
+          "Key": "228990",
+          "Value": "",
+          "Object": true,
+          "Children": [
+            {
+              "Key": "manifest",
+              "Value": "1829726630299308803",
+              "Object": false,
+              "Children": null
+            },
+            {
+              "Key": "size",
+              "Value": "102931551",
+              "Object": false,
+              "Children": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Key": "InstallScripts",
+      "Value": "",
+      "Object": true,
+      "Children": [
+        {
+          "Key": "228983",
+          "Value": "_CommonRedist\\vcredist\\2010\\installscript.vdf",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "228988",
+          "Value": "_CommonRedist\\vcredist\\2019\\installscript.vdf",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "228989",
+          "Value": "_CommonRedist\\vcredist\\2022\\installscript.vdf",
+          "Object": false,
+          "Children": null
+        },
+        {
+          "Key": "228990",
+          "Value": "_CommonRedist\\DirectX\\Jun2010\\installscript.vdf",
+          "Object": false,
+          "Children": null
+        }
+      ]
+    },
+    {
+      "Key": "UserConfig",
+      "Value": "",
+      "Object": true,
+      "Children": null
+    },
+    {
+      "Key": "MountedConfig",
+      "Value": "",
+      "Object": true,
+      "Children": null
+    }
+  ]
+}
