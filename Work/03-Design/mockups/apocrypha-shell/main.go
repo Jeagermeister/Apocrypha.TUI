@@ -569,7 +569,11 @@ func (m *model) viewCmdBar() string {
 		case scrRevisions:
 			left = []hint{{"enter", "view diff"}, {"F5", "diagnostics"}}
 		case scrLibrary:
-			left = []hint{{"enter", "details"}, {"←→", "mods/collections"}, {"g", "game"}, {"i", "installed"}, {"o", "sort"}, {"/", "filter"}}
+			if m.libTab == 1 {
+				left = []hint{{"enter", "open"}, {"←→", "mods/collections"}}
+			} else {
+				left = []hint{{"enter", "details"}, {"←→", "mods/collections"}, {"g", "game"}, {"i", "installed"}, {"o", "sort"}, {"/", "filter"}}
+			}
 		case scrDownloads:
 			left = []hint{{"space", "pause/resume"}, {"x", "cancel"}}
 		case scrSettings:

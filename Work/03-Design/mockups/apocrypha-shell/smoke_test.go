@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func sized(t *testing.T, w, h int) *model {
@@ -35,6 +36,16 @@ func assertFrame(t *testing.T, m *model, ctx string) {
 	for i, l := range lines {
 		if w := lipgloss.Width(l); w > m.w {
 			t.Fatalf("%s: row %d is %d cells wide (max %d): %q", ctx, i, w, m.w, l)
+		}
+	}
+	// the bottom row is always the command bar with its global right segment;
+	// a row that wrapped inside the content block gets eaten by the frame
+	// safety-net clip instead (regression guard for the settings hintW and
+	// library tabs-line overflows, D-UI-4). Below the 80×24 floor the polite
+	// "too small" message replaces the whole UI — no chrome to check.
+	if m.w >= 80 && m.h >= 24 {
+		if last := ansi.Strip(lines[len(lines)-1]); !strings.Contains(last, "q quit") {
+			t.Fatalf("%s: last row is not the command bar: %q", ctx, last)
 		}
 	}
 	if !v.AltScreen {

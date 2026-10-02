@@ -654,7 +654,7 @@ func (m *model) viewLibrary(b box) []string {
 		meta = fmt.Sprintf("%d of %d items", len(idx), len(m.library))
 	}
 	lines := []string{m.titleLine(b.w, "Library", meta)}
-	lines = append(lines, m.libTabsLine(m.libOptionsLine(b.w)))
+	lines = append(lines, m.libTabsLine(b.w))
 	lines = append(lines, m.blank()...)
 	// The GAME column is redundant once a specific game is filtered, and is
 	// dropped on narrow terminals so the important columns survive.
@@ -727,9 +727,18 @@ func (m *model) libSortLabel() string {
 	return m.libSort
 }
 
-// libTabsLine renders the Mods | Collections sub-tab strip above the options line.
-func (m *model) libTabsLine(rest string) string {
-	return "  " + m.subTabs([]string{"Mods", "Collections"}, m.libTab) + " " + m.th.meta.Render("· ←→ tab") + rest
+// libTabsLine renders the Mods | Collections sub-tab strip plus the options
+// line, guaranteeing the combined row fits totalW — an options line truncated
+// only to the full content width overflows once the tab prefix is prepended,
+// wraps, and pushes the command bar off-frame (D-UI-4 violation caught by the
+// assertFrame cmd-bar guard).
+func (m *model) libTabsLine(totalW int) string {
+	prefix := "  " + m.subTabs([]string{"Mods", "Collections"}, m.libTab) + " " + m.th.meta.Render("· ←→ tab") + " "
+	line := prefix + m.libOptionsLine(totalW-lipgloss.Width(prefix))
+	if lipgloss.Width(line) > totalW {
+		line = ansi.Truncate(line, totalW, "")
+	}
+	return line
 }
 
 // subTabs renders a tab strip with the active tab underlined.
@@ -751,7 +760,7 @@ func (m *model) subTabs(names []string, active int) string {
 func (m *model) viewLibraryCollections(b box) []string {
 	lst := m.lst(scrLibrary)
 	lines := []string{m.titleLine(b.w, "Library", fmt.Sprintf("%d collections", len(m.collections)))}
-	lines = append(lines, m.libTabsLine(""))
+	lines = append(lines, m.libTabsLine(b.w))
 	lines = append(lines, m.blank()...)
 	cols := []tcol{{"NAME", 0, false}, {"GAME", 13, false}, {"REV", 5, true}, {"MODS", 6, true}, {"SIZE", 8, true}, {"STATUS", 17, false}}
 	lines = append(lines, m.headerLine(b.w, cols))
@@ -784,10 +793,10 @@ func (m *model) viewRules(b box) []string {
 		title = "Rules — " + l.name
 	}
 	lines := []string{m.titleLine(b.w, title, "")}
-	lines = append(lines, "  "+m.subTabs([]string{
+	lines = append(lines, ansi.Truncate("  "+m.subTabs([]string{
 		fmt.Sprintf("Load order (%d)", len(m.loadOrder)),
 		fmt.Sprintf("File conflicts (%d)", len(m.conflicts)),
-	}, m.rulesTab)+" "+m.th.meta.Render("· ←→ tab"))
+	}, m.rulesTab)+" "+m.th.meta.Render("· ←→ tab"), b.w, ""))
 	lines = append(lines, m.blank()...)
 	var rows []string
 	var off int
@@ -951,7 +960,7 @@ func (m *model) viewGroupFiles(b box) []string {
 		}
 	}
 	lines := []string{m.titleLine(b.w, "Files — "+modName, fmt.Sprintf("%d files", files))}
-	lines = append(lines, "  "+m.th.meta.Render("enter: expand/collapse · files preview read-only · edit via $EDITOR"))
+	lines = append(lines, ansi.Truncate("  "+m.th.meta.Render("enter: expand/collapse · files preview read-only · edit via $EDITOR"), b.w, ""))
 	lines = append(lines, m.blank()...)
 	nameW := b.w - 2 - 10
 	if nameW < 20 {
@@ -985,7 +994,7 @@ func (m *model) viewExternal(b box) []string {
 		title = "External changes — " + g.short
 	}
 	lines := []string{m.titleLine(b.w, title, fmt.Sprintf("%d since last apply", len(m.extChanges)))}
-	lines = append(lines, "  "+m.th.meta.Render("i ingest all → CAS + journal · x keep (ignore)"))
+	lines = append(lines, ansi.Truncate("  "+m.th.meta.Render("i ingest all → CAS + journal · x keep (ignore)"), b.w, ""))
 	lines = append(lines, m.blank()...)
 	cols := []tcol{{"PATH", 0, false}, {"CHANGE", 10, false}, {"WHEN", 12, false}, {"SIZE", 8, true}}
 	rows, off := m.renderRows(b.w, b.h-len(lines)-1, len(m.extChanges), lst, func(i int, sel bool) string {
@@ -1075,7 +1084,10 @@ func (m *model) viewSettings(b box) []string {
 			marker = "▸ "
 		}
 		name := truncPad(s.name, nameW)
-		hintW := b.w - 2 - nameW - ctlW - 2
+		// marker(2) + name + gap(2) + ctl + gap(2) + hint must equal exactly
+		// b.w — the old formula forgot one gap, overflowing 2 cells and
+		// wrapping (D-UI-4 violation found by wireframe extraction).
+		hintW := b.w - 2 - nameW - 2 - ctlW - 2
 		hint := ""
 		if hintW > 4 {
 			hint = m.th.meta.Render(truncPad(s.hint, hintW))
@@ -1213,11 +1225,11 @@ func (m *model) viewApplyDiff(b box) []string {
 		title = "Apply diff — " + l.name
 	}
 	lines := []string{m.titleLine(b.w, title, meta)}
-	lines = append(lines, "  "+
+	lines = append(lines, ansi.Truncate("  "+
 		ccolS("+ add", m.th.ok)+"  "+
 		ccolS("− remove", m.th.errCol)+"  "+
 		ccolS("~ replace", m.th.warn)+"  "+
-		m.th.meta.Render("enter expand/collapse · F9 apply"))
+		m.th.meta.Render("enter expand/collapse · F9 apply"), b.w, ""))
 	lines = append(lines, m.blank()...)
 	nameW := b.w - 2 - 3 - 10
 	if nameW < 20 {
