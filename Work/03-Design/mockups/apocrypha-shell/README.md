@@ -50,6 +50,20 @@ Session-3 surfaces to try:
   theme with **live preview** on ↑↓ → scan results).
 - **Message log** — `ctrl+L`: event-bus feed (CliMessages/OAuthMessages analog).
 
+Session-4 surfaces to try:
+
+- **Rules (load order + file conflicts)** — `F3` on Mods: `←→` switches the Load order / File
+  conflicts tabs; `[`/`]` move a plugin in load order; on the conflicts tab `w` cycles the winner
+  (first mod wins, losers stay in the CAS) and Enter opens the conflict report.
+- **Library → Collections tab** — `←→` on Library: downloaded collections with rev/status;
+  Enter opens the **collection detail** screen (stats + action rows: toggle, update to newer
+  revision, make local editable copy, view on Nexus, uninstall — the last with a danger confirm).
+- **Group files** — `v` on Mods: file tree of the selected mod (collapse/expand), Enter on a
+  file → read-only preview with the **D-UI-10 `$EDITOR` handoff** button (text files only) and
+  a danger Delete (CAS-backed).
+- **External changes** — `F3` on a Game screen: files touched outside Apocrypha; `i` ingests
+  all (CAS backup + revision), `x` keeps/ignores all, Enter previews a file.
+
 Library filters (**D-UI-9**): `g` cycles the game filter, `i` cycles installed / not-installed /
 all, `o` cycles sort (game ▸ name ▸ size ▸ source), `/` free-text filter — all combinable, and the
 active state is always visible in the options line under the title. The GAME column appears when
@@ -70,8 +84,8 @@ go build -o /tmp/apocrypha-shell .
 
 Flags: `-shape a|b|c`, `-style compact|standard|heavy`,
 `-theme dark|dracula|nord|tokyonight|monokai|light` (or `-light`), `-w`, `-h`,
-`-screen home|games|game|mods|revisions|library|downloads|settings|diagnostics|diff`,
-`-dialog apply|new|detail|unmanage|palette|help|fomod|login|collection|jobs|welcome|messages`.
+`-screen home|games|game|mods|revisions|library|downloads|settings|diagnostics|diff|rules|conflicts|collection|files|external`,
+`-dialog apply|new|detail|unmanage|palette|help|fomod|login|collection|jobs|welcome|messages|conflict|preview|ingest|collupdate`.
 
 ## Tests
 
@@ -79,9 +93,11 @@ Flags: `-shape a|b|c`, `-style compact|standard|heavy`,
 go test ./...
 ```
 
-Headless (no TTY): render matrix (3 shapes × 3 styles × 6 palettes × 6 sizes × 10 screen stacks,
+Headless (no TTY): render matrix (3 shapes × 3 styles × 6 palettes × 6 sizes × 14 screen stacks,
 frame contract = exactly `h` rows × ≤ `w` cells), full-bleed palette painting, overlay/dialog/
 palette rendering, wizard overlay interaction (FOMOD steps, login paste/error paths, collection
-tabs/bulk/manual-MD5, jobs, welcome, message log), diagnostics + apply-diff screens, global
-overlay keys (ctrl+J/ctrl+L, help scroll, modal focus trap), keyboard navigation, library filter
-combinations, mouse click/wheel mapping, apply flow.
+tabs/bulk/manual-MD5, jobs, welcome, message log), diagnostics + apply-diff screens, session-4
+screens (rules load-order moves + winner cycle + conflict report, library collections tab,
+collection detail actions incl. update confirm, group-files collapse + `$EDITOR` preview,
+external-changes ingest/keep), global overlay keys (ctrl+J/ctrl+L, help scroll, modal focus
+trap), keyboard navigation, library filter combinations, mouse click/wheel mapping, apply flow.

@@ -53,6 +53,10 @@ var testStacks = [][]stackEntry{
 	{{scr: scrSettings, gi: -1, li: -1}},
 	{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}, {scr: scrDiagnostics, gi: 0, li: 0}},
 	{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}, {scr: scrApplyDiff, gi: 0, li: 0}},
+	{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}, {scr: scrRules, gi: 0, li: 0, mi: -1}},
+	{{scr: scrLibrary, gi: -1, li: -1}, {scr: scrCollection, gi: -1, li: -1, mi: 0}},
+	{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}, {scr: scrGroupFiles, gi: 0, li: 0, mi: 1}},
+	{{scr: scrGame, gi: 0, li: -1}, {scr: scrExternal, gi: 0, li: -1, mi: -1}},
 }
 
 func TestRenderMatrix(t *testing.T) {
@@ -660,6 +664,146 @@ func TestDiagnosticsAndDiffScreens(t *testing.T) {
 	m.Update(wk(tea.KeyF9))
 	if m.dialog == nil {
 		t.Fatal("F9 on diff screen did not open apply dialog")
+	}
+}
+
+func TestSession4Screens(t *testing.T) {
+	m := sized(t, 120, 32)
+	m.stack = []stackEntry{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}}
+
+	// --- rules: F3 from mods, load-order moves, conflicts tab, winner cycle, report ---
+	m.Update(wk(tea.KeyF3))
+	if m.top().scr != scrRules {
+		t.Fatalf("F3 did not push rules: %v", m.top().scr)
+	}
+	m.lst(scrRules).cur = 5
+	before := m.loadOrder[5].name
+	m.Update(wt("["))
+	if m.loadOrder[4].name != before || m.lst(scrRules).cur != 4 {
+		t.Fatal("[ did not move the plugin up")
+	}
+	m.Update(wt("]"))
+	if m.loadOrder[5].name != before {
+		t.Fatal("] did not move the plugin back down")
+	}
+	assertFrame(t, m, "rules-loadorder")
+	m.Update(wk(tea.KeyRight))
+	if m.rulesTab != 1 {
+		t.Fatal("right did not switch to conflicts tab")
+	}
+	w0 := m.conflicts[0].mods[0]
+	m.lst(scrRules).cur = 0
+	m.Update(wt("w"))
+	if m.conflicts[0].mods[0] == w0 {
+		t.Fatal("w did not cycle the conflict winner")
+	}
+	assertFrame(t, m, "rules-conflicts")
+	m.Update(wk(tea.KeyEnter))
+	if m.dialog == nil {
+		t.Fatal("enter did not open the conflict report")
+	}
+	assertFrame(t, m, "conflict-dialog")
+	m.dialog = nil
+	m.Update(wk(tea.KeyLeft))
+	if m.rulesTab != 0 {
+		t.Fatal("left did not switch back to load order")
+	}
+	m.Update(wk(tea.KeyEscape))
+	if m.top().scr != scrMods {
+		t.Fatal("esc did not pop back to mods")
+	}
+
+	// --- group files: v from mods, collapse, preview dialog ---
+	m.lst(scrMods).cur = 1
+	m.Update(wt("v"))
+	if m.top().scr != scrGroupFiles || m.top().mi != 1 {
+		t.Fatalf("v did not push group files with mod index: %+v", m.top())
+	}
+	assertFrame(t, m, "group-files")
+	m.lst(scrGroupFiles).cur = 0
+	m.Update(wk(tea.KeyEnter))
+	if !m.gfCollapsed[0] {
+		t.Fatal("enter did not collapse the root directory")
+	}
+	m.Update(wk(tea.KeyEnter))
+	if m.gfCollapsed[0] {
+		t.Fatal("enter did not expand the root directory")
+	}
+	m.lst(scrGroupFiles).cur = 3 // steelhelmet.nif in the fully expanded tree
+	m.Update(wk(tea.KeyEnter))
+	if m.dialog == nil {
+		t.Fatal("enter on a file did not open the preview")
+	}
+	assertFrame(t, m, "file-preview")
+	m.dialog = nil
+	m.Update(wk(tea.KeyEscape))
+
+	// --- library collections tab → collection detail → actions ---
+	m.gotoRoot(stackEntry{scr: scrLibrary, gi: -1, li: -1})
+	m.lst(scrLibrary).cur, m.lst(scrLibrary).off = 0, 0
+	m.Update(wk(tea.KeyRight))
+	if m.libTab != 1 {
+		t.Fatal("right did not switch to the collections tab")
+	}
+	assertFrame(t, m, "library-collections")
+	m.Update(wk(tea.KeyEnter))
+	if m.top().scr != scrCollection {
+		t.Fatal("enter did not open the collection detail")
+	}
+	assertFrame(t, m, "collection-detail")
+	m.lst(scrCollection).cur = 1 // update action (status: update available)
+	m.Update(wk(tea.KeyEnter))
+	if m.dialog == nil {
+		t.Fatal("update action did not open a confirm dialog")
+	}
+	m.Update(wk(tea.KeyEnter)) // default sel = Update
+	if m.collections[0].rev != 18 || m.collections[0].status != "installed" {
+		t.Fatalf("update did not apply: r%d %s", m.collections[0].rev, m.collections[0].status)
+	}
+	m.lst(scrCollection).cur = 0 // toggle action
+	m.Update(wk(tea.KeyEnter))
+	if m.collections[0].status != "disabled" {
+		t.Fatalf("toggle did not disable: %s", m.collections[0].status)
+	}
+	m.Update(wk(tea.KeyEnter))
+	if m.collections[0].status != "disabled" && m.collections[0].status != "installed" {
+		t.Fatal("toggle produced an invalid status")
+	}
+
+	// --- external changes: F3 from game, ingest/keep/preview ---
+	m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1})
+	m.Update(wk(tea.KeyF3))
+	if m.top().scr != scrExternal {
+		t.Fatalf("F3 on game did not push external changes: %v", m.top().scr)
+	}
+	assertFrame(t, m, "external")
+	m.Update(wt("i"))
+	if m.dialog == nil {
+		t.Fatal("i did not open the ingest dialog")
+	}
+	assertFrame(t, m, "ingest-dialog")
+	m.dialog = nil
+	m.Update(wt("x"))
+	if m.dialog == nil {
+		t.Fatal("x did not open the keep dialog")
+	}
+	m.dialog = nil
+	m.Update(wk(tea.KeyEnter))
+	if m.dialog == nil {
+		t.Fatal("enter did not open the file preview")
+	}
+	m.dialog = nil
+
+	// --- frame contract at the minimum size for every new screen ---
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for _, st := range [][]stackEntry{
+		{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}, {scr: scrRules, gi: 0, li: 0, mi: -1}},
+		{{scr: scrLibrary, gi: -1, li: -1}, {scr: scrCollection, gi: -1, li: -1, mi: 0}},
+		{{scr: scrGame, gi: 0, li: -1}, {scr: scrMods, gi: 0, li: 0}, {scr: scrGroupFiles, gi: 0, li: 0, mi: 1}},
+		{{scr: scrGame, gi: 0, li: -1}, {scr: scrExternal, gi: 0, li: -1, mi: -1}},
+	} {
+		m.stack = st
+		assertFrame(t, m, "session4-80x24")
 	}
 }
 

@@ -563,13 +563,13 @@ func (m *model) viewCmdBar() string {
 		case scrGames:
 			left = []hint{{"enter", "open/manage"}, {"x", "unmanage"}}
 		case scrGame:
-			left = []hint{{"enter", "open loadout"}, {"F2", "new loadout"}, {"x", "unmanage"}}
+			left = []hint{{"enter", "open loadout"}, {"F2", "new loadout"}, {"F3", "external changes"}, {"x", "unmanage"}}
 		case scrMods:
-			left = []hint{{"space", "toggle"}, {"F9", "apply"}, {"F10", "launch"}, {"F4", "revisions"}, {"F5", "diagnostics"}}
+			left = []hint{{"space", "toggle"}, {"F9", "apply"}, {"F10", "launch"}, {"F4", "revisions"}, {"F5", "diagnostics"}, {"F3", "rules"}, {"v", "files"}}
 		case scrRevisions:
 			left = []hint{{"enter", "view diff"}}
 		case scrLibrary:
-			left = []hint{{"enter", "details"}, {"g", "game"}, {"i", "installed"}, {"o", "sort"}, {"/", "filter"}}
+			left = []hint{{"enter", "details"}, {"←→", "mods/collections"}, {"g", "game"}, {"i", "installed"}, {"o", "sort"}, {"/", "filter"}}
 		case scrDownloads:
 			left = []hint{{"space", "pause/resume"}, {"x", "cancel"}}
 		case scrSettings:
@@ -578,6 +578,18 @@ func (m *model) viewCmdBar() string {
 			left = []hint{{"enter", "details"}, {"s", "severity filter"}}
 		case scrApplyDiff:
 			left = []hint{{"enter", "expand/collapse"}, {"F9", "apply"}}
+		case scrRules:
+			if m.rulesTab == 0 {
+				left = []hint{{"←→", "tab"}, {"[ ]", "move plugin"}}
+			} else {
+				left = []hint{{"←→", "tab"}, {"enter", "conflict report"}, {"w", "cycle winner"}}
+			}
+		case scrCollection:
+			left = []hint{{"enter", "run action"}}
+		case scrGroupFiles:
+			left = []hint{{"enter", "preview / expand"}}
+		case scrExternal:
+			left = []hint{{"enter", "preview"}, {"i", "ingest all"}, {"x", "keep all"}}
 		}
 		if len(m.stack) > 1 || m.sideVisibleNow() {
 			left = append(left, hint{"esc", "back"})
@@ -957,6 +969,8 @@ func (m *model) screenKey(k string) (tea.Model, tea.Cmd) {
 	case "i":
 		if t.scr == scrLibrary {
 			m.cycleLibStatus()
+		} else if t.scr == scrExternal {
+			m.extIngestDialog()
 		}
 	case "o":
 		if t.scr == scrLibrary {
@@ -967,9 +981,52 @@ func (m *model) screenKey(k string) (tea.Model, tea.Cmd) {
 			m.diagSev = cycleOption(diagSeverities, m.diagSev)
 			m.lst(scrDiagnostics).cur, m.lst(scrDiagnostics).off = 0, 0
 		}
+	case "left":
+		if t.scr == scrLibrary {
+			m.libTab = 0
+			lst.cur, lst.off = 0, 0
+		} else if t.scr == scrRules {
+			m.rulesTab = 0
+			m.lst(scrRules).cur, m.lst(scrRules).off = 0, 0
+		}
+	case "right":
+		if t.scr == scrLibrary {
+			m.libTab = 1
+			lst.cur, lst.off = 0, 0
+		} else if t.scr == scrRules {
+			m.rulesTab = 1
+			m.lst(scrRules).cur, m.lst(scrRules).off = 0, 0
+		}
+	case "[":
+		if t.scr == scrRules && m.rulesTab == 0 {
+			m.moveLoadOrder(-1)
+		}
+	case "]":
+		if t.scr == scrRules && m.rulesTab == 0 {
+			m.moveLoadOrder(+1)
+		}
+	case "w":
+		if t.scr == scrRules && m.rulesTab == 1 {
+			return m, m.cycleConflictWinner()
+		}
+	case "v":
+		if t.scr == scrMods {
+			if _, l := m.curLoadout(); l != nil && lst.cur < len(l.mods) {
+				m.groupFiles = fakeGroupFiles(l.mods[lst.cur].name)
+				m.gfCollapsed = map[int]bool{}
+				m.lst(scrGroupFiles).cur, m.lst(scrGroupFiles).off = 0, 0
+				m.push(stackEntry{scr: scrGroupFiles, gi: t.gi, li: t.li, mi: lst.cur})
+			}
+		}
 	case "f2":
 		if t.scr == scrGame && t.gi >= 0 {
 			m.newLoadoutDialog(t.gi)
+		}
+	case "f3":
+		if t.scr == scrMods {
+			m.push(stackEntry{scr: scrRules, gi: t.gi, li: t.li, mi: -1})
+		} else if t.scr == scrGame {
+			m.push(stackEntry{scr: scrExternal, gi: t.gi, li: t.li, mi: -1})
 		}
 	case "f4":
 		if t.scr == scrMods {
@@ -1024,6 +1081,13 @@ func (m *model) activate() (tea.Model, tea.Cmd) {
 			}
 		}
 	case scrLibrary:
+		if m.libTab == 1 {
+			if lst.cur < len(m.collections) {
+				m.push(stackEntry{scr: scrCollection, gi: -1, li: -1, mi: lst.cur})
+				m.lst(scrCollection).cur, m.lst(scrCollection).off = 0, 0
+			}
+			break
+		}
 		idx := m.libIndices()
 		if lst.cur < len(idx) {
 			m.modDetailDialog(idx[lst.cur])
@@ -1042,6 +1106,27 @@ func (m *model) activate() (tea.Model, tea.Cmd) {
 			if m.diffNodes[i].dir {
 				m.diffCollapsed[i] = !m.diffCollapsed[i]
 			}
+		}
+	case scrRules:
+		if m.rulesTab == 1 && lst.cur < len(m.conflicts) {
+			m.conflictDialog(lst.cur)
+		}
+	case scrCollection:
+		return m, m.runCollAction(lst.cur)
+	case scrGroupFiles:
+		vis := m.gfVisible()
+		if lst.cur < len(vis) {
+			i := vis[lst.cur]
+			n := m.groupFiles[i]
+			if n.dir {
+				m.gfCollapsed[i] = !m.gfCollapsed[i]
+			} else {
+				m.previewDialog(n.name)
+			}
+		}
+	case scrExternal:
+		if lst.cur < len(m.extChanges) {
+			m.previewDialog(m.extChanges[lst.cur].path)
 		}
 	}
 	return m, nil
@@ -1090,6 +1175,8 @@ func (m *model) xAction() (tea.Model, tea.Cmd) {
 			lst.off = 0
 			return m, m.notify("! Cancelled " + name)
 		}
+	case scrExternal:
+		m.extKeepDialog()
 	}
 	return m, nil
 }
@@ -1333,8 +1420,8 @@ func dumpFrame() bool {
 	light := flag.Bool("light", false, "shorthand for -theme light")
 	w := flag.Int("w", 120, "width")
 	h := flag.Int("h", 32, "height")
-	screen := flag.String("screen", "home", "home|games|game|mods|revisions|library|downloads|settings|diagnostics|diff")
-	dialog := flag.String("dialog", "", "apply|new|detail|unmanage|palette|help|fomod|login|collection|jobs|welcome|messages (optional)")
+	screen := flag.String("screen", "home", "home|games|game|mods|revisions|library|downloads|settings|diagnostics|diff|rules|conflicts|collection|files|external")
+	dialog := flag.String("dialog", "", "apply|new|detail|unmanage|palette|help|fomod|login|collection|jobs|welcome|messages|conflict|preview|ingest|collupdate (optional)")
 	flag.Parse()
 	if !*dump {
 		return false
@@ -1378,6 +1465,18 @@ func dumpFrame() bool {
 		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrMods, gi: 0, li: 0}, stackEntry{scr: scrDiagnostics, gi: 0, li: 0})
 	case "diff":
 		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrMods, gi: 0, li: 0}, stackEntry{scr: scrApplyDiff, gi: 0, li: 0})
+	case "rules":
+		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrMods, gi: 0, li: 0}, stackEntry{scr: scrRules, gi: 0, li: 0, mi: -1})
+	case "conflicts":
+		m.rulesTab = 1
+		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrMods, gi: 0, li: 0}, stackEntry{scr: scrRules, gi: 0, li: 0, mi: -1})
+	case "collection":
+		m.gotoRoot(stackEntry{scr: scrLibrary, gi: -1, li: -1}, stackEntry{scr: scrCollection, gi: -1, li: -1, mi: 0})
+	case "files":
+		m.groupFiles = fakeGroupFiles("SkyUI")
+		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrMods, gi: 0, li: 0}, stackEntry{scr: scrGroupFiles, gi: 0, li: 0, mi: 1})
+	case "external":
+		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrExternal, gi: 0, li: -1, mi: -1})
 	}
 	switch *dialog {
 	case "apply":
@@ -1404,6 +1503,14 @@ func dumpFrame() bool {
 		m.openWelcome()
 	case "messages":
 		m.openMessages()
+	case "conflict":
+		m.conflictDialog(0)
+	case "preview":
+		m.previewDialog("Skyrim.ini")
+	case "ingest":
+		m.extIngestDialog()
+	case "collupdate":
+		m.collUpdateDialog(&m.collections[0])
 	}
 	fmt.Println(m.View().Content)
 	return true

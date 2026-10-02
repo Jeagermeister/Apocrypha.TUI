@@ -871,8 +871,8 @@ func (m *model) viewCollection(b box) []string {
 	}
 	lst := m.lst(scrCollection)
 	lines := []string{m.titleLine(b.w, c.name, c.game)}
-	lines = append(lines, "  "+m.th.meta.Render(fmt.Sprintf("revision %d · %d mods (+%d optional) · %s · endorsed %s · %s downloads · %s positive",
-		c.rev, c.mods, c.optional, c.size, c.endorse, c.downloads, c.rating)))
+	lines = append(lines, "  "+m.th.meta.Render(fmt.Sprintf("revision %d · %d mods (+%d optional) · %s", c.rev, c.mods, c.optional, c.size)))
+	lines = append(lines, "  "+m.th.meta.Render(fmt.Sprintf("endorsed %s · %s downloads · %s positive", c.endorse, c.downloads, c.rating)))
 	st, sc := c.status, colDim
 	switch c.status {
 	case "installed":
@@ -890,6 +890,9 @@ func (m *model) viewCollection(b box) []string {
 	rowTop := b.y + len(lines)
 	for i, a := range collActions {
 		label := a.label
+		if i == 0 && c.status == "disabled" {
+			label = "Enable whole collection"
+		}
 		if i == 1 && c.status == "update available" {
 			label = fmt.Sprintf("Update to revision %d (current r%d)", c.rev+1, c.rev)
 		}
@@ -947,7 +950,7 @@ func (m *model) viewGroupFiles(b box) []string {
 		}
 	}
 	lines := []string{m.titleLine(b.w, "Files — "+modName, fmt.Sprintf("%d files", files))}
-	lines = append(lines, "  "+m.th.meta.Render("enter: folder expand/collapse · file preview (read-only, D-UI-10) · editing via $EDITOR"))
+	lines = append(lines, "  "+m.th.meta.Render("enter: expand/collapse · files preview read-only · edit via $EDITOR"))
 	lines = append(lines, m.blank()...)
 	nameW := b.w - 2 - 10
 	if nameW < 20 {
@@ -981,7 +984,7 @@ func (m *model) viewExternal(b box) []string {
 		title = "External changes — " + g.short
 	}
 	lines := []string{m.titleLine(b.w, title, fmt.Sprintf("%d since last apply", len(m.extChanges)))}
-	lines = append(lines, "  "+m.th.meta.Render("files touched outside Apocrypha · i ingest all → CAS + journal · k keep (mark ignored)"))
+	lines = append(lines, "  "+m.th.meta.Render("i ingest all → CAS + journal · x keep (ignore)"))
 	lines = append(lines, m.blank()...)
 	cols := []tcol{{"PATH", 0, false}, {"CHANGE", 10, false}, {"WHEN", 12, false}, {"SIZE", 8, true}}
 	rows, off := m.renderRows(b.w, b.h-len(lines)-1, len(m.extChanges), lst, func(i int, sel bool) string {

@@ -156,6 +156,14 @@ func (m *model) allPaletteItems() []paletteItem {
 	)
 	if gi, li, ok := m.topContext(); ok {
 		items = append(items,
+			paletteItem{"Rules — load order & file conflicts", func(m *model, _ string) tea.Cmd {
+				m.gotoRoot(stackEntry{scr: scrGame, gi: gi, li: -1}, stackEntry{scr: scrMods, gi: gi, li: li}, stackEntry{scr: scrRules, gi: gi, li: li, mi: -1})
+				return nil
+			}},
+			paletteItem{"Review external changes", func(m *model, _ string) tea.Cmd {
+				m.gotoRoot(stackEntry{scr: scrGame, gi: gi, li: -1}, stackEntry{scr: scrExternal, gi: gi, li: -1, mi: -1})
+				return nil
+			}},
 			paletteItem{"Health check (diagnostics)", func(m *model, _ string) tea.Cmd {
 				m.gotoRoot(stackEntry{scr: scrGame, gi: gi, li: -1}, stackEntry{scr: scrMods, gi: gi, li: li}, stackEntry{scr: scrDiagnostics, gi: gi, li: li})
 				return nil
@@ -240,6 +248,7 @@ var helpSections = []struct {
 		{"enter", "open / activate"},
 		{"esc", "back · close · clear filter"},
 		{"tab", "sidebar ↔ content (layouts B/C)"},
+		{"← →", "switch sub-tab (Library · Rules)"},
 	}},
 	{"LISTS & TABLES", [][2]string{
 		{"pgup pgdn", "page up / down"},
@@ -247,17 +256,21 @@ var helpSections = []struct {
 		{"space", "toggle mod / pause download"},
 		{"/", "filter (Library)"},
 		{"g", "Library: cycle game filter"},
-		{"i", "Library: cycle installed filter"},
+		{"i", "Library: installed filter · External: ingest all"},
 		{"o", "Library: cycle sort order"},
 		{"s", "Diagnostics: cycle severity filter"},
+		{"[ ]", "Rules: move plugin in load order"},
+		{"w", "Rules: cycle conflict winner"},
 	}},
 	{"CONTEXT ACTIONS", [][2]string{
 		{"F2", "new loadout (game screen)"},
+		{"F3", "rules (mods) / external changes (game)"},
 		{"F4", "revisions (mods screen)"},
 		{"F5", "diagnostics / health check (game context)"},
 		{"F9", "apply loadout (mods / diff screens)"},
 		{"F10", "launch game (mods screen)"},
-		{"x", "unmanage game / cancel download"},
+		{"v", "files of selected mod (mods screen)"},
+		{"x", "unmanage game / cancel download / keep external"},
 	}},
 	{"DIALOGS", [][2]string{
 		{"tab", "cycle buttons / input field"},
@@ -634,4 +647,164 @@ func (m *model) diffDialog(r revisionRow) {
 	}
 	body = append(body, "", "(mock diff — real diffs render the sync file tree)")
 	m.dialog = &dialogSpec{title: "Revision diff", body: body, buttons: []dialogButton{closeBtn()}}
+}
+
+// ---------- session-4 dialogs ----------
+
+// conflictDialog renders the winner/loser priority list for one path
+// (spec: Analysis 03 §b13 — ResolveFileConflicts; report is markdown→plain per §e).
+func (m *model) conflictDialog(i int) {
+	c := m.conflicts[i]
+	body := []string{c.path, ""}
+	for j, mod := range c.mods {
+		tag := ""
+		if j == 0 {
+			tag = "  ← WINS"
+		}
+		body = append(body, fmt.Sprintf("%d. %s%s", j+1, mod, tag))
+	}
+	body = append(body, "",
+		fmt.Sprintf("%d file(s) affected · w cycles the winner", c.files),
+		"Loser copies stay in the CAS — nothing is deleted.")
+	m.dialog = &dialogSpec{title: "File conflict", body: body, buttons: []dialogButton{closeBtn()}}
+}
+
+// isTextFile gates the $EDITOR handoff (D-UI-10: no editor for binaries).
+func isTextFile(name string) bool {
+	for _, ext := range []string{".ini", ".txt", ".cfg", ".json", ".xml", ".toml"} {
+		if strings.HasSuffix(strings.ToLower(name), ext) {
+			return true
+		}
+	}
+	return false
+}
+
+// previewDialog is the read-only file preview with the D-UI-10 $EDITOR handoff.
+func (m *model) previewDialog(name string) {
+	body := fakeFilePreview(name)
+	btns := []dialogButton{closeBtn()}
+	if isTextFile(name) {
+		btns = append(btns, dialogButton{label: "Edit in $EDITOR", act: func(m *model, _ string) tea.Cmd {
+			return m.notify("▶ $EDITOR /tmp/apocrypha-edit/" + name + " — re-hash + CAS backup on save (mockup)")
+		}})
+	}
+	btns = append(btns, dialogButton{label: "Delete file", danger: true, act: func(m *model, _ string) tea.Cmd {
+		return m.notify("! Deleted " + name + " — previous copy kept in CAS, revision +1 (mockup)")
+	}})
+	m.dialog = &dialogSpec{title: "File — " + name, body: body, buttons: btns}
+}
+
+func (m *model) extIngestDialog() {
+	n := len(m.extChanges)
+	m.dialog = &dialogSpec{
+		title: "Ingest external changes",
+		body: []string{
+			fmt.Sprintf("%d file(s) changed outside Apocrypha.", n),
+			"",
+			"Each file is backed up to the CAS and recorded as an",
+			"external-change revision — fully revertable.",
+		},
+		buttons: []dialogButton{
+			{label: "Cancel"},
+			{label: "Ingest all", act: func(m *model, _ string) tea.Cmd {
+				return m.notify(fmt.Sprintf("✓ Ingested %d external changes → CAS backup + revision (mockup)", n))
+			}},
+		},
+		sel: 1,
+	}
+}
+
+func (m *model) extKeepDialog() {
+	n := len(m.extChanges)
+	m.dialog = &dialogSpec{
+		title: "Keep external changes",
+		body: []string{
+			fmt.Sprintf("Mark %d file(s) as kept — Apocrypha will not", n),
+			"re-prompt about them; disk state stays untouched.",
+		},
+		buttons: []dialogButton{
+			{label: "Cancel"},
+			{label: "Keep all", act: func(m *model, _ string) tea.Cmd {
+				return m.notify(fmt.Sprintf("✓ Marked %d changes as kept (mockup)", n))
+			}},
+		},
+		sel: 1,
+	}
+}
+
+// runCollAction executes a row of the collection detail screen
+// (spec: Analysis 03 page 41 — CollectionLoadoutPage actions).
+func (m *model) runCollAction(i int) tea.Cmd {
+	c := m.curCollection()
+	if c == nil {
+		return nil
+	}
+	switch i {
+	case 0:
+		if c.status == "disabled" {
+			c.status = "installed"
+			return m.notify("✓ Collection enabled — all mods toggled on (mockup)")
+		}
+		c.status = "disabled"
+		return m.notify("! Collection disabled — all mods toggled off (mockup)")
+	case 1:
+		if c.status != "update available" {
+			return m.notify("! Already on the latest revision (r" + fmt.Sprint(c.rev) + ")")
+		}
+		m.collUpdateDialog(c)
+	case 2:
+		return m.notify("⧉ Local editable copy created — '" + c.name + " (copy)' (mockup)")
+	case 3:
+		return m.notify("▶ xdg-open https://nexusmods.com/collections/" + c.name + " (mockup)")
+	case 4:
+		m.collUninstallDialog(c)
+	}
+	return nil
+}
+
+func (m *model) collUpdateDialog(c *collEntry) {
+	m.dialog = &dialogSpec{
+		title: "Update collection",
+		body: []string{
+			fmt.Sprintf("%s: revision %d → %d.", c.name, c.rev, c.rev+1),
+			"",
+			"New downloads are fetched first; local tweaks in optional",
+			"mods are preserved (3-way merge where possible).",
+		},
+		buttons: []dialogButton{
+			{label: "Cancel"},
+			{label: fmt.Sprintf("Update to r%d", c.rev+1), act: func(m *model, _ string) tea.Cmd {
+				cc := m.curCollection()
+				if cc != nil {
+					cc.rev++
+					cc.status = "installed"
+				}
+				return m.notify("⇣ Updating collection — 1 new download queued (mockup)")
+			}},
+		},
+		sel: 1,
+	}
+}
+
+func (m *model) collUninstallDialog(c *collEntry) {
+	m.dialog = &dialogSpec{
+		title: "Uninstall collection",
+		body: []string{
+			fmt.Sprintf("Remove all %d mods of '%s' from the loadout?", c.mods, c.name),
+			"",
+			"Game files are restored from the CAS; downloaded archives",
+			"stay in your library.",
+		},
+		buttons: []dialogButton{
+			{label: "Cancel"},
+			{label: "Uninstall", danger: true, act: func(m *model, _ string) tea.Cmd {
+				cc := m.curCollection()
+				if cc != nil {
+					cc.status = "not installed"
+				}
+				m.pop()
+				return m.notify("! Collection uninstalled — game files restored from CAS (mockup)")
+			}},
+		},
+	}
 }
