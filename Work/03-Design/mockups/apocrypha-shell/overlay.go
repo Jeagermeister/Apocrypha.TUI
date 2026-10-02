@@ -112,6 +112,9 @@ func (m *model) allPaletteItems() []paletteItem {
 	}
 	items = append(items,
 		paletteItem{"Help — keyboard & command list (F1)", func(m *model, _ string) tea.Cmd { m.helpOff = 0; m.overlay = ovHelp; return nil }},
+		paletteItem{"Open changelog in browser", func(m *model, _ string) tea.Cmd {
+			return m.notify("▶ xdg-open https://github.com/apocrypha-tui/releases (mockup · D-UI-14)")
+		}},
 		paletteItem{"Check for mod updates", func(m *model, _ string) tea.Cmd { return m.notify("⇣ Checking for updates… (mockup)") }},
 		paletteItem{"Cycle theme (F6)", func(m *model, _ string) tea.Cmd { m.cycleTheme(); return nil }},
 		paletteItem{"Cycle style (compact / standard / heavy)", func(m *model, _ string) tea.Cmd { m.cycleStyle(); return nil }},

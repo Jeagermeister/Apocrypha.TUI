@@ -236,7 +236,7 @@ Plan 02 §4 message log, all spec-cited and all routed through the two modal pri
 changes are now mocked up; still open: changelog keep/drop → P-9, narrow-width ladder
 codification → D-UI-13, and the per-screen ASCII wireframe docs themselves.)*
 
-## Session 4 — 2026-09-30 late → 2026-10-01 — COMPLETE (pending P-9 / D-UI-13 sign-off)
+## Session 4 — 2026-09-30 late → 2026-10-01 — COMPLETE, OWNER-SIGNED
 
 Goal: mock up the final uncovered surfaces (rules/conflicts, collection detail, group files,
 external changes), then extract wireframe docs. Paused overnight mid-session at a clean compile
@@ -283,15 +283,28 @@ point (WIP commit `1b6d18f`); resumed 2026-10-01 and finished routing, dialogs, 
   update-confirm state change, group-files collapse + preview dialog, external ingest/keep
   dialogs, 80×24 frame contract on all four screens). All pass (9.1s suite).
 
-### Pending owner decision — Session 4
+### Pending owner decision — Session 4: ALL RESOLVED 2026-10-01 (→ D-UI-13, D-UI-14)
 
-- **P-9 Changelog page (keep/drop)**: Analysis 03 §e already leans drop. Recommendation: drop
-  the in-TUI changelog; palette "Open changelog in browser" (xdg-open) instead — GitHub markdown
-  renders poorly in a terminal and the value is low.
-- **D-UI-13 Narrow-width degradation ladder** (codify what emerged as a record): ≥110 full
-  sidebar ▸ <110 auto-collapse (shape C) ▸ <96 GAME column drops ▸ options row / cmd-bar left
-  hints truncate first ▸ status-line right segments yield in D-UI-3 order ▸ 80×24 hard floor
-  with polite "terminal too small" message.
+- **P-9 Changelog page (keep/drop)** → **RESOLVED: DROP (D-UI-14)**.
+- **D-UI-13 Narrow-width degradation ladder** → **RESOLVED: codified as-is**.
+
+### Decided — Session 4 (owner sign-off 2026-10-01)
+
+- **D-UI-13 — Narrow-width degradation ladder.** The frame degrades in this order, inherited by
+  production 2.2 with frame-contract tests: **≥110 cols** full sidebar ▸ **<110** sidebar
+  auto-collapses (shape C; `ctrl+B` manual override per D-UI-5) ▸ **<96** the Library GAME column
+  drops ▸ options rows / cmd-bar left hints truncate left-first (contextual hints before global)
+  ▸ status-line right segments yield in D-UI-3 priority order ▸ **80×24 hard floor**: below it a
+  polite full-screen "terminal too small (need ≥80×24)" message replaces the UI. No line ever
+  wraps; every surface holds the D-UI-4 frame contract at every step of the ladder.
+- **D-UI-14 — No in-TUI changelog screen** (resolves P-9; drops the C# Changelog page,
+  Analysis 03 §e). Replaced by a palette command **"Open changelog in browser"** (xdg-open →
+  GitHub releases). Rationale: GitHub markdown renders poorly in a terminal, fetch adds a
+  network failure mode to a low-value screen, and the palette keeps it discoverable (D-UI-11).
+
+**Gate status:** every screen/overlay of the Plan 02 §4 map is now designed, mocked up and
+owner-signed (D-UI-1…14). Task 2.0 stays open **only** for the per-screen ASCII wireframe doc
+extraction into `Work/03-Design/` — then the gate closes. 2.2/2.4 were already unblocked.
 
 ### THEN (owner-stated sequence)
 
