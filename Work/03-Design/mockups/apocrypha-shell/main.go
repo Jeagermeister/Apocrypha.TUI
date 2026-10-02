@@ -563,11 +563,11 @@ func (m *model) viewCmdBar() string {
 		case scrGames:
 			left = []hint{{"enter", "open/manage"}, {"x", "unmanage"}}
 		case scrGame:
-			left = []hint{{"enter", "open loadout"}, {"F2", "new loadout"}, {"F3", "external changes"}, {"x", "unmanage"}}
+			left = []hint{{"enter", "open loadout"}, {"F2", "new loadout"}, {"F3", "external"}, {"F5", "diagnostics"}, {"x", "unmanage"}}
 		case scrMods:
 			left = []hint{{"space", "toggle"}, {"F9", "apply"}, {"F10", "launch"}, {"F4", "revisions"}, {"F5", "diagnostics"}, {"F3", "rules"}, {"v", "files"}}
 		case scrRevisions:
-			left = []hint{{"enter", "view diff"}}
+			left = []hint{{"enter", "view diff"}, {"F5", "diagnostics"}}
 		case scrLibrary:
 			left = []hint{{"enter", "details"}, {"←→", "mods/collections"}, {"g", "game"}, {"i", "installed"}, {"o", "sort"}, {"/", "filter"}}
 		case scrDownloads:
@@ -957,23 +957,23 @@ func (m *model) screenKey(k string) (tea.Model, tea.Cmd) {
 	case "space":
 		return m.spaceAction()
 	case "/":
-		if t.scr == scrLibrary {
+		if t.scr == scrLibrary && m.libTab == 0 {
 			m.filtering = true
 		}
 	case "x":
 		return m.xAction()
 	case "g":
-		if t.scr == scrLibrary {
+		if t.scr == scrLibrary && m.libTab == 0 {
 			m.cycleLibGame()
 		}
 	case "i":
-		if t.scr == scrLibrary {
+		if t.scr == scrLibrary && m.libTab == 0 {
 			m.cycleLibStatus()
 		} else if t.scr == scrExternal {
 			m.extIngestDialog()
 		}
 	case "o":
-		if t.scr == scrLibrary {
+		if t.scr == scrLibrary && m.libTab == 0 {
 			m.cycleLibSort()
 		}
 	case "s":
@@ -1011,12 +1011,7 @@ func (m *model) screenKey(k string) (tea.Model, tea.Cmd) {
 		}
 	case "v":
 		if t.scr == scrMods {
-			if _, l := m.curLoadout(); l != nil && lst.cur < len(l.mods) {
-				m.groupFiles = fakeGroupFiles(l.mods[lst.cur].name)
-				m.gfCollapsed = map[int]bool{}
-				m.lst(scrGroupFiles).cur, m.lst(scrGroupFiles).off = 0, 0
-				m.push(stackEntry{scr: scrGroupFiles, gi: t.gi, li: t.li, mi: lst.cur})
-			}
+			m.openGroupFiles(lst.cur)
 		}
 	case "f2":
 		if t.scr == scrGame && t.gi >= 0 {
@@ -1059,6 +1054,8 @@ func (m *model) activate() (tea.Model, tea.Cmd) {
 		if lst.cur < len(jumps) {
 			m.push(stackEntry{scr: scrGame, gi: jumps[lst.cur], li: -1})
 		}
+	case scrMods:
+		m.openGroupFiles(lst.cur)
 	case scrGames:
 		if lst.cur < len(m.games) {
 			g := m.games[lst.cur]
@@ -1132,6 +1129,18 @@ func (m *model) activate() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// openGroupFiles seeds the per-mod file tree and pushes the group-files
+// screen (spec: Analysis 03 p45; preview + $EDITOR handoff per D-UI-10).
+func (m *model) openGroupFiles(mi int) {
+	t := m.top()
+	if _, l := m.curLoadout(); l != nil && mi >= 0 && mi < len(l.mods) {
+		m.groupFiles = fakeGroupFiles(l.mods[mi].name)
+		m.gfCollapsed = map[int]bool{}
+		m.lst(scrGroupFiles).cur, m.lst(scrGroupFiles).off = 0, 0
+		m.push(stackEntry{scr: scrGroupFiles, gi: t.gi, li: t.li, mi: mi})
+	}
+}
+
 func (m *model) spaceAction() (tea.Model, tea.Cmd) {
 	t := m.top()
 	lst := m.lst(t.scr)
@@ -1166,6 +1175,10 @@ func (m *model) xAction() (tea.Model, tea.Cmd) {
 			} else {
 				return m, m.notify("! " + g.name + " is not managed")
 			}
+		}
+	case scrGame:
+		if t.gi >= 0 && t.gi < len(m.games) && m.games[t.gi].managed {
+			m.unmanageDialog(t.gi)
 		}
 	case scrDownloads:
 		if lst.cur < len(m.downloads) {
@@ -1414,7 +1427,7 @@ func main() {
 
 func dumpFrame() bool {
 	dump := flag.Bool("dump", false, "render one frame to stdout and exit")
-	shape := flag.String("shape", "a", "a|b|c shell shape")
+	shape := flag.String("shape", "c", "a|b|c shell shape (default c = decided hybrid, D-UI-5)")
 	style := flag.String("style", "standard", "compact|standard|heavy")
 	themeName := flag.String("theme", "dark", "dark|dracula|nord|tokyonight|monokai|light")
 	light := flag.Bool("light", false, "shorthand for -theme light")
@@ -1490,7 +1503,7 @@ func dumpFrame() bool {
 	case "new":
 		m.newLoadoutDialog(0)
 	case "detail":
-		m.modDetailDialog(1)
+		m.modDetailDialog(m.libIndices()[0])
 	case "unmanage":
 		m.unmanageDialog(0)
 	case "palette":

@@ -754,6 +754,7 @@ func (m *model) viewLibraryCollections(b box) []string {
 	lines = append(lines, m.libTabsLine(""))
 	lines = append(lines, m.blank()...)
 	cols := []tcol{{"NAME", 0, false}, {"GAME", 13, false}, {"REV", 5, true}, {"MODS", 6, true}, {"SIZE", 8, true}, {"STATUS", 17, false}}
+	lines = append(lines, m.headerLine(b.w, cols))
 	rows, off := m.renderRows(b.w, b.h-len(lines)-1, len(m.collections), lst, func(i int, sel bool) string {
 		c := m.collections[i]
 		st, sc := c.status, colDim

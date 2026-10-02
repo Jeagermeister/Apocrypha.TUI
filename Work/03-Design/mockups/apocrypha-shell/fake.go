@@ -132,7 +132,7 @@ func fakeGames() []*game {
 	}
 	// Seed pending (unsynced) changes so the apply flow and warn states are
 	// visible on first launch: one queued disable per big loadout.
-	skyrim.loadouts[0].mods[2].base = true // Immersive Citizens: disabled, pending
+	skyrim.loadouts[0].mods[2].base = true // SKSE64: disabled, pending
 	skyrim.loadouts[1].mods[3].base = true // SMIM: disabled, pending
 	fo4 := &game{
 		name: "Fallout 4", short: "Fallout 4", store: "steam", appid: "377160",
