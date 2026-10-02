@@ -733,8 +733,12 @@ func (m *model) libSortLabel() string {
 // wraps, and pushes the command bar off-frame (D-UI-4 violation caught by the
 // assertFrame cmd-bar guard).
 func (m *model) libTabsLine(totalW int) string {
-	prefix := "  " + m.subTabs([]string{"Mods", "Collections"}, m.libTab) + " " + m.th.meta.Render("· ←→ tab") + " "
-	line := prefix + m.libOptionsLine(totalW-lipgloss.Width(prefix))
+	prefix := "  " + m.subTabs([]string{"Mods", "Collections"}, m.libTab) + " " + m.th.meta.Render("· ←→ tab")
+	if m.libTab == 1 {
+		// the filter/sort options belong to the Mods tab only
+		return ansi.Truncate(prefix, totalW, "")
+	}
+	line := prefix + " " + m.libOptionsLine(totalW-lipgloss.Width(prefix)-1)
 	if lipgloss.Width(line) > totalW {
 		line = ansi.Truncate(line, totalW, "")
 	}
