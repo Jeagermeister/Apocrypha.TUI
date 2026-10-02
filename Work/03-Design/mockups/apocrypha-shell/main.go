@@ -1420,14 +1420,17 @@ func dumpFrame() bool {
 	light := flag.Bool("light", false, "shorthand for -theme light")
 	w := flag.Int("w", 120, "width")
 	h := flag.Int("h", 32, "height")
-	screen := flag.String("screen", "home", "home|games|game|mods|revisions|library|downloads|settings|diagnostics|diff|rules|conflicts|collection|files|external")
+	screen := flag.String("screen", "home", "home|games|game|mods|revisions|library|librarycoll|downloads|settings|diagnostics|diff|rules|conflicts|collection|files|external")
 	dialog := flag.String("dialog", "", "apply|new|detail|unmanage|palette|help|fomod|login|collection|jobs|welcome|messages|conflict|preview|ingest|collupdate (optional)")
+	step := flag.Int("step", -1, "wizard state override for -dialog fomod|login|welcome|collection")
 	flag.Parse()
 	if !*dump {
 		return false
 	}
 	m := newModel()
 	switch *shape {
+	case "a":
+		m.shape = shapeStack
 	case "b":
 		m.shape = shapeSidebar
 	case "c":
@@ -1456,6 +1459,9 @@ func dumpFrame() bool {
 	case "revisions":
 		m.gotoRoot(stackEntry{scr: scrGame, gi: 0, li: -1}, stackEntry{scr: scrMods, gi: 0, li: 0}, stackEntry{scr: scrRevisions, gi: 0, li: 0})
 	case "library":
+		m.gotoRoot(stackEntry{scr: scrLibrary, gi: -1, li: -1})
+	case "librarycoll":
+		m.libTab = 1
 		m.gotoRoot(stackEntry{scr: scrLibrary, gi: -1, li: -1})
 	case "downloads":
 		m.gotoRoot(stackEntry{scr: scrDownloads, gi: -1, li: -1})
@@ -1511,6 +1517,37 @@ func dumpFrame() bool {
 		m.extIngestDialog()
 	case "collupdate":
 		m.collUpdateDialog(&m.collections[0])
+	}
+	// -step exposes individual wizard states for wireframe dumps
+	if *step >= 0 {
+		switch *dialog {
+		case "fomod":
+			if m.fomod != nil && *step < len(m.fomod.steps) {
+				m.fomod.step = *step
+			}
+		case "login":
+			steps := []string{"start", "paste", "apikey", "success", "error"}
+			if m.login != nil && *step < len(steps) {
+				m.login.step = steps[*step]
+				if steps[*step] == "success" {
+					m.loggedIn = true
+				}
+			}
+		case "welcome":
+			if m.welcome != nil && *step <= 3 {
+				m.welcome.step = *step
+			}
+		case "collection":
+			if m.coll != nil && *step == 1 {
+				for i, it := range m.coll.items {
+					if it.status == "manual" {
+						m.coll.manual = &manualState{idx: i}
+						m.coll.btn = 2
+						break
+					}
+				}
+			}
+		}
 	}
 	fmt.Println(m.View().Content)
 	return true
