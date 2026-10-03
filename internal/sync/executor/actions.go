@@ -5,7 +5,6 @@ package executor
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
-	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/syncstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/rules"
 )
 
@@ -254,18 +252,14 @@ func (rc *runContext) phaseIngest() error {
 		return err
 	}
 	return rc.forEach(rules.IngestFromDisk, func(n *Node) error {
-		id := syncstate.OverrideID(rc.req.LoadoutID, n.Path)
-		err := rc.jtx.Mutate(rc.ctx, syncstate.OverrideEntity, id, func(ctx context.Context, tx *sql.Tx) error {
-			return rc.e.syncState.PutOverride(ctx, tx, syncstate.Override{
-				LoadoutID:  rc.req.LoadoutID,
-				Path:       n.Path,
-				Kind:       syncstate.KindOverride,
-				SHA256:     string(n.Disk.Hash),
-				Size:       n.Disk.Size,
-				CreatedRev: rc.jtx.ID(),
-			})
-		})
-		if err != nil {
+		if err := rc.e.overrides.JournalPut(rc.ctx, rc.jtx, OverrideEntry{
+			LoadoutID:  rc.req.LoadoutID,
+			Path:       n.Path,
+			Kind:       OverrideKindFile,
+			SHA256:     string(n.Disk.Hash),
+			Size:       n.Disk.Size,
+			CreatedRev: rc.jtx.ID(),
+		}); err != nil {
 			return err
 		}
 		rc.report.Ingested++
@@ -306,27 +300,22 @@ func (rc *runContext) phaseReify() error {
 		return err
 	}
 	return rc.forEach(rules.AddReifiedDelete, func(n *Node) error {
-		existing, exists, err := rc.e.syncState.GetOverride(rc.ctx, rc.jtx.SQL(), rc.req.LoadoutID, n.Path)
+		existing, exists, err := rc.e.overrides.Get(rc.ctx, rc.jtx.SQL(), rc.req.LoadoutID, n.Path)
 		if err != nil {
 			return err
 		}
-		id := syncstate.OverrideID(rc.req.LoadoutID, n.Path)
 		switch {
-		case exists && existing.Kind == syncstate.KindReifiedDelete:
+		case exists && existing.Kind == OverrideKindDelete:
 			return nil // no-op (:829-830)
 		case exists:
-			err = rc.jtx.Mutate(rc.ctx, syncstate.OverrideEntity, id, func(ctx context.Context, tx *sql.Tx) error {
-				return rc.e.syncState.DeleteOverride(ctx, tx, rc.req.LoadoutID, n.Path)
-			})
+			err = rc.e.overrides.JournalDelete(rc.ctx, rc.jtx, rc.req.LoadoutID, n.Path)
 		default:
-			err = rc.jtx.Mutate(rc.ctx, syncstate.OverrideEntity, id, func(ctx context.Context, tx *sql.Tx) error {
-				return rc.e.syncState.PutOverride(ctx, tx, syncstate.Override{
-					LoadoutID:  rc.req.LoadoutID,
-					Path:       n.Path,
-					Kind:       syncstate.KindReifiedDelete,
-					Reason:     "Reified delete", // MAIN:845
-					CreatedRev: rc.jtx.ID(),
-				})
+			err = rc.e.overrides.JournalPut(rc.ctx, rc.jtx, OverrideEntry{
+				LoadoutID:  rc.req.LoadoutID,
+				Path:       n.Path,
+				Kind:       OverrideKindDelete,
+				Reason:     "Reified delete", // MAIN:845
+				CreatedRev: rc.jtx.ID(),
 			})
 		}
 		if err != nil {

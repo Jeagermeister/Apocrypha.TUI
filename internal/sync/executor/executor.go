@@ -105,6 +105,10 @@ type Deps struct {
 	Journal   *journal.Journal
 	DiskState *diskstate.Store
 	SyncState *syncstate.Store
+	// Overrides persists the overrides layer (ingested external changes +
+	// reified deletes). Nil → SyncstateOverrides(SyncState) — the bridge
+	// until the loadout domain absorbs the table (D16).
+	Overrides OverrideStore
 	// IndexSkip is the index-time filter (GamePathFilter analog — see
 	// indexer/skip.go's two-filter note). Nil = index everything.
 	IndexSkip indexer.SkipRule
@@ -154,6 +158,7 @@ type Executor struct {
 	journal        *journal.Journal
 	diskState      *diskstate.Store
 	syncState      *syncstate.Store
+	overrides      OverrideStore
 	indexSkip      indexer.SkipRule
 	isIgnored      func(string) bool
 	intrinsics     map[string]IntrinsicFile
@@ -199,6 +204,10 @@ func New(deps Deps) (*Executor, error) {
 	if maxBackup <= 0 {
 		maxBackup = DefaultMaxBackupSize
 	}
+	overrides := deps.Overrides
+	if overrides == nil {
+		overrides = SyncstateOverrides(deps.SyncState)
+	}
 	return &Executor{
 		installationID: deps.InstallationID,
 		root:           deps.Root,
@@ -206,6 +215,7 @@ func New(deps Deps) (*Executor, error) {
 		journal:        deps.Journal,
 		diskState:      deps.DiskState,
 		syncState:      deps.SyncState,
+		overrides:      overrides,
 		indexSkip:      deps.IndexSkip,
 		isIgnored:      isIgnored,
 		intrinsics:     intrinsics,
@@ -307,12 +317,12 @@ func (e *Executor) scanDisk(ctx context.Context) ([]ScanFile, indexer.Stats, err
 func (e *Executor) effectiveDesired(ctx context.Context, loadoutID int64, base []DesiredFile) ([]DesiredFile, error) {
 	out := make([]DesiredFile, len(base))
 	copy(out, base)
-	ovs, err := e.syncState.ListOverrides(ctx, loadoutID)
+	ovs, err := e.overrides.List(ctx, loadoutID)
 	if err != nil {
 		return nil, err
 	}
 	for _, o := range ovs {
-		if o.Kind == syncstate.KindReifiedDelete {
+		if o.Kind == OverrideKindDelete {
 			out = append(out, DesiredFile{Path: o.Path, Layer: LayerOverrides, Deleted: true, Seq: o.CreatedRev})
 			continue
 		}
