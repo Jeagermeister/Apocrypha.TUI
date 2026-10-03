@@ -106,8 +106,8 @@ type Deps struct {
 	DiskState *diskstate.Store
 	SyncState *syncstate.Store
 	// Overrides persists the overrides layer (ingested external changes +
-	// reified deletes). Nil → SyncstateOverrides(SyncState) — the bridge
-	// until the loadout domain absorbs the table (D16).
+	// reified deletes) — required; production wiring is
+	// loadout.NewOverrideStore (D16 absorption).
 	Overrides OverrideStore
 	// IndexSkip is the index-time filter (GamePathFilter analog — see
 	// indexer/skip.go's two-filter note). Nil = index everything.
@@ -209,9 +209,8 @@ func New(deps Deps) (*Executor, error) {
 	if maxBackup <= 0 {
 		maxBackup = DefaultMaxBackupSize
 	}
-	overrides := deps.Overrides
-	if overrides == nil {
-		overrides = SyncstateOverrides(deps.SyncState)
+	if deps.Overrides == nil {
+		return nil, errors.New("executor: Deps.Overrides is required (loadout.NewOverrideStore in production wiring)")
 	}
 	return &Executor{
 		installationID: deps.InstallationID,
@@ -220,7 +219,7 @@ func New(deps Deps) (*Executor, error) {
 		journal:        deps.Journal,
 		diskState:      deps.DiskState,
 		syncState:      deps.SyncState,
-		overrides:      overrides,
+		overrides:      deps.Overrides,
 		indexSkip:      deps.IndexSkip,
 		isIgnored:      isIgnored,
 		intrinsics:     intrinsics,

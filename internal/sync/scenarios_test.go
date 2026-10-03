@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/syncstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 )
 
@@ -41,7 +40,7 @@ func TestScenarioExternalChangesIngest(t *testing.T) {
 		t.Error("coalesced GC must be triggered post-commit (MAIN:563)")
 	}
 	ovs := f.overrides(1)
-	if len(ovs) != 1 || ovs[0].Kind != syncstate.KindOverride || ovs[0].Path != "external/config.json" {
+	if len(ovs) != 1 || ovs[0].Kind != executor.OverrideKindFile || ovs[0].Path != "external/config.json" {
 		t.Fatalf("overrides = %+v, want one override at external/config.json", ovs)
 	}
 	if !f.casHas(`{"v":1}`) {
@@ -494,7 +493,7 @@ func TestScenarioDeletedFileReification(t *testing.T) {
 		t.Error("file resurrected despite reification")
 	}
 	ovs := f.overrides(1)
-	if len(ovs) != 1 || ovs[0].Kind != syncstate.KindReifiedDelete ||
+	if len(ovs) != 1 || ovs[0].Kind != executor.OverrideKindDelete ||
 		ovs[0].Path != "GameData/core.dat" || ovs[0].Reason != "Reified delete" {
 		t.Fatalf("reified-delete entity wrong: %+v (MAIN:838-851)", ovs)
 	}

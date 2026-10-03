@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/config"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/db"
@@ -71,8 +72,11 @@ func Open(ctx context.Context) (*App, error) {
 	}
 	a.DB = d
 
-	// Phase 1+ registers domain codecs here (loadout, group, item, file...).
-	j, err := journal.New(d.SQL())
+	// Domain codecs: the loadout entities (D5 — every mutation journals
+	// before/after images through these). The executor's overrides layer
+	// lives in these tables too (D16 absorption — migration 0005 dropped
+	// the interim sync_overrides table).
+	j, err := journal.New(d.SQL(), loadout.Codecs()...)
 	if err != nil {
 		return fail("init journal", err)
 	}

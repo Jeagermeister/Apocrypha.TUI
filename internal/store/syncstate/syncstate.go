@@ -1,35 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Apocrypha.TUI contributors
 
-// Package syncstate persists the executor's bookkeeping (migration 0003):
-// per-installation sync markers (the GameInstallMetadata analog — spec:
-// Sdk/Games/Models/GameInstallMetadata.cs:50-62), the applied-state snapshot
-// ("previously applied" side of the 3-way merge — spec:
-// ILoadoutSynchronizer.cs:62-77; Plan 02 §3:93 snapshot-table option), and
-// the sync_overrides entity table (ingested external changes + reified
-// deletes) with its journal Codec (D5 before/after images).
+// Package syncstate persists the executor's per-installation bookkeeping
+// (migration 0003): the sync markers (GameInstallMetadata analog — spec:
+// Sdk/Games/Models/GameInstallMetadata.cs:50-62) and the applied-state
+// snapshot ("previously applied" side of the 3-way merge — spec:
+// ILoadoutSynchronizer.cs:62-77; Plan 02 §3:93 snapshot-table option).
+//
+// The sync_overrides table this package briefly hosted was dissolved by the
+// D16 absorption (migration 0005): ingested external changes and reified
+// deletes live in the loadout-domain entities — see
+// internal/domain/loadout/overrides.go (the executor.OverrideStore impl).
 package syncstate
 
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
-	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
-)
-
-// Override kinds (sync_overrides.kind).
-const (
-	// KindOverride is an ingested external change — the C# Overrides-group
-	// LoadoutFile (spec: ALoadoutSynchronizer.cs:988-1068).
-	KindOverride = "override"
-	// KindReifiedDelete is a user deletion promoted into the loadout — the
-	// C# DeletedFile entity (spec: ALoadoutSynchronizer.cs:807-853).
-	KindReifiedDelete = "reified_delete"
 )
 
 // State is one installation's sync markers.
@@ -50,18 +40,7 @@ type State struct {
 	SwitchInProgressLoadoutID *int64
 }
 
-// Override is one sync_overrides row.
-type Override struct {
-	LoadoutID  int64
-	Path       string // declared casing; joins fold case
-	Kind       string // KindOverride | KindReifiedDelete
-	SHA256     string // override only
-	Size       int64  // override only
-	Reason     string // reified_delete only
-	CreatedRev int64
-}
-
-// Store reads/writes the migration-0003 tables.
+// Store reads/writes the sync_state and applied_state tables.
 type Store struct {
 	db *sql.DB
 }
@@ -220,172 +199,4 @@ func (s *Store) LoadApplied(ctx context.Context, installationID int64) ([]diskst
 		return nil, fmt.Errorf("syncstate: rows applied: %w", err)
 	}
 	return out, nil
-}
-
-// PutOverride upserts an override/reified-delete row inside the caller's
-// transaction (the state-table half of a journal Mutate).
-func (s *Store) PutOverride(ctx context.Context, tx *sql.Tx, o Override) error {
-	q := `INSERT INTO sync_overrides (loadout_id, path, kind, sha256, size, reason, created_rev)
-	      VALUES (?, ?, ?, ?, ?, ?, ?)
-	      ON CONFLICT(loadout_id, path) DO UPDATE SET
-	        kind = excluded.kind, sha256 = excluded.sha256, size = excluded.size,
-	        reason = excluded.reason, created_rev = excluded.created_rev`
-	if _, err := tx.ExecContext(ctx, q, o.LoadoutID, o.Path, o.Kind, o.SHA256, o.Size, o.Reason, o.CreatedRev); err != nil {
-		return fmt.Errorf("syncstate: put override: %w", err)
-	}
-	return nil
-}
-
-// DeleteOverride removes a row inside the caller's transaction.
-func (s *Store) DeleteOverride(ctx context.Context, tx *sql.Tx, loadoutID int64, path string) error {
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM sync_overrides WHERE loadout_id = ? AND path = ?`, loadoutID, path); err != nil {
-		return fmt.Errorf("syncstate: delete override: %w", err)
-	}
-	return nil
-}
-
-// GetOverride reads one row; tx may be nil to read outside a transaction.
-func (s *Store) GetOverride(ctx context.Context, tx *sql.Tx, loadoutID int64, path string) (Override, bool, error) {
-	q := `SELECT loadout_id, path, kind, sha256, size, reason, created_rev
-	      FROM sync_overrides WHERE loadout_id = ? AND path = ?`
-	var o Override
-	var err error
-	if tx != nil {
-		err = tx.QueryRowContext(ctx, q, loadoutID, path).
-			Scan(&o.LoadoutID, &o.Path, &o.Kind, &o.SHA256, &o.Size, &o.Reason, &o.CreatedRev)
-	} else {
-		err = s.db.QueryRowContext(ctx, q, loadoutID, path).
-			Scan(&o.LoadoutID, &o.Path, &o.Kind, &o.SHA256, &o.Size, &o.Reason, &o.CreatedRev)
-	}
-	if err == sql.ErrNoRows {
-		return Override{}, false, nil
-	}
-	if err != nil {
-		return Override{}, false, fmt.Errorf("syncstate: get override: %w", err)
-	}
-	return o, true, nil
-}
-
-// ListOverrides returns all rows for a loadout, sorted by path — the
-// executor folds them into the desired state at layer 2 (C#: they live in
-// the Overrides group and flow through WinningFiles).
-func (s *Store) ListOverrides(ctx context.Context, loadoutID int64) ([]Override, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT loadout_id, path, kind, sha256, size, reason, created_rev
-		 FROM sync_overrides WHERE loadout_id = ? ORDER BY path`, loadoutID)
-	if err != nil {
-		return nil, fmt.Errorf("syncstate: list overrides: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	var out []Override
-	for rows.Next() {
-		var o Override
-		if err := rows.Scan(&o.LoadoutID, &o.Path, &o.Kind, &o.SHA256, &o.Size, &o.Reason, &o.CreatedRev); err != nil {
-			return nil, fmt.Errorf("syncstate: scan override: %w", err)
-		}
-		out = append(out, o)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("syncstate: rows overrides: %w", err)
-	}
-	return out, nil
-}
-
-// ---------------------------------------------------------------------------
-// Journal codec (D5): sync_overrides rows are journaled entities.
-// ---------------------------------------------------------------------------
-
-// OverrideEntity is the journal entity-type key (stable, never renamed —
-// journal.Codec discipline).
-const OverrideEntity = "sync_override"
-
-// overrideID builds the journal entity id: "<loadoutID>:<path>". Paths may
-// contain colons; the FIRST colon separates (SplitN 2), loadout ids never
-// contain one.
-func overrideID(loadoutID int64, path string) string {
-	return strconv.FormatInt(loadoutID, 10) + ":" + path
-}
-
-// OverrideID is the exported entity-id builder — the executor needs it for
-// journal Tx.Mutate calls (journal entity "sync_override").
-func OverrideID(loadoutID int64, path string) string { return overrideID(loadoutID, path) }
-
-func parseOverrideID(id string) (int64, string, error) {
-	lo, path, ok := strings.Cut(id, ":")
-	if !ok {
-		return 0, "", fmt.Errorf("syncstate: malformed override id %q", id)
-	}
-	loadoutID, err := strconv.ParseInt(lo, 10, 64)
-	if err != nil {
-		return 0, "", fmt.Errorf("syncstate: malformed override id %q: %w", id, err)
-	}
-	return loadoutID, path, nil
-}
-
-// overrideImage is the journaled JSON image of one row.
-type overrideImage struct {
-	Kind       string `json:"kind"`
-	SHA256     string `json:"sha256,omitempty"`
-	Size       int64  `json:"size,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	CreatedRev int64  `json:"created_rev,omitempty"`
-}
-
-// OverrideCodec journals sync_overrides mutations (entity "sync_override").
-// Register it when composing the journal: journal.New(db, syncstate.OverrideCodec()).
-func OverrideCodec() journal.Codec { return overrideCodec{} }
-
-type overrideCodec struct{}
-
-func (overrideCodec) Entity() string { return OverrideEntity }
-
-func (overrideCodec) Snapshot(ctx context.Context, tx *sql.Tx, id string) ([]byte, bool, error) {
-	loadoutID, path, err := parseOverrideID(id)
-	if err != nil {
-		return nil, false, err
-	}
-	q := `SELECT kind, sha256, size, reason, created_rev FROM sync_overrides WHERE loadout_id = ? AND path = ?`
-	var img overrideImage
-	err = tx.QueryRowContext(ctx, q, loadoutID, path).
-		Scan(&img.Kind, &img.SHA256, &img.Size, &img.Reason, &img.CreatedRev)
-	if err == sql.ErrNoRows {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("syncstate: snapshot %q: %w", id, err)
-	}
-	data, err := json.Marshal(img)
-	if err != nil {
-		return nil, false, fmt.Errorf("syncstate: encode %q: %w", id, err)
-	}
-	return data, true, nil
-}
-
-func (overrideCodec) Restore(ctx context.Context, tx *sql.Tx, id string, data []byte) error {
-	loadoutID, path, err := parseOverrideID(id)
-	if err != nil {
-		return err
-	}
-	if data == nil { // delete
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM sync_overrides WHERE loadout_id = ? AND path = ?`, loadoutID, path); err != nil {
-			return fmt.Errorf("syncstate: restore-delete %q: %w", id, err)
-		}
-		return nil
-	}
-	var img overrideImage
-	if err := json.Unmarshal(data, &img); err != nil {
-		return fmt.Errorf("syncstate: decode %q: %w", id, err)
-	}
-	q := `INSERT INTO sync_overrides (loadout_id, path, kind, sha256, size, reason, created_rev)
-	      VALUES (?, ?, ?, ?, ?, ?, ?)
-	      ON CONFLICT(loadout_id, path) DO UPDATE SET
-	        kind = excluded.kind, sha256 = excluded.sha256, size = excluded.size,
-	        reason = excluded.reason, created_rev = excluded.created_rev`
-	if _, err := tx.ExecContext(ctx, q, loadoutID, path, img.Kind, img.SHA256, img.Size, img.Reason, img.CreatedRev); err != nil {
-		return fmt.Errorf("syncstate: restore-put %q: %w", id, err)
-	}
-	return nil
 }

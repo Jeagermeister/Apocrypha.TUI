@@ -30,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/db"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
@@ -78,6 +79,7 @@ type fixture struct {
 	j    *journal.Journal
 	ds   *diskstate.Store
 	ss   *syncstate.Store
+	los  *loadout.Store // domain store — backs the OverrideStore (D16)
 	exec *executor.Executor
 
 	loadouts     map[int64][]executor.DesiredFile
@@ -108,13 +110,29 @@ func newFixture(t *testing.T, tweak func(*executor.Deps)) *fixture {
 		t.Fatalf("cas.Open: %v", err)
 	}
 	f.cas = cs
-	j, err := journal.New(d.SQL(), syncstate.OverrideCodec())
+	// D16 absorption: the journal carries the loadout-domain codecs — the
+	// Overrides group entities the executor writes ARE loadout entities
+	j, err := journal.New(d.SQL(), loadout.Codecs()...)
 	if err != nil {
 		t.Fatalf("journal.New: %v", err)
 	}
 	f.j = j
 	f.ds = diskstate.New(d.SQL())
 	f.ss = syncstate.New(d.SQL())
+	f.los = loadout.NewStore(d.SQL(), j)
+	// FK scaffold: the fixture installation (identity rows are not
+	// journaled; scenarios address it as installationID=1)
+	if _, err := d.SQL().ExecContext(ctx,
+		`INSERT INTO games (id, nexus_game_id, display_name, store_json, module)
+		 VALUES ('Test.Game', 0, 'Test Game', '{}', 'generic')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SQL().ExecContext(ctx,
+		`INSERT INTO installations (id, game_id, store, store_id, name, path, managed_at)
+		 VALUES (?, 'Test.Game', 'steam', '1', 'Fixture Game', ?, '2026-01-01T00:00:00Z')`,
+		installationID, f.root); err != nil {
+		t.Fatal(err)
+	}
 	f.rebuild(tweak)
 	return f
 }
@@ -133,6 +151,7 @@ func (f *fixture) rebuild(tweak func(*executor.Deps)) {
 		Journal:        f.j,
 		DiskState:      f.ds,
 		SyncState:      f.ss,
+		Overrides:      loadout.NewOverrideStore(f.los), // D16: domain-backed
 		Intrinsics:     intr,
 		Loadouts:       f.provider,
 		GC:             func(context.Context) error { f.gcCalls++; return nil },
@@ -196,6 +215,29 @@ func (f *fixture) game(path, content string) executor.DesiredFile {
 
 func (f *fixture) setLoadout(id int64, files ...executor.DesiredFile) {
 	f.loadouts[id] = files
+	f.ensureLoadoutRow(id)
+}
+
+// ensureLoadoutRow scaffolds the loadouts FK target for a scenario loadout
+// id. Deliberately a raw insert (not loadout.Store.Create): scenario ids are
+// explicit (1, 2, ...) and the scaffold must not add journal revisions the
+// goldens count.
+func (f *fixture) ensureLoadoutRow(id int64) {
+	f.t.Helper()
+	var n int
+	if err := f.d.SQL().QueryRowContext(f.ctx,
+		`SELECT COUNT(*) FROM loadouts WHERE id = ?`, id).Scan(&n); err != nil {
+		f.t.Fatal(err)
+	}
+	if n > 0 {
+		return
+	}
+	if _, err := f.d.SQL().ExecContext(f.ctx,
+		`INSERT INTO loadouts (id, installation_id, name, short_name, kind, created_at)
+		 VALUES (?, ?, ?, '-', 'default', '2026-01-01T00:00:00Z')`,
+		id, installationID, fmt.Sprintf("Scenario Loadout %d", id)); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 // ---- sync entry points ----
@@ -295,11 +337,11 @@ func (f *fixture) remove(rel string) {
 	}
 }
 
-func (f *fixture) overrides(loadoutID int64) []syncstate.Override {
+func (f *fixture) overrides(loadoutID int64) []executor.OverrideEntry {
 	f.t.Helper()
-	ovs, err := f.ss.ListOverrides(f.ctx, loadoutID)
+	ovs, err := loadout.NewOverrideStore(f.los).List(f.ctx, loadoutID)
 	if err != nil {
-		f.t.Fatalf("ListOverrides: %v", err)
+		f.t.Fatalf("OverrideStore.List: %v", err)
 	}
 	return ovs
 }
@@ -490,8 +532,18 @@ func (f *fixture) renderState() string {
 	}
 
 	sb.WriteString("\n### Overrides\n\n| Loadout | Path | Kind | Hash | Size | Reason |\n| --- | --- | --- | --- | --- | --- |\n")
+	// D16: overrides live in the domain tables — files inside "Overrides"
+	// groups + deleted_files rows
 	ovRows, err := f.d.SQL().Query(
-		`SELECT loadout_id, path, kind, sha256, size, reason FROM sync_overrides ORDER BY loadout_id, path`)
+		`SELECT g.loadout_id, f.target_path, 'override', f.sha256, f.size, ''
+		   FROM files f
+		   JOIN items i ON i.id = f.item_id
+		   JOIN groups g ON g.id = i.group_id
+		  WHERE g.kind = 'overrides'
+		 UNION ALL
+		SELECT loadout_id, target_path, 'reified_delete', '', 0, reason
+		  FROM deleted_files
+		 ORDER BY 1, 2`)
 	if err != nil {
 		f.t.Fatalf("renderState overrides: %v", err)
 	}
