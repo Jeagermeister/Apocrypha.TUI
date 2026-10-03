@@ -58,7 +58,7 @@ func TestIndexCold(t *testing.T) {
 	root := t.TempDir()
 	buildTree(t, root, testTree())
 
-	res, err := Index(context.Background(), root, Options{Concurrency: 4, Skip: BethesdaSkip()})
+	res, err := Index(context.Background(), root, Options{Concurrency: 4, Skip: BethesdaIgnoredBackup()})
 	if err != nil {
 		t.Fatalf("Index: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestIndexIncrementalReuse(t *testing.T) {
 	buildTree(t, root, tree)
 	ctx := context.Background()
 
-	cold, err := Index(ctx, root, Options{Skip: BethesdaSkip()})
+	cold, err := Index(ctx, root, Options{Skip: BethesdaIgnoredBackup()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestIndexIncrementalReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	warm, err := Index(ctx, root, Options{Skip: BethesdaSkip(), Previous: PreviousMap(cold.Entries)})
+	warm, err := Index(ctx, root, Options{Skip: BethesdaIgnoredBackup(), Previous: PreviousMap(cold.Entries)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,23 +258,35 @@ func TestIndexRootErrors(t *testing.T) {
 }
 
 func TestSkipRules(t *testing.T) {
-	beth := ModuleSkip(game.ModuleBethesda)
+	// classification-time predicate (IsIgnoredBackupPath analog — the
+	// executor's PathIsIgnored input, NOT an index-time skip)
+	beth := ModuleIgnoredBackup(game.ModuleBethesda)
 	for _, p := range []string{"Data/archive.bsa", "Data/archive.BSA", "x.Ba2", "update.ba2"} {
 		if !beth(p) {
-			t.Errorf("bethesda skip(%q) = false, want true (spec: ACreationEngineSynchronizer.cs:41-45)", p)
+			t.Errorf("bethesda ignored-backup(%q) = false, want true (spec: ACreationEngineSynchronizer.cs:41-45)", p)
 		}
 	}
 	for _, p := range []string{"Data/plugin.esp", "bsa.txt", "notbsa", "meshes/x.nif"} {
 		if beth(p) {
-			t.Errorf("bethesda skip(%q) = true, want false", p)
+			t.Errorf("bethesda ignored-backup(%q) = true, want false", p)
 		}
 	}
-	none := ModuleSkip(game.ModuleGeneric)
+	none := ModuleIgnoredBackup(game.ModuleGeneric)
 	if none("anything.bsa") {
-		t.Error("generic module must not skip (base-class default false, ALoadoutSynchronizer.cs:1559)")
+		t.Error("generic module must not ignore (base-class default false, ALoadoutSynchronizer.cs:1559)")
 	}
-	if ModuleSkip(game.Module("future-module"))("x.bsa") {
+	if ModuleIgnoredBackup(game.Module("future-module"))("x.bsa") {
 		t.Error("unknown module must default to SkipNone")
+	}
+
+	// index-time filter (GamePathFilter analog): bethesda's Saves exclusion
+	// targets the Preferences location (ACreationEngineSynchronizer.cs:36-37),
+	// which the Game-root index never walks — wave-1 filters nothing.
+	if ModuleIndexFilter(game.ModuleBethesda)("Saves/save01.ess") {
+		t.Error("bethesda index filter must be empty under the Game root (Saves lives in Preferences)")
+	}
+	if ModuleIndexFilter(game.Module("future-module"))("anything") {
+		t.Error("unknown module index filter must default to SkipNone")
 	}
 }
 

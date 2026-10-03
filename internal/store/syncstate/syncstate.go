@@ -153,7 +153,9 @@ func (s *Store) CommitSync(ctx context.Context, tx *sql.Tx, installationID, last
 				sb.WriteString(", ")
 			}
 			sb.WriteString("(?, ?, ?, ?, ?, ?)")
-			args = append(args, installationID, r.Path, r.SHA256, r.Size, r.MtimeNs, r.ScannedRev)
+			// scanned_rev is stamped from rev: the snapshot belongs to the
+			// commit by definition (row values are ignored for that column)
+			args = append(args, installationID, r.Path, r.SHA256, r.Size, r.MtimeNs, rev)
 		}
 		if _, err := tx.ExecContext(ctx, sb.String(), args...); err != nil {
 			return fmt.Errorf("syncstate: insert applied: %w", err)
@@ -284,6 +286,10 @@ const OverrideEntity = "sync_override"
 func overrideID(loadoutID int64, path string) string {
 	return strconv.FormatInt(loadoutID, 10) + ":" + path
 }
+
+// OverrideID is the exported entity-id builder — the executor needs it for
+// journal Tx.Mutate calls (journal entity "sync_override").
+func OverrideID(loadoutID int64, path string) string { return overrideID(loadoutID, path) }
 
 func parseOverrideID(id string) (int64, string, error) {
 	lo, path, ok := strings.Cut(id, ":")

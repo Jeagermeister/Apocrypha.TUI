@@ -290,6 +290,13 @@ func (s *Store) Verify(ctx context.Context, h Hash) error {
 // AddRef records that (kind, refID) references blob h. Idempotent. The blob
 // must exist — dangling refs are rejected so GC can trust refcounts alone.
 func (s *Store) AddRef(ctx context.Context, h Hash, kind, refID string) error {
+	return s.AddRefTx(ctx, nil, h, kind, refID)
+}
+
+// AddRefTx is AddRef inside a caller-owned transaction — the synchronizer
+// pins game backups atomically with its apply revision (and SQLite's single
+// writer forbids a second connection mid-transaction).
+func (s *Store) AddRefTx(ctx context.Context, tx *sql.Tx, h Hash, kind, refID string) error {
 	hh, err := ParseHash(string(h))
 	if err != nil {
 		return err
@@ -300,10 +307,18 @@ func (s *Store) AddRef(ctx context.Context, h Hash, kind, refID string) error {
 	if !s.Exists(hh) {
 		return fmt.Errorf("%w: cannot reference %s", ErrNotFound, hh)
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO cas_refs (sha256, kind, ref_id) VALUES (?, ?, ?)`,
-		string(hh), kind, refID); err != nil {
-		return fmt.Errorf("cas: add ref: %w", err)
+	var err2 error
+	if tx != nil {
+		_, err2 = tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO cas_refs (sha256, kind, ref_id) VALUES (?, ?, ?)`,
+			string(hh), kind, refID)
+	} else {
+		_, err2 = s.db.ExecContext(ctx,
+			`INSERT OR IGNORE INTO cas_refs (sha256, kind, ref_id) VALUES (?, ?, ?)`,
+			string(hh), kind, refID)
+	}
+	if err2 != nil {
+		return fmt.Errorf("cas: add ref: %w", err2)
 	}
 	return nil
 }

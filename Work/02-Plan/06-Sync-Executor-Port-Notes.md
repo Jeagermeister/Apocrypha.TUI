@@ -187,11 +187,49 @@ post-commit CleanDirectories + coalesced GC.
 
 ### applied_state recipe (faithful steady-states)
 applied = scan rows keyed lower(path) − DeleteFromDisk-only rows + ExtractToDisk
-upserts (declared path lowered, loadout hash/size, mtime RE-STAT from the written
-file) . Intrinsics and ingests touch NOTHING (MAIN:569-599 verified: no disk-state
-updates) ⇒ faithful C# steady state falls out: intrinsic written sync N, discovered
-by scan N+1, prev lacks it ⇒ Axx_xxx_iI ⇒ AdaptLoadout EVERY subsequent sync
-(C# does exactly this; Ingest must be idempotent — scenario fakes assert this).
+upserts (declared path, loadout hash/size, mtime RE-STAT from the written
+file; row Path keeps DISPLAY casing — map keys fold, rows don't, so the
+post-commit disk_state refresh still matches the indexer's incremental
+reuse). Intrinsics and ingests touch NOTHING (MAIN:569-599 verified: no
+disk-state updates) ⇒ faithful C# steady state falls out: intrinsic written
+sync N, discovered by scan N+1 (Axx_xxx_iI ⇒ AdaptLoadout once), then
+disk==prev ⇒ AAx_xxx_iI ⇒ WriteIntrinsic every sync (deterministic
+regeneration); user edits ⇒ ABx_xxx_iI ⇒ AdaptLoadout. Ingest must be
+idempotent — scenario fakes assert this.
+
+## Implementation outcomes (2026-10-03 — scenarios written first per D8)
+
+The first full scenario run caught two REAL executor bugs (the discipline
+paying for itself):
+1. **CAS pinning deadlocked the journal tx** — AddRef used a second
+   connection while the revision held SQLite's single write lock →
+   `cas.AddRefTx` (in-tx) added; pins now commit atomically with the apply.
+2. **disk_state went stale after apply** — C# updates DiskStateEntry datoms
+   inside the run tx (MAIN:888-916/:967-977), so "last scanned" is
+   post-apply truth; the Go split (scan-only disk_state) made DiffToDisk/
+   ShouldSynchronize lie about freshly extracted files → the commit now
+   also `diskstate.SaveReplaceTx`(post-apply rows) in the same revision.
+
+Scenario-design lessons recorded in test comments:
+- WarnOfConflict needs ABC_xxx (ALL unarchived) — with prev/loadout archived
+  the table resolves ABC_xXX_iL → BackupFile|IngestFromDisk (user edit wins,
+  content is restorable; ActionMapping.cs:212-243). Fabricated via
+  fakePriorApply (archive-store-loss model) + unarchived desired hash.
+- Reifying the LAST game file legitimately trips the vanished-files guard —
+  the C# suite runs against a whole stubbed game tree; scenarios need ≥2
+  game files.
+- ExportTo lands 0600 (CreateTemp) → extract normalizes to 0644/0755 per
+  the C# exec-ext list (MAIN:919-930).
+- Post-commit GC failure downgrades to a Warning (state is already
+  committed; the apply must not fail retroactively).
+
+Delivered: internal/sync/executor (7 files), internal/sync/{doc.go,
+fixture_test.go, scenarios_test.go} — 14 scenario tests + 11 goldens
+(testdata/scenarios/, GOLDEN_UPDATE=1), executor unit tests (tree/gc/
+canonicalizer/guard/diff), syncstate store tests. Suite-wide executor
+statement coverage 81.5% (remainder: I/O-failure branches). Deferred to
+1.6: ReprocessOverrides (MAIN:657-700), UpdateLocatorIds/GameVersion
+(hashdb), loadout-domain adoption of sync_overrides.
 
 ### RunActions details (all inside ONE journal.Revise tx)
 - BackupFile: batch-collect; skip CAS.Exists; cap logic verbatim (ASC size, smallest

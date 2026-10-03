@@ -49,6 +49,24 @@ func (s *Store) SaveReplace(ctx context.Context, installationID int64, rows []Ro
 	}
 	defer func() { _ = tx.Rollback() }() // no-op after Commit
 
+	if err := saveReplace(ctx, tx, installationID, rows); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("diskstate: commit: %w", err)
+	}
+	return nil
+}
+
+// SaveReplaceTx performs the replacement inside a caller-owned transaction —
+// the synchronizer commits the post-apply snapshot atomically with its apply
+// revision (C# updates the DiskStateEntry datoms inside the run tx,
+// MAIN:888-916 and :967-977, so "last scanned" is post-apply truth).
+func (s *Store) SaveReplaceTx(ctx context.Context, tx *sql.Tx, installationID int64, rows []Row) error {
+	return saveReplace(ctx, tx, installationID, rows)
+}
+
+func saveReplace(ctx context.Context, tx *sql.Tx, installationID int64, rows []Row) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM disk_state WHERE installation_id = ?`, installationID); err != nil {
 		return fmt.Errorf("diskstate: clear: %w", err)
 	}
@@ -76,9 +94,6 @@ func (s *Store) SaveReplace(ctx context.Context, installationID int64, rows []Ro
 				return err
 			}
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("diskstate: commit: %w", err)
 	}
 	return nil
 }

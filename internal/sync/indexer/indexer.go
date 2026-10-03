@@ -15,8 +15,9 @@
 //     previous scan reuses its previous hash without being read
 //     (spec: HasFileChanged, GameLocationsService.cs:82-88);
 //   - per-game skip rules exclude paths from the index entirely
-//     (spec: IsIgnoredBackupPath — ALoadoutSynchronizer.cs:1559 default
-//     false, ACreationEngineSynchronizer.cs:41-45 BSA/BA2);
+//     (spec: GamePathFilter — IGameLocationsService.cs:41-50, applied at
+//     GameLocationsService.cs:50; NOT IsIgnoredBackupPath, which is a
+//     classification-time concern — see skip.go's two-filter note);
 //   - sha256 everywhere (D6); the perf note recorded by the benchmarks and
 //     the live lane feeds the D6 xxhash64 fallback decision;
 //   - 1 MiB hash buffers (spec: LocalFileHasher, Analysis 04 §6).
@@ -100,8 +101,9 @@ func (e FileError) Error() string { return e.Path + ": " + e.Err.Error() }
 type Options struct {
 	// Concurrency bounds the hashing workers (default runtime.NumCPU()).
 	Concurrency int
-	// Skip excludes paths from the index (see skip.go — IsIgnoredBackupPath
-	// analog). Nil = index everything.
+	// Skip excludes paths from the index (GamePathFilter analog — see
+	// skip.go's two-filter note; IsIgnoredBackupPath is NOT an index-time
+	// skip). Nil = index everything.
 	Skip SkipRule
 	// Previous is the last scan's state keyed by Path; entries with matching
 	// (size, mtime) reuse their hash without re-reading the file
