@@ -6,7 +6,7 @@
 
 ```
 Apocrypha.TUI/
-├── cmd/apocrypha-tui/main.go        # entry: no-args → TUI; <url> → protocol handoff; verbs (status, associate-nxm, …)
+├── cmd/apocrypha/main.go            # entry (D16): no-args → TUI; <url> → protocol handoff; verbs (status, game, loadout, …)
 ├── internal/
 │   ├── app/                         # composition root: config load, datastore open, migrations,
 │   │                                #   service wiring, single-instance (flock + unix socket), xdg registration

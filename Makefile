@@ -3,7 +3,7 @@
 # `make` is, so Makefile it is (recorded in Work/02-Plan/05-Backlog.md).
 
 GO      ?= go
-BINARY  := apocrypha-tui
+BINARY  := apocrypha
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
@@ -12,7 +12,7 @@ LDFLAGS := -X main.version=$(VERSION)
 all: build
 
 build:
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/apocrypha-tui
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/apocrypha
 
 test:
 	$(GO) test -count=1 ./...

@@ -116,3 +116,10 @@ The plan specified a Taskfile; `task` is not installed on the dev box and `make`
 
 ### D15 — Hand-rolled migration runner instead of golang-migrate *(2026-09-28, Phase 0.2)*
 D5 picked `golang-migrate`; its sqlite drivers are CGO-bound (mattn), which violates the `CGO_ENABLED=0` invariant (D3). The replacement is ~80 lines: embedded numbered `.sql` files, `schema_migrations` bookkeeping, one transaction per migration, forward-only. D5's *intent* — versioned, embedded migrations + schema-fingerprint drift guard — is fully preserved. Same reasoning will apply to any future "use library X" pick whose Go implementation drags in CGO.
+
+### D16 — CLI surface, binary name, and overrides absorption *(2026-10-03, Phase 1.6, owner-approved)*
+- **Binary = `apocrypha`** (`cmd/apocrypha`; no-args boots the TUI once Phase 2 lands). Refines Plan 02 §2's `cmd/apocrypha-tui` tree line.
+- **Noun-verb cobra tree**: `apocrypha game list|manage|unmanage`, `apocrypha loadout list|create|clone|delete|sync|switch|reset|revert|revisions`, `apocrypha status` (Phase 0 verb stays), `launch` arrives with 1.7. Loadouts are addressed by **id or name unique within the installation** (ambiguous name → error listing candidates).
+- **Global `--json`** on every verb: stable machine-readable output — the **G1 gate scripts assert on JSON, never prose**.
+- **Overrides absorption (full C# fidelity)**: `sync_overrides` (migration 0003, executor-owned) is dissolved when the loadout domain lands — ingested external changes become real Overrides-group items/files, reified deletes become `deleted_files` rows; the executor writes through a small `OverrideStore` interface implemented by the domain repository; migration 0005 drops the table. Pre-release with zero production data — now is the free moment to reshape.
+- **sync_state refinement**: the GameInstallMetadata sync markers (last_synced_loadout_id/tx, last_scanned_tx, switch_in_progress_loadout_id) live in their own `sync_state` table (migration 0003) instead of as `installations` columns (Plan 02 §2 sketch) — per-apply hot writes never touch the identity row; `installations` keeps identity + locator data only.

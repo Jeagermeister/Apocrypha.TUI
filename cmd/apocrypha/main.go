@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Apocrypha.TUI contributors
 //
-// apocrypha-tui is a spec-driven Go port of Apocrypha (GPL-3.0-only), itself a hard fork
+// apocrypha is a spec-driven Go port of Apocrypha (GPL-3.0-only), itself a hard fork
 // of the archived Nexus Mods App. See NOTICE.md for provenance and lineage.
 
 package main
@@ -28,7 +28,7 @@ func main() {
 
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
-		Use:   "apocrypha-tui [nxm://... | ror2mm://...]",
+		Use:   "apocrypha [nxm://... | ror2mm://...]",
 		Short: "Apocrypha TUI — terminal-native mod manager",
 		Long: "Apocrypha TUI is a terminal-native mod manager for Linux: git-like loadouts with\n" +
 			"revisions/diff/revert, a 3-way-merge synchronizer that never blind-overwrites game\n" +
@@ -41,8 +41,16 @@ func newRootCmd() *cobra.Command {
 		RunE:          runRoot,
 	}
 	root.AddCommand(newStatusCmd())
+	root.AddCommand(newGameCmd())
+	// D16: stable machine-readable output — the G1 gate harness asserts on
+	// JSON, never prose.
+	root.PersistentFlags().BoolVar(&jsonOutput, "json", false,
+		"render output as JSON (stable contract for scripting — the G1 harness)")
 	return root
 }
+
+// jsonOutput is the global --json flag (D16).
+var jsonOutput bool
 
 func runRoot(cmd *cobra.Command, args []string) error {
 	if len(args) > 0 {
@@ -52,7 +60,7 @@ func runRoot(cmd *cobra.Command, args []string) error {
 	}
 	// The Bubble Tea shell arrives in Phase 2 (Work/02-Plan/03-Roadmap-and-Phases.md).
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "apocrypha-tui %s — Phase 0 foundations build.\n", version)
-	fmt.Fprintln(out, "The interactive TUI arrives in Phase 2; use `apocrypha-tui status` to verify the datastore boots.")
+	fmt.Fprintf(out, "apocrypha %s — Phase 1 headless-core build.\n", version)
+	fmt.Fprintln(out, "The interactive TUI arrives in Phase 2; use `apocrypha status` to verify the datastore boots.")
 	return nil
 }
