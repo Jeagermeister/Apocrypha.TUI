@@ -27,10 +27,15 @@ func openTemp(t *testing.T) (*DB, string) {
 
 func TestOpenMigratesFreshDatabase(t *testing.T) {
 	d, _ := openTemp(t)
-	if d.SchemaVersion() != "0001" {
-		t.Errorf("SchemaVersion = %q, want 0001", d.SchemaVersion())
+	migs, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, table := range []string{"revisions", "journal", "cas_refs", "schema_migrations"} {
+	want := migs[len(migs)-1].version
+	if d.SchemaVersion() != want {
+		t.Errorf("SchemaVersion = %q, want %q (highest embedded migration)", d.SchemaVersion(), want)
+	}
+	for _, table := range []string{"revisions", "journal", "cas_refs", "disk_state", "schema_migrations"} {
 		var n int
 		err := d.SQL().QueryRow(
 			`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n)
@@ -52,6 +57,10 @@ func TestOpenIsIdempotent(t *testing.T) {
 		t.Fatalf("first Open: %v", err)
 	}
 	v1 := d1.SchemaVersion()
+	var applied1 int
+	if err := d1.SQL().QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&applied1); err != nil {
+		t.Fatal(err)
+	}
 	_ = d1.Close()
 	d2, err := Open(ctx, path)
 	if err != nil {
@@ -65,8 +74,8 @@ func TestOpenIsIdempotent(t *testing.T) {
 	if err := d2.SQL().QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&applied); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 1 {
-		t.Errorf("schema_migrations rows = %d, want 1 (migration re-applied?)", applied)
+	if applied != applied1 {
+		t.Errorf("schema_migrations rows = %d after reopen, want %d (migration re-applied?)", applied, applied1)
 	}
 }
 
