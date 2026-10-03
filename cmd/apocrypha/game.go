@@ -26,7 +26,37 @@ func newGameCmd() *cobra.Command {
 		Use:   "game",
 		Short: "Inspect and manage detected game installations",
 	}
-	cmd.AddCommand(newGameListCmd(), newGameManageCmd(), newGameUnmanageCmd())
+	cmd.AddCommand(newGameListCmd(), newGameManageCmd(), newGameUnmanageCmd(), newGameRebaselineCmd())
+	return cmd
+}
+
+func newGameRebaselineCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "rebaseline <installation-id|appid>",
+		Short: "Re-adopt the game folder as the baseline (after a game update)",
+		Long: "Wave-1 hashdb substitute (migration 0006): the baseline is the game-files\n" +
+			"layer for sync — the first sync adopts it automatically. After a GAME UPDATE\n" +
+			"the changed files diverge from the old baseline (syncs warn but never\n" +
+			"restore over updates); rebaseline adopts the new version. Best run while\n" +
+			"no loadout is applied (`loadout reset` first) so deployed mods don't get\n" +
+			"baked into the baseline.",
+		Args: cobra.ExactArgs(1),
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
+			inst, err := resolveInstallation(ctx, svc, args[0])
+			if err != nil {
+				return err
+			}
+			n, err := svc.Rebaseline(ctx, inst.ID)
+			if err != nil {
+				return err
+			}
+			if jsonOutput {
+				return renderJSON(out, map[string]any{"installation_id": inst.ID, "files": n})
+			}
+			fmt.Fprintf(out, "rebaselined installation %d: %d game file(s) adopted\n", inst.ID, n)
+			return nil
+		}),
+	}
 	return cmd
 }
 

@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 )
@@ -143,6 +144,45 @@ func (s *Store) CommitSync(ctx context.Context, tx *sql.Tx, installationID, last
 	return nil
 }
 
+// SaveApplied replaces the applied-state snapshot WITHOUT touching the
+// markers — the baseline-adoption seeding path (wave-1 hashdb substitute):
+// adopting the game folder asserts disk == baseline == applied, so the
+// first loadout sync sees AAB (backup+extract) for modded-over game files
+// instead of AxB (external-collision ingest). C# reaches the same state via
+// its first-loadout ingest (LoadoutManager.cs:133-138) + hashdb layer 0.
+func (s *Store) SaveApplied(ctx context.Context, installationID int64, rows []diskstate.Row) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("syncstate: save applied begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
+	if _, err := tx.ExecContext(ctx, `DELETE FROM applied_state WHERE installation_id = ?`, installationID); err != nil {
+		return fmt.Errorf("syncstate: save applied clear: %w", err)
+	}
+	const batch = 500
+	for start := 0; start < len(rows); start += batch {
+		end := min(start+batch, len(rows))
+		chunk := rows[start:end]
+		var sb strings.Builder
+		sb.WriteString(`INSERT INTO applied_state (installation_id, path, sha256, size, mtime_ns, scanned_rev) VALUES `)
+		args := make([]any, 0, len(chunk)*6)
+		for i, r := range chunk {
+			if i > 0 {
+				sb.WriteString(", ")
+			}
+			sb.WriteString("(?, ?, ?, ?, ?, ?)")
+			args = append(args, installationID, r.Path, r.SHA256, r.Size, r.MtimeNs, r.ScannedRev)
+		}
+		if _, err := tx.ExecContext(ctx, sb.String(), args...); err != nil {
+			return fmt.Errorf("syncstate: save applied insert: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("syncstate: save applied commit: %w", err)
+	}
+	return nil
+}
+
 // ClearSwitchMarker retracts the crash marker without a full commit (the
 // "target loadout was deleted" recovery branch — spec: MAIN:1097-1111).
 func (s *Store) ClearSwitchMarker(ctx context.Context, installationID int64) error {
@@ -169,6 +209,9 @@ func (s *Store) DeleteInstallation(ctx context.Context, installationID int64) er
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM applied_state WHERE installation_id = ?`, installationID); err != nil {
 		return fmt.Errorf("syncstate: delete applied: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM game_files WHERE installation_id = ?`, installationID); err != nil {
+		return fmt.Errorf("syncstate: delete baseline: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("syncstate: delete commit: %w", err)
@@ -225,4 +268,82 @@ func (s *Store) LoadApplied(ctx context.Context, installationID int64) ([]diskst
 		return nil, fmt.Errorf("syncstate: rows applied: %w", err)
 	}
 	return out, nil
+}
+
+// ---------------------------------------------------------------------------
+// game_files — the wave-1 baseline (mini-hashdb, migration 0006)
+// ---------------------------------------------------------------------------
+
+// SaveBaseline replaces an installation's game-files baseline wholesale
+// (adoption / rebaseline runs). Rows carry Path/SHA256/Size; MtimeNs and
+// ScannedRev are ignored (the baseline caches content identity, not scan
+// metadata).
+func (s *Store) SaveBaseline(ctx context.Context, installationID int64, rows []diskstate.Row) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("syncstate: baseline begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM game_files WHERE installation_id = ?`, installationID); err != nil {
+		return fmt.Errorf("syncstate: baseline clear: %w", err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	stmt, err := tx.PrepareContext(ctx,
+		`INSERT INTO game_files (installation_id, path, sha256, size, baselined_at) VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("syncstate: baseline prepare: %w", err)
+	}
+	defer func() { _ = stmt.Close() }()
+	for _, r := range rows {
+		if _, err := stmt.ExecContext(ctx, installationID, r.Path, r.SHA256, r.Size, now); err != nil {
+			return fmt.Errorf("syncstate: baseline insert %s: %w", r.Path, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("syncstate: baseline commit: %w", err)
+	}
+	return nil
+}
+
+// LoadBaseline returns the game-files baseline sorted by path (rows carry
+// Path/SHA256/Size; MtimeNs/ScannedRev stay zero).
+func (s *Store) LoadBaseline(ctx context.Context, installationID int64) ([]diskstate.Row, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT path, sha256, size FROM game_files WHERE installation_id = ? ORDER BY path`, installationID)
+	if err != nil {
+		return nil, fmt.Errorf("syncstate: query baseline: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []diskstate.Row
+	for rows.Next() {
+		var r diskstate.Row
+		if err := rows.Scan(&r.Path, &r.SHA256, &r.Size); err != nil {
+			return nil, fmt.Errorf("syncstate: scan baseline: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("syncstate: rows baseline: %w", err)
+	}
+	return out, nil
+}
+
+// HasBaseline reports whether an installation has a game-files baseline —
+// the wave-1 VersionKnown source for the vanished-files guard.
+func (s *Store) HasBaseline(ctx context.Context, installationID int64) (bool, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM game_files WHERE installation_id = ? LIMIT 1`, installationID).Scan(&n); err != nil {
+		return false, fmt.Errorf("syncstate: baseline probe: %w", err)
+	}
+	return n > 0, nil
+}
+
+// ClearBaseline drops an installation's baseline (rebaseline / unmanage).
+func (s *Store) ClearBaseline(ctx context.Context, installationID int64) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM game_files WHERE installation_id = ?`, installationID); err != nil {
+		return fmt.Errorf("syncstate: baseline clear: %w", err)
+	}
+	return nil
 }

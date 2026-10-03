@@ -6,6 +6,7 @@ index deleted_files_loadout (on deleted_files): CREATE INDEX deleted_files_loado
 table disk_state (on disk_state): CREATE TABLE disk_state ( installation_id INTEGER NOT NULL, path TEXT NOT NULL, -- slash-relative to the game root sha256 TEXT NOT NULL, -- lowercase hex, 64 chars (D6: sha256 everywhere) size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, -- unix nanoseconds, incremental re-index key scanned_rev INTEGER NOT NULL DEFAULT 0, -- revision during which this scan ran PRIMARY KEY (installation_id, path) )
 table files (on files): CREATE TABLE files ( id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES items(id), target_path TEXT NOT NULL, -- slash-relative, declared casing sha256 TEXT NOT NULL, -- lowercase hex (D6) size INTEGER NOT NULL DEFAULT 0 )
 index files_item (on files): CREATE INDEX files_item ON files (item_id)
+table game_files (on game_files): CREATE TABLE game_files ( installation_id INTEGER NOT NULL, path TEXT NOT NULL, -- slash-relative, display casing (disk_state pattern) sha256 TEXT NOT NULL, -- lowercase hex, 64 chars (D6) size INTEGER NOT NULL, baselined_at TEXT NOT NULL, -- RFC 3339 UTC of the adopting run PRIMARY KEY (installation_id, path) )
 table games (on games): CREATE TABLE games ( id TEXT PRIMARY KEY, nexus_game_id INTEGER NOT NULL DEFAULT 0, -- 0 = not on Nexus (GameInstallMetadata.cs:21 sentinel) display_name TEXT NOT NULL, store_json TEXT NOT NULL DEFAULT '{}', -- store identifiers (steam appids, ...) module TEXT NOT NULL -- generic|bethesda|bepinex|... (Plan 02 §2) )
 table groups (on groups): CREATE TABLE groups ( id INTEGER PRIMARY KEY AUTOINCREMENT, loadout_id INTEGER NOT NULL REFERENCES loadouts(id), parent_id INTEGER REFERENCES groups(id), -- collection nesting; NULL = top level name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'regular',-- regular|collection|overrides read_only INTEGER NOT NULL DEFAULT 0, -- CollectionGroup.IsReadOnly (:20) disabled INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL DEFAULT 0, -- 0 = unprioritized (coalesce semantics) library_item_id INTEGER, -- linked library item (Phase 3; no FK yet) collection_meta_json TEXT NOT NULL DEFAULT '' -- IsRequired/download refs arrive with collections (Phase 4) )
 index groups_loadout (on groups): CREATE INDEX groups_loadout ON groups (loadout_id)
@@ -23,6 +24,7 @@ table sort_orders (on sort_orders): CREATE TABLE sort_orders ( id INTEGER PRIMAR
 index sqlite_autoindex_applied_state_1 (on applied_state): 
 index sqlite_autoindex_cas_refs_1 (on cas_refs): 
 index sqlite_autoindex_disk_state_1 (on disk_state): 
+index sqlite_autoindex_game_files_1 (on game_files): 
 index sqlite_autoindex_games_1 (on games): 
 index sqlite_autoindex_installations_1 (on installations): 
 index sqlite_autoindex_journal_1 (on journal): 

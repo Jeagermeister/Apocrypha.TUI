@@ -6,8 +6,10 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
@@ -118,10 +120,12 @@ func (s *Services) liveLoadoutHashes(ctx context.Context) ([]cas.Hash, error) {
 
 // DesiredProvider is the executor's window into the loadout domain
 // (D16): every loadout's desired files come from BuildDesired; the
-// overrides layer folds in through the domain OverrideStore. The game-files
-// and intrinsic hooks stay empty until the hashdb (Phase 3/5.5) and the
-// game modules land — hence VersionKnown=false everywhere in wave 1 (the
-// vanished-files guard treats unknown versions correctly, MAIN:1179-1183).
+// overrides layer folds in through the domain OverrideStore. Layer 0
+// (game files) comes from the wave-1 BASELINE (game_files table — the
+// mini-hashdb, migration 0006): the first sync of an installation adopts
+// its on-disk content as the game files, which keeps real-game syncs
+// quiet and reset/switch safe until the Nexus hashdb lands (Phase 5.5).
+// The intrinsic hook stays empty until the game modules land.
 func (s *Services) DesiredProvider() executor.DesiredProvider {
 	return func(ctx context.Context, loadoutID int64) ([]executor.DesiredFile, error) {
 		l, ok, err := s.Loadouts.Get(ctx, loadoutID)
@@ -131,8 +135,189 @@ func (s *Services) DesiredProvider() executor.DesiredProvider {
 		if !ok || !l.IsVisible() {
 			return nil, fmt.Errorf("%w: %d", executor.ErrNoSuchLoadout, loadoutID)
 		}
-		return s.Loadouts.BuildDesired(ctx, loadoutID, loadout.DesiredHooks{})
+		return s.Loadouts.BuildDesired(ctx, loadoutID, loadout.DesiredHooks{
+			GameFiles: s.baselineGameFiles,
+		})
 	}
+}
+
+// baselineGameFiles resolves layer 0 from the installation's baseline.
+func (s *Services) baselineGameFiles(ctx context.Context, loadoutID int64) ([]executor.DesiredFile, error) {
+	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	rows, err := s.SyncState.LoadBaseline(ctx, l.InstallationID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]executor.DesiredFile, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, executor.DesiredFile{
+			Path: r.Path, Layer: executor.LayerGame, Hash: cas.Hash(r.SHA256), Size: r.Size,
+		})
+	}
+	return out, nil
+}
+
+// ensureBaseline adopts the game folder as the baseline on an
+// installation's FIRST sync — the wave-1 substitute for the C# hashdb
+// (which neutralizes the first-loadout game-folder ingest,
+// LoadoutManager.cs:133-138). Adoption conditions (all must hold): no
+// baseline yet, nothing ever applied (marker nil + applied empty) — i.e.
+// a pristine managed folder whose content is, by definition, the game.
+// The scan warms disk_state so the executor's own scan reuses every hash.
+// Returns the number of adopted files (0 = no adoption happened).
+func (s *Services) ensureBaseline(ctx context.Context, installationID int64) (int, error) {
+	has, err := s.SyncState.HasBaseline(ctx, installationID)
+	if err != nil || has {
+		return 0, err
+	}
+	st, err := s.SyncState.Get(ctx, installationID)
+	if err != nil {
+		return 0, err
+	}
+	if st.LastSyncedLoadoutID != nil {
+		return 0, nil // already applied something — too late to adopt (rebaseline is explicit)
+	}
+	applied, err := s.SyncState.LoadApplied(ctx, installationID)
+	if err != nil {
+		return 0, err
+	}
+	if len(applied) > 0 {
+		return 0, nil
+	}
+	return s.adoptBaseline(ctx, installationID)
+}
+
+// adoptBaseline scans the game folder and stores it as the baseline
+// (shared by ensureBaseline and the explicit Rebaseline verb).
+func (s *Services) adoptBaseline(ctx context.Context, installationID int64) (int, error) {
+	inst, g, err := s.installationGame(ctx, installationID)
+	if err != nil {
+		return 0, err
+	}
+	// warm reuse from the persisted disk_state (incremental scan keys —
+	// the executor's scanDisk pattern)
+	prevRows, err := s.DiskState.Load(ctx, installationID)
+	if err != nil {
+		return 0, err
+	}
+	prevMap := make(map[string]indexer.Entry, len(prevRows))
+	for _, r := range prevRows {
+		prevMap[r.Path] = indexer.Entry{
+			Path: r.Path, Hash: cas.Hash(r.SHA256), Size: r.Size, ModTime: time.Unix(0, r.MtimeNs),
+		}
+	}
+	res, err := indexer.Index(ctx, inst.Path, indexer.Options{
+		Skip:     indexer.ModuleIndexFilter(g.Module),
+		Previous: prevMap,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("app: baseline scan: %w", err)
+	}
+	if len(res.Errors) > 0 {
+		return 0, fmt.Errorf(
+			"app: baseline scan incomplete: %d file(s) unreadable (first: %s: %v) — refusing to adopt a partial game folder",
+			len(res.Errors), res.Errors[0].Path, res.Errors[0].Err)
+	}
+	if len(res.Entries) == 0 {
+		return 0, nil // empty folder — nothing to adopt, stays unbaselined
+	}
+	rows := make([]diskstate.Row, 0, len(res.Entries))
+	for _, en := range res.Entries {
+		rows = append(rows, diskstate.Row{
+			Path: en.Path, SHA256: string(en.Hash), Size: en.Size, MtimeNs: en.ModTime.UnixNano(),
+		})
+	}
+	if err := s.SyncState.SaveBaseline(ctx, installationID, rows); err != nil {
+		return 0, err
+	}
+	// seed applied == baseline: the adoption asserts disk == game files ==
+	// last-applied, so a mod deployed over a game file in the very first
+	// sync resolves AAB (backup + extract — the original is archived and
+	// restorable) instead of AxB (external-collision ingest, which would
+	// treat the game file as user data and let it WIN over the mod). C#
+	// reaches the same state via its first-loadout ingest + hashdb layer 0.
+	if err := s.SyncState.SaveApplied(ctx, installationID, rows); err != nil {
+		return 0, err
+	}
+	// warm the executor's next scan (same rows, mtime keys)
+	if err := s.DiskState.SaveReplace(ctx, installationID, rows); err != nil {
+		return 0, err
+	}
+	slog.Info("app: adopted game-folder baseline", "installation", installationID, "files", len(rows))
+	return len(rows), nil
+}
+
+// Rebaseline re-adopts the current game folder as the baseline — the
+// explicit game-update path (wave 1). Between the update and the
+// rebaseline, changed files are ingested as overrides (an update is
+// indistinguishable from a user edit without the hashdb — the ABB_iG
+// table row preserves them). Rebaseline therefore also PRUNES overrides
+// whose content matches the new baseline — the redundant "edits" that are
+// now just game files (a targeted slice of the deferred ReprocessOverrides,
+// MAIN:657-700). Mod-owned files are NOT in the folder's untouched state
+// while a loadout is applied — rebaseline after a reset (or accept that
+// deployed mods become part of the new baseline).
+func (s *Services) Rebaseline(ctx context.Context, installationID int64) (int, error) {
+	n, err := s.adoptBaseline(ctx, installationID) // SaveBaseline replaces wholesale
+	if err != nil {
+		return 0, err
+	}
+	if err := s.pruneBaselineOverrides(ctx, installationID); err != nil {
+		return n, err
+	}
+	return n, nil
+}
+
+// pruneBaselineOverrides removes file overrides whose content equals the
+// fresh baseline at the same path (case-folded join) across the
+// installation's visible loadouts — journaled, so revert restores them.
+func (s *Services) pruneBaselineOverrides(ctx context.Context, installationID int64) error {
+	baseline, err := s.SyncState.LoadBaseline(ctx, installationID)
+	if err != nil {
+		return err
+	}
+	byPath := make(map[string]string, len(baseline))
+	for _, r := range baseline {
+		byPath[strings.ToLower(r.Path)] = r.SHA256
+	}
+	loadouts, err := s.Loadouts.ListVisible(ctx, installationID)
+	if err != nil {
+		return err
+	}
+	ovs := loadout.NewOverrideStore(s.Loadouts)
+	for _, l := range loadouts {
+		entries, err := ovs.List(ctx, l.ID)
+		if err != nil {
+			return err
+		}
+		var redundant []string
+		for _, e := range entries {
+			if e.Kind == executor.OverrideKindFile && byPath[strings.ToLower(e.Path)] == e.SHA256 {
+				redundant = append(redundant, e.Path)
+			}
+		}
+		if len(redundant) == 0 {
+			continue
+		}
+		loadoutID := l.ID
+		if _, err := s.app.Journal.Revise(ctx,
+			fmt.Sprintf("game: prune %d post-update override(s) (loadout %d)", len(redundant), loadoutID),
+			func(jtx *journal.Tx) error {
+				for _, p := range redundant {
+					if err := ovs.JournalDelete(ctx, jtx, loadoutID, p); err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+			return fmt.Errorf("app: prune overrides (loadout %d): %w", loadoutID, err)
+		}
+		slog.Info("app: rebaseline pruned redundant overrides", "loadout", loadoutID, "count", len(redundant))
+	}
+	return nil
 }
 
 // installationGame resolves the registry definition + record for an
@@ -223,28 +408,44 @@ func (s *Services) InstallFile(ctx context.Context, loadoutID int64, targetPath,
 // requestFor builds the executor Request for a loadout: the desired set
 // comes from the domain (Request.Desired is the executor's primary input;
 // Deps.Loadouts/DesiredProvider serves the OTHER loadouts that swap and
-// crash-recovery resolve internally).
+// crash-recovery resolve internally). VersionKnown = a baseline exists
+// (the wave-1 hashdb substitute — the vanished-files guard input).
 func (s *Services) requestFor(ctx context.Context, loadoutID int64) (executor.Request, error) {
 	desired, err := s.DesiredProvider()(ctx, loadoutID)
 	if err != nil {
 		return executor.Request{}, err
 	}
-	return executor.Request{LoadoutID: loadoutID, Desired: desired}, nil
+	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
+	if err != nil {
+		return executor.Request{}, err
+	}
+	if !ok {
+		return executor.Request{}, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
+	}
+	versionKnown, err := s.SyncState.HasBaseline(ctx, l.InstallationID)
+	if err != nil {
+		return executor.Request{}, err
+	}
+	return executor.Request{LoadoutID: loadoutID, Desired: desired, VersionKnown: versionKnown}, nil
 }
 
 // SyncLoadout applies a loadout (the `loadout sync` verb + the Manager's
-// Sync hook).
+// Sync hook). The first sync of a pristine installation adopts the
+// game-folder baseline first (ensureBaseline).
 func (s *Services) SyncLoadout(ctx context.Context, loadoutID int64) (*executor.Report, error) {
-	req, err := s.requestFor(ctx, loadoutID)
-	if err != nil {
-		return nil, err
-	}
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
+	}
+	if _, err := s.ensureBaseline(ctx, l.InstallationID); err != nil {
+		return nil, err
+	}
+	req, err := s.requestFor(ctx, loadoutID)
+	if err != nil {
+		return nil, err
 	}
 	ex, err := s.ExecutorFor(ctx, l.InstallationID)
 	if err != nil {
@@ -255,16 +456,19 @@ func (s *Services) SyncLoadout(ctx context.Context, loadoutID int64) (*executor.
 
 // SwitchLoadout runs the pure A→B switch (`loadout switch`).
 func (s *Services) SwitchLoadout(ctx context.Context, loadoutID int64) (*executor.Report, error) {
-	req, err := s.requestFor(ctx, loadoutID)
-	if err != nil {
-		return nil, err
-	}
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
+	}
+	if _, err := s.ensureBaseline(ctx, l.InstallationID); err != nil {
+		return nil, err
+	}
+	req, err := s.requestFor(ctx, loadoutID)
+	if err != nil {
+		return nil, err
 	}
 	ex, err := s.ExecutorFor(ctx, l.InstallationID)
 	if err != nil {
@@ -274,15 +478,27 @@ func (s *Services) SwitchLoadout(ctx context.Context, loadoutID int64) (*executo
 }
 
 // ResetInstallation returns an installation to vanilla (`loadout reset`).
-// The desired state is the hashdb game-files layer — EMPTY in wave 1
-// (VersionKnown=false keeps the guard silent), so reset removes everything
-// sync ever deployed or ingested, under the backup cap's protection.
+// The desired state is the game-files baseline (layer 0): deployed mods
+// and ingested overrides are removed (backed up first), baseline game
+// files stay untouched — and modded-over game files are restored from
+// their archived originals. Without a baseline (never synced) the desired
+// set is empty, matching the pre-baseline semantics.
 func (s *Services) ResetInstallation(ctx context.Context, installationID int64) (*executor.Report, error) {
 	ex, err := s.ExecutorFor(ctx, installationID)
 	if err != nil {
 		return nil, err
 	}
-	return ex.ResetToVanilla(ctx, executor.Request{})
+	baseline, err := s.SyncState.LoadBaseline(ctx, installationID)
+	if err != nil {
+		return nil, err
+	}
+	desired := make([]executor.DesiredFile, 0, len(baseline))
+	for _, r := range baseline {
+		desired = append(desired, executor.DesiredFile{
+			Path: r.Path, Layer: executor.LayerGame, Hash: cas.Hash(r.SHA256), Size: r.Size,
+		})
+	}
+	return ex.ResetToVanilla(ctx, executor.Request{Desired: desired, VersionKnown: len(desired) > 0})
 }
 
 // DiffLoadout projects a loadout's apply diff (`loadout diff` / the TUI
