@@ -6,10 +6,13 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/syncstate"
@@ -28,6 +31,10 @@ type Services struct {
 	Manager   *loadout.Manager
 	DiskState *diskstate.Store
 	SyncState *syncstate.Store
+	// Launch runs a game and blocks until exit (1.7 seam — defaults to
+	// steam://run + reaper wait; tests inject fakes, APOCRYPHA_LAUNCH_DRY_RUN
+	// no-ops it).
+	Launch LaunchFunc
 }
 
 // NewServices wires the domain services over an open App.
@@ -38,6 +45,7 @@ func NewServices(a *App) *Services {
 		Loadouts:  loadout.NewStore(a.DB.SQL(), a.Journal),
 		DiskState: diskstate.New(a.DB.SQL()),
 		SyncState: syncstate.New(a.DB.SQL()),
+		Launch:    launchFunc(),
 	}
 	s.Manager = &loadout.Manager{
 		Store:     s.Loadouts,
@@ -66,11 +74,46 @@ func NewServices(a *App) *Services {
 }
 
 func (s *Services) runGC(ctx context.Context) error {
-	_, err := s.app.CAS.GC(ctx, 0)
+	roots, err := s.liveLoadoutHashes(ctx)
 	if err != nil {
+		return err
+	}
+	if _, err := s.app.CAS.GC(ctx, 0, roots...); err != nil {
 		return fmt.Errorf("app: gc: %w", err)
 	}
 	return nil
+}
+
+// liveLoadoutHashes is the C# GC root set "all not-deleted LoadoutFile
+// hashes" (DataStoreReferenceMarker.cs:96-119): mod + override file
+// content of every VISIBLE loadout must never be collected — refs only pin
+// backups/pending downloads, live loadout content is rooted by enumeration
+// at collection time. (The C# fail-safe for live files on invalid loadouts,
+// :109-115, maps to our soft-delete window: MarkDeleted keeps rows visible
+// to this query until HardDelete, so a mid-delete crash cannot orphan-collect.)
+func (s *Services) liveLoadoutHashes(ctx context.Context) ([]cas.Hash, error) {
+	rows, err := s.app.DB.SQL().QueryContext(ctx,
+		`SELECT DISTINCT f.sha256
+		   FROM files f
+		   JOIN items i ON i.id = f.item_id
+		   JOIN loadouts l ON l.id = i.loadout_id
+		  WHERE l.kind = 'default'`)
+	if err != nil {
+		return nil, fmt.Errorf("app: gc roots: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var roots []cas.Hash
+	for rows.Next() {
+		var hex string
+		if err := rows.Scan(&hex); err != nil {
+			return nil, fmt.Errorf("app: gc roots: %w", err)
+		}
+		roots = append(roots, cas.Hash(hex))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("app: gc roots: %w", err)
+	}
+	return roots, nil
 }
 
 // DesiredProvider is the executor's window into the loadout domain
@@ -145,9 +188,57 @@ func (s *Services) ExecutorFor(ctx context.Context, installationID int64) (*exec
 	return ex, nil
 }
 
+// InstallFile is the manual-install primitive until Phase-3 installers
+// land: content-addresses a local file into the CAS and adds it to the
+// loadout as a fresh prioritized mod group (the C# install shape —
+// AddPriorityTxFunc on every install, LoadoutManager.cs:392/:429 — so the
+// new mod wins conflicts until the user says otherwise). It is also how the
+// G1 gate script puts mod content into a loadout headlessly.
+func (s *Services) InstallFile(ctx context.Context, loadoutID int64, targetPath, sourcePath, groupName string) (groupID, itemID int64, sha string, size int64, err error) {
+	f, err := os.Open(sourcePath)
+	if err != nil {
+		return 0, 0, "", 0, fmt.Errorf("app: install file: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	h, n, err := s.app.CAS.Ingest(ctx, f)
+	if err != nil {
+		return 0, 0, "", 0, fmt.Errorf("app: install file: ingest: %w", err)
+	}
+	if groupName == "" {
+		groupName = filepath.Base(sourcePath)
+	}
+	g, err := s.Loadouts.AddModGroup(ctx, loadoutID, groupName)
+	if err != nil {
+		return 0, 0, "", 0, err
+	}
+	it, err := s.Loadouts.CreateItemWithFiles(ctx, g.ID, filepath.Base(targetPath), []loadout.NewFile{
+		{TargetPath: targetPath, SHA256: h.String(), Size: n},
+	})
+	if err != nil {
+		return 0, 0, "", 0, err
+	}
+	return g.ID, it.ID, h.String(), n, nil
+}
+
+// requestFor builds the executor Request for a loadout: the desired set
+// comes from the domain (Request.Desired is the executor's primary input;
+// Deps.Loadouts/DesiredProvider serves the OTHER loadouts that swap and
+// crash-recovery resolve internally).
+func (s *Services) requestFor(ctx context.Context, loadoutID int64) (executor.Request, error) {
+	desired, err := s.DesiredProvider()(ctx, loadoutID)
+	if err != nil {
+		return executor.Request{}, err
+	}
+	return executor.Request{LoadoutID: loadoutID, Desired: desired}, nil
+}
+
 // SyncLoadout applies a loadout (the `loadout sync` verb + the Manager's
 // Sync hook).
 func (s *Services) SyncLoadout(ctx context.Context, loadoutID int64) (*executor.Report, error) {
+	req, err := s.requestFor(ctx, loadoutID)
+	if err != nil {
+		return nil, err
+	}
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return nil, err
@@ -159,11 +250,15 @@ func (s *Services) SyncLoadout(ctx context.Context, loadoutID int64) (*executor.
 	if err != nil {
 		return nil, err
 	}
-	return ex.Synchronize(ctx, executor.Request{LoadoutID: loadoutID})
+	return ex.Synchronize(ctx, req)
 }
 
 // SwitchLoadout runs the pure A→B switch (`loadout switch`).
 func (s *Services) SwitchLoadout(ctx context.Context, loadoutID int64) (*executor.Report, error) {
+	req, err := s.requestFor(ctx, loadoutID)
+	if err != nil {
+		return nil, err
+	}
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return nil, err
@@ -175,7 +270,7 @@ func (s *Services) SwitchLoadout(ctx context.Context, loadoutID int64) (*executo
 	if err != nil {
 		return nil, err
 	}
-	return ex.SwitchTo(ctx, executor.Request{LoadoutID: loadoutID})
+	return ex.SwitchTo(ctx, req)
 }
 
 // ResetInstallation returns an installation to vanilla (`loadout reset`).
@@ -193,6 +288,10 @@ func (s *Services) ResetInstallation(ctx context.Context, installationID int64) 
 // DiffLoadout projects a loadout's apply diff (`loadout diff` / the TUI
 // Apply screen).
 func (s *Services) DiffLoadout(ctx context.Context, loadoutID int64) ([]executor.DiffEntry, error) {
+	req, err := s.requestFor(ctx, loadoutID)
+	if err != nil {
+		return nil, err
+	}
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return nil, err
@@ -204,12 +303,16 @@ func (s *Services) DiffLoadout(ctx context.Context, loadoutID int64) ([]executor
 	if err != nil {
 		return nil, err
 	}
-	return ex.DiffToDisk(ctx, executor.Request{LoadoutID: loadoutID})
+	return ex.DiffToDisk(ctx, req)
 }
 
 // ShouldSync reports whether the loadout's next apply would change anything
 // (`status` verb, the TUI status line).
 func (s *Services) ShouldSync(ctx context.Context, loadoutID int64) (bool, error) {
+	req, err := s.requestFor(ctx, loadoutID)
+	if err != nil {
+		return false, err
+	}
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return false, err
@@ -221,7 +324,7 @@ func (s *Services) ShouldSync(ctx context.Context, loadoutID int64) (bool, error
 	if err != nil {
 		return false, err
 	}
-	return ex.ShouldSynchronize(ctx, executor.Request{LoadoutID: loadoutID})
+	return ex.ShouldSynchronize(ctx, req)
 }
 
 // RevertLoadout inverse-applies the journal back to toRev and (unless

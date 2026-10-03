@@ -391,3 +391,27 @@ func TestOpenRejectsBadArgs(t *testing.T) {
 		t.Error("nil db must fail")
 	}
 }
+
+func TestGcRootsProtect(t *testing.T) {
+	// roots = the C# live-LoadoutFile-hash root set
+	// (DataStoreReferenceMarker.cs:96-119): unreferenced blobs the caller
+	// declares live survive even with minAge=0; unrooted floaters do not
+	ctx := context.Background()
+	s, _ := setup(t)
+	rooted := ingestBytes(t, s, []byte("live loadout content"))
+	floater := ingestBytes(t, s, []byte("staged, never referenced"))
+
+	rep, err := s.GC(ctx, 0, rooted)
+	if err != nil {
+		t.Fatalf("GC: %v", err)
+	}
+	if !s.Exists(rooted) {
+		t.Error("rooted blob was collected — roots must protect regardless of refcount/minAge")
+	}
+	if s.Exists(floater) {
+		t.Error("unrooted zero-ref blob must be collected at minAge=0")
+	}
+	if rep.SkippedRooted != 1 || rep.Deleted != 1 {
+		t.Errorf("report = %+v, want SkippedRooted=1 Deleted=1", rep)
+	}
+}

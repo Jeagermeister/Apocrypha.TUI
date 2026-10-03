@@ -377,6 +377,7 @@ type GCReport struct {
 	Deleted           int   // blobs removed
 	BytesReclaimed    int64 // on-disk bytes of removed blobs
 	SkippedReferenced int
+	SkippedRooted     int // protected via the roots set (live loadout content)
 	SkippedTooYoung   int
 	TmpSwept          int // stale ingest temporaries removed
 }
@@ -386,8 +387,18 @@ type GCReport struct {
 // are never touched; the refcount is re-checked immediately before each
 // deletion to shrink the TOCTOU window (spec: RunGarbageCollector semantics,
 // Analysis 02 §GC). Empty shard directories are pruned.
-func (s *Store) GC(ctx context.Context, minAge time.Duration) (GCReport, error) {
+//
+// roots are additional hashes to protect regardless of refcount — the C#
+// GC root set "all not-deleted LoadoutFile hashes" (DataStoreReferenceMarker
+// .cs:96-119): live loadout content carries no per-write ref (the refs table
+// pins backups/pending downloads), so the composition root passes the live
+// hashes at collection time, exactly like the C# marker enumeration.
+func (s *Store) GC(ctx context.Context, minAge time.Duration, roots ...Hash) (GCReport, error) {
 	var rep GCReport
+	rootSet := make(map[Hash]bool, len(roots))
+	for _, r := range roots {
+		rootSet[r] = true
+	}
 	cutoff := time.Now().Add(-minAge)
 
 	blobsRoot := filepath.Join(s.root, "blobs")
@@ -408,6 +419,10 @@ func (s *Store) GC(ctx context.Context, minAge time.Duration) (GCReport, error) 
 		h, perr := ParseHash(d.Name())
 		if perr != nil {
 			return nil // not a blob (foreign file) — leave alone
+		}
+		if rootSet[h] {
+			rep.SkippedRooted++
+			return nil
 		}
 		n, err := s.RefCount(ctx, h)
 		if err != nil {

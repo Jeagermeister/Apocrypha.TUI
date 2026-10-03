@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -28,8 +30,48 @@ func newLoadoutCmd() *cobra.Command {
 		newLoadoutListCmd(), newLoadoutCreateCmd(), newLoadoutCloneCmd(),
 		newLoadoutDeleteCmd(), newLoadoutSyncCmd(), newLoadoutSwitchCmd(),
 		newLoadoutResetCmd(), newLoadoutRevertCmd(), newLoadoutRevisionsCmd(),
-		newLoadoutDiffCmd(),
+		newLoadoutDiffCmd(), newLoadoutAddFileCmd(),
 	)
+	return cmd
+}
+
+// newLoadoutAddFileCmd — the manual-install primitive (headless stand-in
+// for Phase-3 installers + how the G1 script loads mod content):
+// CAS-ingest a local file and add it to the loadout as a fresh prioritized
+// mod group.
+func newLoadoutAddFileCmd() *cobra.Command {
+	var gameRef, groupName string
+	cmd := &cobra.Command{
+		Use:   "add-file <loadout> <target-path> <source-file>",
+		Short: "Install one local file into a loadout (new prioritized mod group)",
+		Long: "Content-addresses <source-file> into the CAS and adds it to the loadout\n" +
+			"at <target-path> (slash-relative inside the game folder) as a new mod group\n" +
+			"with top conflict priority — the install shape Phase 3's installers will\n" +
+			"produce automatically. Apply with `loadout sync` afterwards.",
+		Args: cobra.ExactArgs(3),
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
+			l, err := resolveLoadout(ctx, svc, gameRef, args[0])
+			if err != nil {
+				return err
+			}
+			targetPath := strings.TrimPrefix(filepath.ToSlash(args[1]), "/")
+			gid, iid, sha, size, err := svc.InstallFile(ctx, l.ID, targetPath, args[2], groupName)
+			if err != nil {
+				return err
+			}
+			if jsonOutput {
+				return renderJSON(out, map[string]any{
+					"loadout_id": l.ID, "group_id": gid, "item_id": iid,
+					"target_path": targetPath, "sha256": sha, "size": size,
+				})
+			}
+			fmt.Fprintf(out, "installed %s → %s (group %d, item %d, %d bytes)\n", args[2], targetPath, gid, iid, size)
+			fmt.Fprintln(out, "run `apocrypha loadout sync` to deploy it")
+			return nil
+		}),
+	}
+	cmd.Flags().StringVar(&gameRef, "game", "", "installation id or steam appid (required for name refs)")
+	cmd.Flags().StringVar(&groupName, "group", "", "mod group name (default: source file name)")
 	return cmd
 }
 
