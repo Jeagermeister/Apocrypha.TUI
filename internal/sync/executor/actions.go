@@ -200,7 +200,7 @@ func (rc *runContext) phaseBackup() error {
 		if e.cas.Exists(n.Disk.Hash) {
 			continue // already archived (:1345)
 		}
-		cands = append(cands, candidate{n, e.absPath(n.Path)})
+		cands = append(cands, candidate{n, e.diskAbs(n)})
 		total += n.Disk.Size
 	}
 
@@ -284,7 +284,7 @@ func (rc *runContext) phaseAdapt() error {
 		if inst == nil {
 			return fmt.Errorf("executor: intrinsic file %s has no provider (AdaptLoadout)", n.Path)
 		}
-		f, err := os.Open(rc.e.absPath(n.Path))
+		f, err := os.Open(rc.e.diskAbs(n))
 		if err != nil {
 			return fmt.Errorf("executor: adapt %s: %w", n.Path, err)
 		}
@@ -342,7 +342,7 @@ func (rc *runContext) phaseReify() error {
 // folder for post-commit cleanup (:967-977).
 func (rc *runContext) phaseDelete() error {
 	return rc.forEach(rules.DeleteFromDisk, func(n *Node) error {
-		abs := rc.e.absPath(n.Path)
+		abs := rc.e.diskAbs(n)
 		if err := os.Remove(abs); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("executor: delete %s: %w", n.Path, err)
 		}

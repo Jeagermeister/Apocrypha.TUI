@@ -104,8 +104,15 @@ type Node struct {
 	// applied-snapshot, then disk-actual (first-inserted key of the C#
 	// case-insensitive GamePath dictionary).
 	Path string
-	Disk NodePart
-	Prev NodePart
+	// DiskPath is the ACTUAL on-disk casing from the scan ("" when the
+	// disk part is absent). Disk-reading actions (backup, delete, adapt)
+	// must use it — on case-sensitive filesystems the declared casing can
+	// differ from reality (the Fallout-4 case-variant class), and C#'s
+	// literal ToAbsolutePath is a latent bug there; the scan always knows
+	// the truth.
+	DiskPath string
+	Disk     NodePart
+	Prev     NodePart
 	// Loadout is the winning desired part; intrinsics keep it absent
 	// (zero hash — MAIN:294), which is why ProcessSyncTree feeds
 	// loadoutHash only when non-zero (MAIN:449-457).
@@ -249,7 +256,22 @@ func BuildTree(disk, prev []ScanFile, desired []DesiredFile) *Tree {
 		}
 	}
 	merge(prev, func(n *Node) *NodePart { return &n.Prev }, "applied")
-	merge(disk, func(n *Node) *NodePart { return &n.Disk }, "disk")
+	mergeDisk := func(files []ScanFile) {
+		seen := make(map[string]bool, len(files))
+		for _, f := range files {
+			key := strings.ToLower(f.Path)
+			if seen[key] {
+				t.Warnings = append(t.Warnings,
+					fmt.Sprintf("case-variant collision in disk state: %q masked by an earlier spelling (spec: GameLocationsService.cs:50)", f.Path))
+				continue
+			}
+			seen[key] = true
+			n := t.getOrCreate(key, f.Path)
+			n.DiskPath = f.Path // actual on-disk casing — disk-reading actions use it
+			n.Disk = NodePart{Hash: f.Hash, Size: f.Size, ModTime: f.ModTime}
+		}
+	}
+	mergeDisk(disk)
 
 	return t
 }

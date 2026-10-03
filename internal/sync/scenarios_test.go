@@ -846,6 +846,57 @@ func TestScenarioDeletedOverrideRetracted(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Cross-cutting: case-mismatched replace (the Fallout-4 class on the
+// backup/delete side): desired declares "plugins/x.dat", disk carries
+// "Plugins/x.dat" → AAB_xxX_iL = Backup|Delete|Extract, where backup and
+// delete must use the SCAN's casing (node.DiskPath) and extract folds
+// through the canonicalizer. C# uses literal ToAbsolutePath for backup/
+// delete — a latent bug on case-sensitive filesystems; the Go port fixes
+// it (caught in the 1.4 review pass).
+// ---------------------------------------------------------------------------
+
+func TestScenarioCaseMismatchedReplace(t *testing.T) {
+	f := newFixture(t, nil)
+	// fabricated prior apply: files on disk with their real casing, blobs
+	// absent from the CAS (backup candidates)
+	f.fakePriorApply(1, map[string]string{
+		"Plugins/keep.txt": "keep",
+		"Plugins/x.dat":    "v1",
+	})
+	f.seq++
+	f.setLoadout(1,
+		// keep.txt anchors the Plugins/ directory (AAA → DoNothing)
+		executor.DesiredFile{
+			Path: "Plugins/keep.txt", Layer: executor.LayerMod, Priority: 1,
+			Seq: f.seq, Hash: f.hashOf("keep"), Size: 4,
+		},
+		// x.dat declared in LOWERCASE, updated content, archived —
+		// disk v1 vs prev v1 vs loadout v2 → AAB_xxX_iL
+		f.mod("plugins/x.dat", "v2", 1),
+	)
+
+	rep := f.sync(1)
+	if rep.BackedUp != 1 || rep.Deleted != 1 || rep.Extracted != 1 {
+		t.Fatalf("report = %+v, want 1 backup + 1 delete + 1 extract", rep)
+	}
+	if !f.casHas("v1") {
+		t.Error("the old content must be backed up BEFORE deletion (backup read the wrong casing?)")
+	}
+	if got := f.readDisk("Plugins/x.dat"); got != "v2" {
+		t.Errorf("Plugins/x.dat = %q, want v2 (extract folded into the existing dir casing)", got)
+	}
+	if f.dirExists("plugins") {
+		t.Error("a lowercase plugins/ directory must not be created next to the existing Plugins/")
+	}
+	if got := f.readDisk("Plugins/keep.txt"); got != "keep" {
+		t.Errorf("anchor file damaged: %q", got)
+	}
+	// steady state: the join folds case — no flip-flop, no re-extract
+	quiet(t, f.sync(1), "steady state after case-mismatched replace")
+	f.snapshot("case-mismatched-replace")
+}
+
+// ---------------------------------------------------------------------------
 // Cross-cutting: executable permissions on extract (MAIN:919-930)
 // ---------------------------------------------------------------------------
 

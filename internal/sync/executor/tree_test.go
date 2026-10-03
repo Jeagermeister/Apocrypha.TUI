@@ -180,6 +180,33 @@ func TestBuildTreeCaseCollisionMasking(t *testing.T) {
 	}
 }
 
+func TestBuildTreeDiskPathFromScan(t *testing.T) {
+	// the node carries BOTH casings: display (desired-declared) and the
+	// actual on-disk spelling from the scan — disk-reading actions
+	// (backup/delete/adapt) must use the latter on case-sensitive
+	// filesystems (the C# literal-ToAbsolutePath latent bug class)
+	tr := BuildTree(
+		[]ScanFile{scan("Plugins/Actual.dat", hA)},
+		nil,
+		[]DesiredFile{{Path: "plugins/actual.dat", Layer: LayerMod, Priority: 1, Hash: hB}},
+	)
+	n := tr.Get("plugins/actual.dat")
+	if n == nil {
+		t.Fatal("node missing")
+	}
+	if n.Path != "plugins/actual.dat" {
+		t.Errorf("display path = %q, want the desired declared casing", n.Path)
+	}
+	if n.DiskPath != "Plugins/Actual.dat" {
+		t.Errorf("DiskPath = %q, want the scan's actual casing", n.DiskPath)
+	}
+	// no disk part → no DiskPath
+	tr2 := BuildTree(nil, nil, []DesiredFile{{Path: "x.txt", Layer: LayerMod, Hash: hA}})
+	if tr2.Get("x.txt").DiskPath != "" {
+		t.Error("DiskPath must be empty when the disk side is absent")
+	}
+}
+
 func TestTreeNodesDeterministic(t *testing.T) {
 	tr := BuildTree(nil, nil, []DesiredFile{
 		{Path: "c.txt", Layer: LayerMod, Hash: hC},

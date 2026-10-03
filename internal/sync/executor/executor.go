@@ -223,6 +223,18 @@ func (e *Executor) absPath(rel string) string {
 	return filepath.Join(e.root, filepath.FromSlash(rel))
 }
 
+// diskAbs resolves the ACTUAL on-disk path of a node's disk side — the scan
+// casing when known (case-sensitive filesystems: the declared casing may not
+// exist on disk), falling back to the display path. Every action that READS
+// or REMOVES the disk file must go through this; only extract/write use the
+// canonicalizer or declared path.
+func (e *Executor) diskAbs(n *Node) string {
+	if n.DiskPath != "" {
+		return e.absPath(n.DiskPath)
+	}
+	return e.absPath(n.Path)
+}
+
 // intrinsic looks up a provider case-insensitively.
 func (e *Executor) intrinsic(path string) IntrinsicFile {
 	return e.intrinsics[strings.ToLower(path)]
