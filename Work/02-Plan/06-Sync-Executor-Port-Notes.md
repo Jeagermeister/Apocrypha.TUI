@@ -285,15 +285,21 @@ pattern) + programmatic asserts for the pointed outcomes.
 
 ## Remaining checklist for tomorrow
 
-1. [ ] skip.go two-filter fix (renames + ModuleIndexFilter + indexer docs + test
+*(2026-10-03: items 1-5 DONE — commits 1be5b6c (1.4+1.5) and 865948f
+(1.5b case-mismatch review fix). Item 6's deferrals stand. The 1.6 API
+decisions were owner-approved and recorded as D16; this doc remains the
+cite map for executor maintenance.)*
+
+1. [x] skip.go two-filter fix (renames + ModuleIndexFilter + indexer docs + test
        updates + backlog 1.2 note correction)
-2. [ ] executor package (7 files per design above) + syncstate store tests
-3. [ ] internal/sync/doc.go + scenarios_test.go (write scenarios FIRST against the
-       API — D8 — then fill in executor logic; single commit "Phase 1.4+1.5" noting
-       the authoring order, since a stub-commit would be pure churn)
-4. [ ] goldens + GOLDEN_UPDATE plumbing; -race; full suite; coverage sanity
-5. [ ] backlog 1.4/1.5 completion notes (+ ReprocessOverrides deferral note → 1.6);
-       roadmap rows; commit(s)
+2. [x] executor package (7 files per design above) + syncstate store tests
+3. [x] internal/sync/doc.go + scenarios_test.go (written scenarios FIRST against the
+       API — D8 — then filled in executor logic; single commit "Phase 1.4+1.5" noting
+       the authoring order)
+4. [x] goldens + GOLDEN_UPDATE plumbing; -race; full suite; coverage sanity (81.5%)
+5. [x] backlog 1.4/1.5 completion notes (+ ReprocessOverrides deferral note → 1.6);
+       commit(s)
 6. Known deferrals (document, don't implement): ReprocessOverrides (MAIN:657-700),
    UpdateLocatorIds/GameVersion (hashdb, Phase 3/5.5), real GC hook default (cas.GC
-   wiring is fine), loadout-domain adoption of sync_overrides (1.6).
+   wiring is fine), loadout-domain adoption of sync_overrides (1.6 — D16: via the
+   OverrideStore interface, migration 0005).
