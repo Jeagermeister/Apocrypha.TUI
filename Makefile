@@ -7,12 +7,18 @@ BINARY  := apocrypha
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: all build test race vet fmt fmt-check lint tidy cover clean
+.PHONY: all build test race vet fmt fmt-check lint tidy cover clean g1
 
 all: build
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/apocrypha
+
+# G1 gate: scripted headless walkthrough on a real Steam game.
+# Env: G1_APPID (default 264710 Subnautica), G1_SKIP_LAUNCH=1 (dry pass),
+# G1_DATA (isolated store root). Records docs/g1-session-*.md as it runs.
+g1: build
+	./scripts/g1-walkthrough.sh
 
 test:
 	$(GO) test -count=1 ./...

@@ -69,6 +69,7 @@ type gameListRow struct {
 	Supported    bool     `json:"supported"`
 	GameID       string   `json:"game_id,omitempty"`
 	Module       string   `json:"module,omitempty"`
+	PrimaryFile  string   `json:"primary_file,omitempty"`
 	Path         string   `json:"path"`
 	TargetOS     string   `json:"target_os"`
 	ProtonPrefix string   `json:"proton_prefix,omitempty"`
@@ -95,6 +96,7 @@ func toGameListRow(in game.Installation) gameListRow {
 	if in.Game != nil {
 		row.GameID = in.Game.ID
 		row.Module = string(in.Game.Module)
+		row.PrimaryFile = in.Game.PrimaryFile
 	}
 	return row
 }

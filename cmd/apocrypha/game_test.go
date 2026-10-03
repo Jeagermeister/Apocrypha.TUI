@@ -90,6 +90,9 @@ func TestGameListJSONContract(t *testing.T) {
 	if !sky.Supported || sky.GameID != "CreationEngine.SkyrimSE" || sky.Module != "bethesda" {
 		t.Errorf("supported annotation wrong: %+v", sky)
 	}
+	if sky.PrimaryFile != "SkyrimSE.exe" {
+		t.Errorf("primary file = %q, want SkyrimSE.exe (G1 pre-flight verifies it on disk)", sky.PrimaryFile)
+	}
 	if sky.Store != "steam" || sky.TargetOS != "windows" {
 		t.Errorf("store/os wrong: %+v", sky)
 	}

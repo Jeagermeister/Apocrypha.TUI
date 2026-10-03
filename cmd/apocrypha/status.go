@@ -30,6 +30,19 @@ func newStatusCmd() *cobra.Command {
 	return cmd
 }
 
+// installationStatus is one managed installation's live state (the
+// headless mirror of the TUI status line).
+type installationStatus struct {
+	ID             int64  `json:"id"`
+	GameID         string `json:"game_id"`
+	Name           string `json:"name"`
+	Path           string `json:"path"`
+	ActiveLoadout  *int64 `json:"active_loadout,omitempty"`
+	SwitchMarker   *int64 `json:"switch_marker,omitempty"`
+	Loadouts       int    `json:"loadouts"`
+	DiskStateFiles int64  `json:"disk_state_files"`
+}
+
 func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
@@ -41,17 +54,12 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 	}
 	defer func() { _ = a.Close() }()
 
+	// ---- gather ALL state first: --json and text modes render the same
+	// facts, and JSON mode must emit NOTHING but JSON (D16 — the G1
+	// harness pipes this straight into a parser)
 	cfg := a.Config
-	if _, err := os.Stat(cfg.File); err == nil {
-		fmt.Fprintf(out, "config file:   %s\n", cfg.File)
-	} else {
-		fmt.Fprintf(out, "config file:   %s (absent — defaults active)\n", cfg.File)
-	}
-	fmt.Fprintf(out, "data dir:      %s\n", cfg.Paths.DataDir)
-	fmt.Fprintf(out, "state dir:     %s\n", cfg.Paths.StateDir)
-	fmt.Fprintf(out, "log level:     %s\n", cfg.Settings.LogLevel)
-	fmt.Fprintf(out, "datastore:     %s\n", a.DB.Path())
-	fmt.Fprintf(out, "schema:        %s (migrations applied)\n", a.DB.SchemaVersion())
+	_, statErr := os.Stat(cfg.File)
+	configExists := statErr == nil
 
 	var revisions, refs int
 	if err := a.DB.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM revisions`).Scan(&revisions); err != nil {
@@ -60,29 +68,15 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 	if err := a.DB.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM cas_refs`).Scan(&refs); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "revisions:     %d\n", revisions)
-	fmt.Fprintf(out, "cas refs:      %d\n", refs)
-
 	blobs, blobBytes := countBlobs(filepath.Join(cfg.Paths.DataDir, app.CASDir, "blobs"))
-	fmt.Fprintf(out, "cas blobs:     %d (%s on disk)\n", blobs, humanBytes(blobBytes))
-	fmt.Fprintf(out, "jobs live:     %d\n", len(a.Jobs.Jobs()))
+	jobsLive := len(a.Jobs.Jobs())
 
 	// managed state (Phase 1.6): installations, their loadouts and sync
-	// markers — the headless mirror of the TUI status line
+	// markers
 	svc := app.NewServices(a)
 	insts, err := svc.Games.List(ctx)
 	if err != nil {
 		return err
-	}
-	type installationStatus struct {
-		ID             int64  `json:"id"`
-		GameID         string `json:"game_id"`
-		Name           string `json:"name"`
-		Path           string `json:"path"`
-		ActiveLoadout  *int64 `json:"active_loadout,omitempty"`
-		SwitchMarker   *int64 `json:"switch_marker,omitempty"`
-		Loadouts       int    `json:"loadouts"`
-		DiskStateFiles int64  `json:"disk_state_files"`
 	}
 	statuses := make([]installationStatus, 0, len(insts))
 	for _, inst := range insts {
@@ -102,32 +96,50 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 		statuses = append(statuses, st)
 	}
 
+	fingerprint := ""
 	if showFingerprint {
 		fp, err := a.DB.Fingerprint(ctx)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "--- schema fingerprint ---")
-		fmt.Fprint(out, fp)
+		fingerprint = fp
 	}
 
 	if jsonOutput {
-		return renderJSON(out, map[string]any{
-			"config_file":   cfg.File,
-			"data_dir":      cfg.Paths.DataDir,
-			"state_dir":     cfg.Paths.StateDir,
-			"log_level":     cfg.Settings.LogLevel,
-			"datastore":     a.DB.Path(),
-			"schema":        a.DB.SchemaVersion(),
-			"version":       app.Version,
-			"revisions":     revisions,
-			"cas_refs":      refs,
-			"cas_blobs":     blobs,
-			"cas_bytes":     blobBytes,
-			"jobs_live":     len(a.Jobs.Jobs()),
-			"installations": statuses,
-		})
+		payload := map[string]any{
+			"config_file":        cfg.File,
+			"config_exists":      configExists,
+			"data_dir":           cfg.Paths.DataDir,
+			"state_dir":          cfg.Paths.StateDir,
+			"log_level":          cfg.Settings.LogLevel,
+			"datastore":          a.DB.Path(),
+			"schema":             a.DB.SchemaVersion(),
+			"version":            app.Version,
+			"revisions":          revisions,
+			"cas_refs":           refs,
+			"cas_blobs":          blobs,
+			"cas_bytes":          blobBytes,
+			"jobs_live":          jobsLive,
+			"installations":      statuses,
+			"schema_fingerprint": fingerprint,
+		}
+		return renderJSON(out, payload)
 	}
+
+	if configExists {
+		fmt.Fprintf(out, "config file:   %s\n", cfg.File)
+	} else {
+		fmt.Fprintf(out, "config file:   %s (absent — defaults active)\n", cfg.File)
+	}
+	fmt.Fprintf(out, "data dir:      %s\n", cfg.Paths.DataDir)
+	fmt.Fprintf(out, "state dir:     %s\n", cfg.Paths.StateDir)
+	fmt.Fprintf(out, "log level:     %s\n", cfg.Settings.LogLevel)
+	fmt.Fprintf(out, "datastore:     %s\n", a.DB.Path())
+	fmt.Fprintf(out, "schema:        %s (migrations applied)\n", a.DB.SchemaVersion())
+	fmt.Fprintf(out, "revisions:     %d\n", revisions)
+	fmt.Fprintf(out, "cas refs:      %d\n", refs)
+	fmt.Fprintf(out, "cas blobs:     %d (%s on disk)\n", blobs, humanBytes(blobBytes))
+	fmt.Fprintf(out, "jobs live:     %d\n", jobsLive)
 	fmt.Fprintf(out, "managed games: %d\n", len(statuses))
 	for _, st := range statuses {
 		active := "-"
@@ -140,6 +152,10 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 		}
 		fmt.Fprintf(out, "  [%d] %s — %s (loadouts: %d, active: %s, indexed files: %d)%s\n",
 			st.ID, st.Name, st.GameID, st.Loadouts, active, st.DiskStateFiles, marker)
+	}
+	if fingerprint != "" {
+		fmt.Fprintln(out, "--- schema fingerprint ---")
+		fmt.Fprint(out, fingerprint)
 	}
 	return nil
 }
