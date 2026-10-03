@@ -27,7 +27,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 | 1.3 | **Rule table port**: `classify(disk, prev, desired) → actions`, exhaustive table-driven tests over every Signature bit combination | 100% of ActionMapping rows covered; pure function, no I/O |
 | 1.4 | **Scenario suite first** (from harvested catalog): external changes, user-edit preservation, interrupted-switch recovery, case-variant conflicts, loadout swap A→B, reset-to-vanilla, vanished-files guard, exe-in-use | Each scenario is a golden test on a temp game dir |
 | 1.5 | Executor + journal tx + crash-recovery marker + commit bookkeeping + empty-dir cleanup + GC trigger | Scenario suite passes end-to-end; kill -9 mid-sync recovers |
-| 1.6 | Loadout domain: create/clone/delete, groups, enable/disable rules, winning-files/priority model | Journal-revisioned loadout ops; headless CLI smoke (`apocrypha-tui loadout list` etc. — cobra verbs double as debug surface) |
+| 1.6 | Loadout domain: create/clone/delete, groups, enable/disable rules, winning-files/priority model | Journal-revisioned loadout ops; headless CLI smoke (`apocrypha loadout list` etc. — cobra verbs double as debug surface; binary renamed per D16) |
 | 1.7 | `platform/linux` launch: `steam://run` + reaper wait; direct process + preloader-chain tracking | Launches a detected Steam game and tracks exit |
 
 **Gate G1 (headless):** scripted CLI walkthrough on a real game: manage → create loadout → stage a fake mod file into CAS → apply → verify disk → modify external file → re-apply → ingest preserved → revert revision. **This gate is the project's keystone** — everything after is breadth on proven foundations.

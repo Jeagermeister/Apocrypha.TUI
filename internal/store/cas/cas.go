@@ -342,6 +342,22 @@ func (s *Store) ReleaseRef(ctx context.Context, h Hash, kind, refID string) (boo
 	return n > 0, nil
 }
 
+// ReleaseAllRefs removes every reference with the given (kind, refID) — the
+// bulk UnManage retraction of GameBackedUpFile pins (LoadoutManager.cs
+// :355-364). Returns the number of rows removed.
+func (s *Store) ReleaseAllRefs(ctx context.Context, kind, refID string) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM cas_refs WHERE kind = ? AND ref_id = ?`, kind, refID)
+	if err != nil {
+		return 0, fmt.Errorf("cas: release all refs: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("cas: release all refs rows: %w", err)
+	}
+	return n, nil
+}
+
 // RefCount is the number of live references to h.
 func (s *Store) RefCount(ctx context.Context, h Hash) (int, error) {
 	hh, err := ParseHash(string(h))

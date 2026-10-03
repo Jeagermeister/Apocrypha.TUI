@@ -130,6 +130,10 @@ type Deps struct {
 	GC func(ctx context.Context) error
 	// GCInterval defaults to DefaultGCInterval (2 min — MAIN:58).
 	GCInterval time.Duration
+	// CommitHooks run inside the apply revision after the core
+	// bookkeeping — the domain wires Loadout.LastAppliedDateTime stamping
+	// here (MAIN:546 stamps it in the same tx). Loadout-mode applies only.
+	CommitHooks []func(ctx context.Context, jtx *journal.Tx, loadoutID int64) error
 	// Concurrency bounds the indexer's hashing workers (default NumCPU).
 	Concurrency int
 	// MaxBackupSize caps per-sync CAS backups (default 5 GB — MAIN:48).
@@ -168,6 +172,7 @@ type Executor struct {
 	gc             *gcRunner
 	concurrency    int
 	maxBackupSize  int64
+	commitHooks    []func(ctx context.Context, jtx *journal.Tx, loadoutID int64) error
 }
 
 // New validates deps and applies defaults.
@@ -225,6 +230,7 @@ func New(deps Deps) (*Executor, error) {
 		gc:             newGCRunner(deps.GCInterval, deps.GC),
 		concurrency:    concurrency,
 		maxBackupSize:  maxBackup,
+		commitHooks:    deps.CommitHooks,
 	}, nil
 }
 

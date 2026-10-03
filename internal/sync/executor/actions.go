@@ -34,9 +34,9 @@ const (
 // MaximumBackupSize = Size.GB * 5).
 const DefaultMaxBackupSize int64 = 5 << 30
 
-// refKindGameBackup pins game-file backups against GC — the GameBackedUpFile
+// RefKindGameBackup pins game-file backups against GC — the GameBackedUpFile
 // datom analog (MAIN:1426-1435).
-const refKindGameBackup = "game_backup"
+const RefKindGameBackup = "game_backup"
 
 // executableExts get chmod +x after extraction on Unix (spec: MAIN:919-930 —
 // the exact C# list; "" covers extensionless Unix executables).
@@ -130,7 +130,19 @@ func (e *Executor) runActions(ctx context.Context, label string, req Request, tr
 		// (MAIN:888-916, :967-977) which DiffToDisk/ShouldSynchronize read
 		// (SynchronizerService.cs:51-63) — a stale pre-apply scan would
 		// make the diff preview lie about freshly extracted files.
-		return e.diskState.SaveReplaceTx(ctx, jtx.SQL(), e.installationID, rows)
+		if err := e.diskState.SaveReplaceTx(ctx, jtx.SQL(), e.installationID, rows); err != nil {
+			return err
+		}
+		// domain commit hooks (Loadout.LastAppliedDateTime — MAIN:546);
+		// loadout-mode applies only (reset has no loadout to stamp)
+		if mode == modeLoadout {
+			for _, hook := range e.commitHooks {
+				if err := hook(ctx, jtx, req.LoadoutID); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -236,7 +248,7 @@ func (rc *runContext) phaseBackup() error {
 			return fmt.Errorf("%w: %s indexed as %s but hashed %s — retry the sync",
 				ErrFileChangedDuringSync, c.node.Path, c.node.Disk.Hash, h)
 		}
-		if err := e.cas.AddRefTx(rc.ctx, rc.jtx.SQL(), h, refKindGameBackup, strconv.FormatInt(e.installationID, 10)); err != nil {
+		if err := e.cas.AddRefTx(rc.ctx, rc.jtx.SQL(), h, RefKindGameBackup, strconv.FormatInt(e.installationID, 10)); err != nil {
 			return fmt.Errorf("executor: pin backup %s: %w", c.node.Path, err)
 		}
 		rc.report.BackedUp++

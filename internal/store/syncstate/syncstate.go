@@ -176,6 +176,27 @@ func (s *Store) ClearSwitchMarker(ctx context.Context, installationID int64) err
 	return nil
 }
 
+// DeleteInstallation clears all of an installation's bookkeeping — markers
+// and applied snapshot (the UnManage retraction of the metadata tx pointers,
+// LoadoutManager.cs:355-380).
+func (s *Store) DeleteInstallation(ctx context.Context, installationID int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("syncstate: delete begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sync_state WHERE installation_id = ?`, installationID); err != nil {
+		return fmt.Errorf("syncstate: delete markers: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM applied_state WHERE installation_id = ?`, installationID); err != nil {
+		return fmt.Errorf("syncstate: delete applied: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("syncstate: delete commit: %w", err)
+	}
+	return nil
+}
+
 // LoadApplied returns the applied-state snapshot (previously applied disk
 // state), sorted by (lowercase) path.
 func (s *Store) LoadApplied(ctx context.Context, installationID int64) ([]diskstate.Row, error) {
