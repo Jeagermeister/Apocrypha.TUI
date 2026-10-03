@@ -125,3 +125,54 @@ func TestClearSwitchMarker(t *testing.T) {
 		t.Errorf("clear on unknown installation: %v", err)
 	}
 }
+
+func TestRollbackAppliedAfter(t *testing.T) {
+	// the revert companion: rows written by reverted revisions disappear so
+	// the next sync re-evaluates those files from scratch (Services.
+	// RevertLoadout semantics — C# rewinds the LastSynced marker datom and
+	// the prev side follows)
+	ctx := context.Background()
+	d := openDB(t)
+	s := New(d.SQL())
+	j, err := journal.New(d.SQL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// rev 1: applied {old.txt}; rev 2: applied {old.txt, new.txt}
+	rev1, err := j.Revise(ctx, "apply 1", func(tx *journal.Tx) error {
+		return s.CommitSync(ctx, tx.SQL(), 1, 5, tx.ID(), []diskstate.Row{
+			{Path: "old.txt", SHA256: "aa", Size: 1, MtimeNs: 10},
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.Revise(ctx, "apply 2", func(tx *journal.Tx) error {
+		return s.CommitSync(ctx, tx.SQL(), 1, 5, tx.ID(), []diskstate.Row{
+			{Path: "old.txt", SHA256: "aa", Size: 1, MtimeNs: 10},
+			{Path: "new.txt", SHA256: "bb", Size: 2, MtimeNs: 20},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.RollbackAppliedAfter(ctx, 1, rev1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		// CommitSync replaces wholesale and stamps EVERY row with the commit
+		// rev — so both rows carry rev2 > rev1 and both drop. The next scan
+		// + apply restores the accurate snapshot (convergence documented on
+		// RollbackAppliedAfter).
+		t.Errorf("rolled back %d rows, want 2 (rev2 rewrote the whole snapshot)", n)
+	}
+	rows, _ := s.LoadApplied(ctx, 1)
+	if len(rows) != 0 {
+		t.Errorf("applied after rollback = %+v, want empty", rows)
+	}
+	// rolling back with rev = head drops nothing new
+	n, err = s.RollbackAppliedAfter(ctx, 1, rev1+100)
+	if err != nil || n != 0 {
+		t.Errorf("no-op rollback = %d, %v", n, err)
+	}
+}

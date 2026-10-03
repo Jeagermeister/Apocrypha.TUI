@@ -156,3 +156,14 @@ func BySteamAppID(appID int) *Game {
 	}
 	return nil
 }
+
+// ByGameID resolves a registry definition by its stable string id (e.g.
+// "CreationEngine.SkyrimSE" — the games.id column), or nil when unknown.
+func ByGameID(gameID string) *Game {
+	for i := range registry {
+		if registry[i].ID == gameID {
+			return &registry[i]
+		}
+	}
+	return nil
+}

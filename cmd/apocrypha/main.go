@@ -42,6 +42,7 @@ func newRootCmd() *cobra.Command {
 	}
 	root.AddCommand(newStatusCmd())
 	root.AddCommand(newGameCmd())
+	root.AddCommand(newLoadoutCmd())
 	// D16: stable machine-readable output — the G1 gate harness asserts on
 	// JSON, never prose.
 	root.PersistentFlags().BoolVar(&jsonOutput, "json", false,

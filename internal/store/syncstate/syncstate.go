@@ -176,6 +176,32 @@ func (s *Store) DeleteInstallation(ctx context.Context, installationID int64) er
 	return nil
 }
 
+// RollbackAppliedAfter removes applied-state rows written by revisions
+// after `rev` — the revert companion to CommitSync. Journal revert rewinds
+// the loadout entities; this rewinds the snapshot side so the next sync
+// sees reverted-ingest files as new (Axx → re-ingest, matching C# where the
+// LastSyncedLoadoutTransaction marker itself is a reverted datom and the
+// prev side rewinds with it). Rows rewritten by later syncs lose their
+// older provenance (no history is kept) — convergence: the next scan+apply
+// restores the accurate snapshot. Returns the number of rows dropped.
+//
+// Not atomic with journal.Revert (which owns its transaction): a crash
+// between the two leaves applied rows for reverted syncs — the degradation
+// is a quiet AAA instead of a re-ingest, never data loss (deletes always
+// back up first).
+func (s *Store) RollbackAppliedAfter(ctx context.Context, installationID, rev int64) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM applied_state WHERE installation_id = ? AND scanned_rev > ?`, installationID, rev)
+	if err != nil {
+		return 0, fmt.Errorf("syncstate: rollback applied: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("syncstate: rollback applied rows: %w", err)
+	}
+	return n, nil
+}
+
 // LoadApplied returns the applied-state snapshot (previously applied disk
 // state), sorted by (lowercase) path.
 func (s *Store) LoadApplied(ctx context.Context, installationID int64) ([]diskstate.Row, error) {

@@ -4,15 +4,19 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strconv"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
 )
 
@@ -22,7 +26,7 @@ func newGameCmd() *cobra.Command {
 		Use:   "game",
 		Short: "Inspect and manage detected game installations",
 	}
-	cmd.AddCommand(newGameListCmd())
+	cmd.AddCommand(newGameListCmd(), newGameManageCmd(), newGameUnmanageCmd())
 	return cmd
 }
 
@@ -127,5 +131,123 @@ func newGameListCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&steamRoot, "steam-root", "",
 		"detect from a specific Steam root instead of system discovery (fixtures, live-lane testing)")
+	return cmd
+}
+
+// manageResult is the stable JSON contract of `game manage`.
+type manageResult struct {
+	InstallationID int64  `json:"installation_id"`
+	GameID         string `json:"game_id"`
+	LoadoutID      int64  `json:"loadout_id"`
+	LoadoutName    string `json:"loadout_name"`
+	ShortName      string `json:"short_name"`
+	SyncRequested  bool   `json:"sync_requested"`
+}
+
+func newGameManageCmd() *cobra.Command {
+	var steamRoot, name string
+	var noSync bool
+	cmd := &cobra.Command{
+		Use:   "manage <appid>",
+		Short: "Promote a detected installation to managed and create its first loadout",
+		Long: "Detects the app, persists the installation, and creates the initial loadout.\n" +
+			"Unless --no-sync, the first loadout applies immediately (ingesting the game\n" +
+			"folder — LoadoutManager.cs:133-138). Wave-1 supported: SkyrimSE (489830),\n" +
+			"Fallout 4 (377160).",
+		Args: cobra.ExactArgs(1),
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
+			appid := args[0]
+			var (
+				installs []game.Installation
+				err      error
+			)
+			if steamRoot != "" {
+				installs, err = detect.DetectFromRoot(steamRoot)
+			} else {
+				installs, err = detect.MustDetect()
+			}
+			if err != nil {
+				return fmt.Errorf("game manage: %w", err)
+			}
+			var target *game.Installation
+			for i := range installs {
+				if installs[i].StoreID == appid {
+					target = &installs[i]
+					break
+				}
+			}
+			if target == nil {
+				return fmt.Errorf("game manage: no detected installation with appid %s — see `apocrypha game list`", appid)
+			}
+			if target.Game == nil {
+				return fmt.Errorf("game manage: %q (appid %s) is not a supported game yet (wave 1: SkyrimSE 489830, Fallout 4 377160 — D9)", target.Name, appid)
+			}
+			installationID, err := svc.Games.Manage(ctx, *target, target.Game)
+			if err != nil {
+				return err
+			}
+			var l loadout.Loadout
+			if noSync {
+				l, err = svc.Loadouts.Create(ctx, installationID, name)
+			} else {
+				l, err = svc.Manager.CreateLoadout(ctx, installationID, name)
+			}
+			if err != nil {
+				return fmt.Errorf("game manage: installation %d registered, but loadout creation failed: %w", installationID, err)
+			}
+			res := manageResult{
+				InstallationID: installationID, GameID: target.Game.ID,
+				LoadoutID: l.ID, LoadoutName: l.Name, ShortName: l.ShortName,
+				SyncRequested: !noSync,
+			}
+			if jsonOutput {
+				return renderJSON(out, res)
+			}
+			fmt.Fprintf(out, "managing %q as installation %d; created loadout %d (%q)\n",
+				target.Name, installationID, l.ID, l.Name)
+			if !noSync {
+				fmt.Fprintln(out, "initial loadout applied (game folder indexed)")
+			}
+			return nil
+		}),
+	}
+	cmd.Flags().StringVar(&steamRoot, "steam-root", "", "detect from a specific Steam root (fixtures, live-lane testing)")
+	cmd.Flags().StringVar(&name, "name", "", "first loadout's name (default: \"Loadout A\")")
+	cmd.Flags().BoolVar(&noSync, "no-sync", false, "create the loadout without applying it")
+	return cmd
+}
+
+func newGameUnmanageCmd() *cobra.Command {
+	var keepFiles, gc bool
+	cmd := &cobra.Command{
+		Use:   "unmanage <installation-id|appid>",
+		Short: "Stop managing an installation (deactivate, delete loadouts, release pins)",
+		Long: "The UnManage flow (LoadoutManager.cs:326-385): deactivate (sync + reset to\n" +
+			"vanilla unless --keep-files), delete every loadout, retract sync/disk state,\n" +
+			"release the game-backup CAS pins, drop the installation row. Backed-up\n" +
+			"content stays in the CAS until GC (--gc runs it now).",
+		Args: cobra.ExactArgs(1),
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
+			inst, err := resolveInstallation(ctx, svc, args[0])
+			if err != nil {
+				return err
+			}
+			if err := svc.Manager.Unmanage(ctx, inst.ID, gcModeOf(gc), !keepFiles); err != nil {
+				return err
+			}
+			if jsonOutput {
+				return renderJSON(out, map[string]any{
+					"unmanaged": inst.ID, "cleaned_game_folder": !keepFiles, "gc": gc,
+				})
+			}
+			fmt.Fprintf(out, "unmanaged installation %d (%s)\n", inst.ID, inst.Name)
+			if !keepFiles {
+				fmt.Fprintln(out, "game folder reset toward vanilla (deployed/ingested files removed, backups kept in the CAS)")
+			}
+			return nil
+		}),
+	}
+	cmd.Flags().BoolVar(&keepFiles, "keep-files", false, "leave the game folder as-is (skip deactivate/reset)")
+	cmd.Flags().BoolVar(&gc, "gc", false, "run store garbage collection afterwards")
 	return cmd
 }

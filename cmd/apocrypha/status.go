@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -66,6 +67,41 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 	fmt.Fprintf(out, "cas blobs:     %d (%s on disk)\n", blobs, humanBytes(blobBytes))
 	fmt.Fprintf(out, "jobs live:     %d\n", len(a.Jobs.Jobs()))
 
+	// managed state (Phase 1.6): installations, their loadouts and sync
+	// markers — the headless mirror of the TUI status line
+	svc := app.NewServices(a)
+	insts, err := svc.Games.List(ctx)
+	if err != nil {
+		return err
+	}
+	type installationStatus struct {
+		ID             int64  `json:"id"`
+		GameID         string `json:"game_id"`
+		Name           string `json:"name"`
+		Path           string `json:"path"`
+		ActiveLoadout  *int64 `json:"active_loadout,omitempty"`
+		SwitchMarker   *int64 `json:"switch_marker,omitempty"`
+		Loadouts       int    `json:"loadouts"`
+		DiskStateFiles int64  `json:"disk_state_files"`
+	}
+	statuses := make([]installationStatus, 0, len(insts))
+	for _, inst := range insts {
+		st := installationStatus{
+			ID: inst.ID, GameID: inst.GameID, Name: inst.Name, Path: inst.Path,
+		}
+		if mark, err := svc.SyncState.Get(ctx, inst.ID); err == nil {
+			st.ActiveLoadout = mark.LastSyncedLoadoutID
+			st.SwitchMarker = mark.SwitchInProgressLoadoutID
+		}
+		if loadouts, err := svc.Loadouts.ListVisible(ctx, inst.ID); err == nil {
+			st.Loadouts = len(loadouts)
+		}
+		if n, err := svc.DiskState.Count(ctx, inst.ID); err == nil {
+			st.DiskStateFiles = n
+		}
+		statuses = append(statuses, st)
+	}
+
 	if showFingerprint {
 		fp, err := a.DB.Fingerprint(ctx)
 		if err != nil {
@@ -73,6 +109,37 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 		}
 		fmt.Fprintln(out, "--- schema fingerprint ---")
 		fmt.Fprint(out, fp)
+	}
+
+	if jsonOutput {
+		return renderJSON(out, map[string]any{
+			"config_file":   cfg.File,
+			"data_dir":      cfg.Paths.DataDir,
+			"state_dir":     cfg.Paths.StateDir,
+			"log_level":     cfg.Settings.LogLevel,
+			"datastore":     a.DB.Path(),
+			"schema":        a.DB.SchemaVersion(),
+			"version":       app.Version,
+			"revisions":     revisions,
+			"cas_refs":      refs,
+			"cas_blobs":     blobs,
+			"cas_bytes":     blobBytes,
+			"jobs_live":     len(a.Jobs.Jobs()),
+			"installations": statuses,
+		})
+	}
+	fmt.Fprintf(out, "managed games: %d\n", len(statuses))
+	for _, st := range statuses {
+		active := "-"
+		if st.ActiveLoadout != nil {
+			active = strconv.FormatInt(*st.ActiveLoadout, 10)
+		}
+		marker := ""
+		if st.SwitchMarker != nil {
+			marker = fmt.Sprintf(" SWITCH-INTERRUPTED(loadout %d)", *st.SwitchMarker)
+		}
+		fmt.Fprintf(out, "  [%d] %s — %s (loadouts: %d, active: %s, indexed files: %d)%s\n",
+			st.ID, st.Name, st.GameID, st.Loadouts, active, st.DiskStateFiles, marker)
 	}
 	return nil
 }
