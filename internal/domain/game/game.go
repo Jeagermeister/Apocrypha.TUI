@@ -104,9 +104,23 @@ type Installation struct {
 	SizeOnDisk uint64
 }
 
-// registry holds the Wave-1 supported games (D9). Wave 2 (Stardew, Cyberpunk,
-// BG3, Bannerlord) is appended post-v0.1 per demand (D9); the BepInEx family
-// arrives data-driven from assets/bepinex/ecosystem-schema.json in Phase 3.
+// registry holds the supported-game definitions. D9 originally made
+// Bethesda wave 1; D17 (2026-10-03, owner-directed) pivoted the roadmap
+// focus to games WITHOUT built-in mod management — the Bethesda entries
+// stay (module code, tests and fixtures are built around them, and
+// managing them is harmless) but no longer drive priorities.
+//
+// D17 focus games: Cyberpunk 2077, No Man's Sky, Mount & Blade II:
+// Bannerlord, Subnautica. All register with their true module family;
+// `generic` means "no game-specific intrinsic files or ignored-archive
+// rules yet" — the indexer no-ops for it (indexer.ModuleIndexFilter),
+// so manage/sync/launch all work today. Nexus ids verified against
+// nexusmods.com tile URLs (images/games/v2/<id>/tile.jpg) 2026-10-03.
+//
+// PrimaryFile values for the D17 games are best-known paths — NONE of
+// them is installed on the dev machine yet; verify against a real install
+// when 1.7/G1 picks its target (the exe-in-use probe tolerates absence:
+// missing file ⇒ not in use).
 var registry = []Game{
 	{
 		ID:          "CreationEngine.SkyrimSE", // spec: SkyrimSE.cs:30
@@ -123,6 +137,59 @@ var registry = []Game{
 		Module:      ModuleBethesda,
 		SteamAppIDs: []int{377160},  // spec: Fallout4.cs:36
 		PrimaryFile: "Fallout4.exe", // spec: Fallout4.cs:107
+	},
+	{
+		// D17: REDengine 4. Future module work: REDmod load-order variety
+		// (SortOrder.cs:37-40 cites RedMod as the canonical example) and
+		// the `archive/pc/mod` loose-archive convention. Upstream NMA's
+		// Cyberpunk support was still "in development" at fork time
+		// (nexus-mods.github.io/NexusMods.App/users/games/Cyberpunk2077).
+		ID:          "RedEngine.Cyberpunk2077",
+		DisplayName: "Cyberpunk 2077",
+		NexusGameID: 3333, // verified: nexusmods.com/games/cyberpunk2077 tile
+		Module:      ModuleGeneric,
+		SteamAppIDs: []int{1091500},
+		PrimaryFile: "bin/x64/Cyberpunk2077.exe", // verify against install (D17 note)
+	},
+	{
+		// D17: Hello Games proprietary engine. Future module work: the
+		// post-5.50 loose-file mod convention — mods live in
+		// `GAMEDATA/MODS/` (the root MODS/ and GAMEDATA/PCBANKS/MODS/
+		// folders are DEPRECATED traps that silently load nothing —
+		// nexusmods.com/nomanssky/articles/120).
+		ID:          "HelloGames.NoMansSky",
+		DisplayName: "No Man's Sky",
+		NexusGameID: 1634, // verified: nexusmods.com/games/nomanssky tile
+		Module:      ModuleGeneric,
+		SteamAppIDs: []int{275850},
+		PrimaryFile: "Binaries/NMS.exe", // exe lives in Binaries/ (verify per D17 note)
+	},
+	{
+		// D17: TaleWorlds native engine, .NET-based; BLSE extends modding.
+		// Upstream reference: nexus-mods.github.io/NexusMods.App/developers/
+		// games/0004-MountAndBlade2Bannerlord (Steam 261550, GOG
+		// 1802539526/1564781494, "Modding is supported out of the box" —
+		// its launcher has basic built-in mod ordering; owner accepted it
+		// as a partial exception to the no-built-in-manager criterion).
+		ID:          "TaleWorlds.Bannerlord",
+		DisplayName: "Mount & Blade II: Bannerlord",
+		NexusGameID: 3174, // verified: nexusmods.com/games/mountandblade2bannerlord tile
+		Module:      ModuleGeneric,
+		SteamAppIDs: []int{261550},                                                     // spec: NMA dev docs 0004-MountAndBlade2Bannerlord
+		PrimaryFile: "bin/Win64_Shipping_Client/TaleWorlds.MountAndBlade.Launcher.exe", // verify per D17 note
+	},
+	{
+		// D17: Unity → BepInEx family. Confirmed member of the r2mm
+		// ecosystem schema (spec: Games.BepInEx/Assets/ecosystem-schema.json
+		// key "subnautica"; Below Zero listed separately) — the Phase-3
+		// data-driven BepInEx pipeline covers it, incl. ror2mm:// handoff.
+		// Native Linux build exists; detection annotates TargetOS per app.
+		ID:          "Unity.Subnautica",
+		DisplayName: "Subnautica",
+		NexusGameID: 1155, // verified: nexusmods.com/games/subnautica tile
+		Module:      ModuleBepInEx,
+		SteamAppIDs: []int{264710},
+		PrimaryFile: "Subnautica.exe", // verify per D17 note
 	},
 }
 
