@@ -14,21 +14,45 @@ all: build
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/apocrypha
 
-# Install the binary to $(PREFIX)/bin (default ~/.local/bin — no sudo needed).
-# The early "just run `apocrypha` from anywhere" path; packaged artifacts
-# (AppImage/.deb/desktop entry) land in plan task 2.7 / 7.3.
+# Install the binary + launcher + freedesktop icon/desktop entry under
+# $(PREFIX) (default ~/.local — no sudo needed). The hicolor tree + .desktop
+# make it appear in GNOME/KDE/XFCE launchers and docks; packaged AppImage/.deb
+# artifacts land in plan task 2.7 / 7.3.
 PREFIX ?= $(HOME)/.local
 BINDIR := $(PREFIX)/bin
+APPDIR := $(PREFIX)/share/applications
+ICONDIR := $(PREFIX)/share/icons/hicolor
+ICON_SIZES := 16 22 24 32 48 64 128 256 512
+ICON_SIZES_2X := 22 24 32 48 64
 
 install: build
 	install -d "$(BINDIR)"
 	install -m 0755 bin/$(BINARY) "$(BINDIR)/$(BINARY)"
-	@echo "installed $(BINDIR)/$(BINARY)"
+	install -m 0755 scripts/apocrypha-launch.sh "$(BINDIR)/apocrypha-launch"
+	@for s in $(ICON_SIZES); do \
+		install -Dm0644 "assets/icons/hicolor/$${s}x$${s}/apps/apocrypha.png" \
+			"$(ICONDIR)/$${s}x$${s}/apps/apocrypha.png"; \
+	done
+	@for s in $(ICON_SIZES_2X); do \
+		install -Dm0644 "assets/icons/hicolor/$${s}x$${s}@2/apps/apocrypha.png" \
+			"$(ICONDIR)/$${s}x$${s}@2/apps/apocrypha.png"; \
+	done
+	install -d "$(APPDIR)"
+	@sed -e 's|^Exec=.*|Exec=$(BINDIR)/apocrypha-launch|' \
+		-e 's|^TryExec=.*|TryExec=$(BINDIR)/$(BINARY)|' \
+		"assets/applications/apocrypha.desktop" > "$(APPDIR)/apocrypha.desktop"
+	@update-desktop-database "$(APPDIR)" >/dev/null 2>&1 || true
+	@gtk-update-icon-cache -q -t "$(ICONDIR)" >/dev/null 2>&1 || true
+	@echo "installed $(BINDIR)/$(BINARY) + apocrypha-launch"
+	@echo "installed icons under $(ICONDIR) and $(APPDIR)/apocrypha.desktop"
 	@case ":$$PATH:" in *":$(BINDIR):"*) ;; *) printf 'note: %s is not on your PATH — add it, e.g.\n    export PATH="%s:$$PATH"\n' "$(BINDIR)" "$(BINDIR)" ;; esac
 
 uninstall:
-	rm -f "$(BINDIR)/$(BINARY)"
-	@echo "removed $(BINDIR)/$(BINARY)"
+	rm -f "$(BINDIR)/$(BINARY)" "$(BINDIR)/apocrypha-launch" "$(APPDIR)/apocrypha.desktop"
+	@for s in $(ICON_SIZES); do rm -f "$(ICONDIR)/$${s}x$${s}/apps/apocrypha.png"; done
+	@for s in $(ICON_SIZES_2X); do rm -f "$(ICONDIR)/$${s}x$${s}@2/apps/apocrypha.png"; done
+	@update-desktop-database "$(APPDIR)" >/dev/null 2>&1 || true
+	@echo "removed apocrypha (binary, launcher, desktop entry, icons)"
 
 # G1 gate: scripted headless walkthrough on a real Steam game.
 # Env: G1_APPID (default 264710 Subnautica), G1_SKIP_LAUNCH=1 (dry pass),

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Apocrypha
+GenericName=Mod Manager
+Comment=Terminal-native mod manager for Linux
+Exec=apocrypha-launch
+TryExec=apocrypha
+Icon=apocrypha
+Terminal=false
+StartupWMClass=Apocrypha
+StartupNotify=true
+Categories=Game;
+Keywords=mod;mods;mod manager;loadout;skyrim;fallout;bannerlord;subnautica;nexus;
