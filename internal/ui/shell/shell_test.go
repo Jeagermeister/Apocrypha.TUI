@@ -11,6 +11,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // ---------- fake screen ----------
@@ -368,4 +370,32 @@ func TestShellQuitsAtRoot(t *testing.T) {
 	if !isQuit(s.onKey(keyRune('q'))) {
 		t.Fatal("q at the root should quit")
 	}
+}
+
+// TestShellFullBleedFrame — a truecolor theme paints every row to the exact
+// width (the D-UI-7 full-bleed pass), keeping the frame contract.
+func TestShellFullBleedFrame(t *testing.T) {
+	root := &fakeScreen{title: "Home", summary: "sum", hints: []Hint{{"enter", "open"}}}
+	s := New(root, ShellOptions{Theme: theme.New(theme.Dracula, theme.Standard)})
+	s.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	lines := strings.Split(s.Frame(), "\n")
+	if len(lines) != 30 {
+		t.Fatalf("rows = %d, want 30", len(lines))
+	}
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "\x1b[48;2;") {
+			t.Fatalf("row %d is not fully painted: %q", i, l)
+		}
+		if got := lipgloss.Width(ansi.Strip(l)); got != 118 {
+			t.Fatalf("row %d stripped width = %d, want 118", i, got)
+		}
+	}
+}
+
+// TestShellCompactDensityFrame — compact omits the rule row but keeps the frame.
+func TestShellCompactDensityFrame(t *testing.T) {
+	root := &fakeScreen{title: "Home", summary: "sum", hints: []Hint{{"enter", "open"}}}
+	s := New(root, ShellOptions{Theme: theme.New(theme.Dark, theme.Compact)})
+	s.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	frameRows(t, s.Frame(), 100, 30)
 }

@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // ShellOptions configures a Shell.
@@ -16,6 +18,7 @@ type ShellOptions struct {
 	Bus      *Bus
 	Status   []Segment
 	Commands []Command
+	Theme    *theme.Theme
 }
 
 // Shell is the root Bubble Tea model: screen stack + persistent chrome
@@ -38,6 +41,8 @@ type Shell struct {
 	dialogResult *Result
 	lastCommand  string
 
+	theme *theme.Theme
+
 	width, height int
 }
 
@@ -51,6 +56,10 @@ func New(root Screen, opts ShellOptions) *Shell {
 	}
 	ch, cancel := bus.Subscribe()
 	_ = cancel // lifetime = process; the bus is never closed
+	th := opts.Theme
+	if th == nil {
+		th = theme.New(theme.Dark, theme.Standard)
+	}
 	return &Shell{
 		stack:    NewStack(root),
 		bus:      bus,
@@ -58,6 +67,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		km:       globalKeymap(),
 		status:   opts.Status,
 		commands: opts.Commands,
+		theme:    th,
 		width:    80,
 		height:   24,
 	}
@@ -195,21 +205,24 @@ func waitForEvent(ch chan Event) tea.Cmd {
 	return func() tea.Msg { return eventMsg(<-ch) }
 }
 
-// Frame renders the whole UI (exactly height rows, each ≤ width cells).
+// Frame renders the whole UI (exactly height rows, each ≤ width cells). The
+// full-bleed paint pass runs last (no-op for the terminal-background palette).
 func (s *Shell) Frame() string {
 	w, h := s.width, s.height
 	if w < 80 || h < 24 {
 		return tooSmall(w, h)
 	}
-	bodyH := h - 4
+	t := s.theme
+	bodyH := h - t.HeaderLines - t.RuleLines - 2
 	body := s.bodyRegion(w, bodyH)
 
-	lines := []string{s.topBar(w), clip(strings.Repeat("─", w), w)}
+	lines := []string{s.topBar(w)}
+	if t.RuleLines > 0 {
+		lines = append(lines, t.Rule.Render(clip(strings.Repeat("─", w), w)))
+	}
 	lines = append(lines, strings.Split(body, "\n")...)
-	lines = append(lines,
-		padRight(RenderStatus(w, s.statusSegments()), w),
-		RenderCmdBar(w, s.stack.Top().Hints()),
-	)
+	statusRow := len(lines)
+	lines = append(lines, s.statusLine(w), s.cmdLine(w))
 
 	out := make([]string, 0, h)
 	for _, l := range lines {
@@ -221,7 +234,7 @@ func (s *Shell) Frame() string {
 	for len(out) < h {
 		out = append(out, "")
 	}
-	return strings.Join(out, "\n")
+	return t.Paint(strings.Join(out, "\n"), w, statusRow)
 }
 
 func (s *Shell) bodyRegion(w, h int) string {
@@ -239,9 +252,34 @@ func (s *Shell) bodyRegion(w, h int) string {
 }
 
 func (s *Shell) topBar(w int) string {
-	left := "Apocrypha   " + s.stack.Breadcrumb()
-	right := s.stack.Top().Summary()
+	left := s.theme.AppTitle.Render("Apocrypha") + "   " + s.breadcrumbStyled()
+	right := s.theme.HeaderMeta.Render(s.stack.Top().Summary())
 	return padBetween(left, right, w)
+}
+
+// breadcrumbStyled renders the stack titles, the active one emphasized.
+func (s *Shell) breadcrumbStyled() string {
+	scr := s.stack.screens
+	parts := make([]string, len(scr))
+	for i, x := range scr {
+		if i == len(scr)-1 {
+			parts[i] = s.theme.CrumbCur.Render(x.Title())
+		} else {
+			parts[i] = s.theme.CrumbDim.Render(x.Title())
+		}
+	}
+	return strings.Join(parts, s.theme.CrumbDim.Render(" ▸ "))
+}
+
+// statusLine renders the status row with the toast/jobs/… segments plus the
+// look indicator (D-UI-3 rightmost).
+func (s *Shell) statusLine(w int) string {
+	segs := append(s.statusSegments(), Segment{Prio: PrioLook, Text: s.theme.LookLabel()})
+	return padRight(s.theme.StatusBar.Render(RenderStatus(w, segs)), w)
+}
+
+func (s *Shell) cmdLine(w int) string {
+	return s.theme.CmdBar.Render(RenderCmdBar(w, s.stack.Top().Hints()))
 }
 
 func (s *Shell) statusSegments() []Segment {
