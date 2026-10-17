@@ -24,6 +24,8 @@
 #   G1_SKIP_LAUNCH  1 = skip the interactive launch step (exit criterion pending)
 #   G1_STEAM_ROOT   detect from a specific Steam root (fixtures/self-test only)
 #   G1_MIN_FILES    minimum indexed files for a "real game" (default 1000)
+#   G1_MIN_BYTES    OR minimum indexed bytes (default 500 MB) — pak-heavy games
+#                   (No Man's Sky: 33 GB in 145 .pak files) trip a files-only test
 #   APOCRYPHA_BIN   binary to exercise                (default bin/apocrypha)
 #
 # Requirements: bash, python3, coreutils (GNU stat/date), Steam RUNNING for
@@ -40,6 +42,7 @@ DATA_ROOT="${G1_DATA:-/tmp/apocrypha-g1}"
 SKIP_LAUNCH="${G1_SKIP_LAUNCH:-0}"
 STEAM_ROOT="${G1_STEAM_ROOT:-}"
 MIN_FILES="${G1_MIN_FILES:-1000}"
+MIN_BYTES="${G1_MIN_BYTES:-500000000}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(dirname "$SCRIPT_DIR")"
@@ -191,7 +194,8 @@ jassert "baseline adopted: ZERO files ingested (no whole-game override ingest)" 
   "d['ingested'] == 0"
 jassert "nothing extracted/deleted/backed up on adoption" \
   "d['extracted'] == 0 and d['deleted'] == 0 and d['backed_up'] == 0"
-jassert "index saw a real game (>= ${MIN_FILES} files)" "d['index']['files'] >= ${MIN_FILES}"
+jassert "index saw a real game (>= ${MIN_FILES} files or >= ${MIN_BYTES} bytes)" \
+  "d['index']['files'] >= ${MIN_FILES} or d['index']['bytes'] >= ${MIN_BYTES}"
 log "- 📈 index: **$(jget "d['index']['files']") files, $(jget "d['index']['bytes']") bytes** in $(jget "d['elapsed_ms']") ms total ($(jget "d['index']['hashed']") hashed / $(jget "d['index']['reused']") reused)"
 
 # ---------------------------------------------------------------------------

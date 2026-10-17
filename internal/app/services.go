@@ -167,41 +167,44 @@ func (s *Services) baselineGameFiles(ctx context.Context, loadoutID int64) ([]ex
 // baseline yet, nothing ever applied (marker nil + applied empty) — i.e.
 // a pristine managed folder whose content is, by definition, the game.
 // The scan warms disk_state so the executor's own scan reuses every hash.
-// Returns the number of adopted files (0 = no adoption happened).
-func (s *Services) ensureBaseline(ctx context.Context, installationID int64) (int, error) {
+// Returns the number of adopted files (0 = no adoption happened) and the
+// adoption scan's stats — surfaced so the first sync's report reflects the
+// real cold index (see mergeAdoption).
+func (s *Services) ensureBaseline(ctx context.Context, installationID int64) (int, indexer.Stats, error) {
 	has, err := s.SyncState.HasBaseline(ctx, installationID)
 	if err != nil || has {
-		return 0, err
+		return 0, indexer.Stats{}, err
 	}
 	st, err := s.SyncState.Get(ctx, installationID)
 	if err != nil {
-		return 0, err
+		return 0, indexer.Stats{}, err
 	}
 	if st.LastSyncedLoadoutID != nil {
-		return 0, nil // already applied something — too late to adopt (rebaseline is explicit)
+		return 0, indexer.Stats{}, nil // already applied something — too late to adopt (rebaseline is explicit)
 	}
 	applied, err := s.SyncState.LoadApplied(ctx, installationID)
 	if err != nil {
-		return 0, err
+		return 0, indexer.Stats{}, err
 	}
 	if len(applied) > 0 {
-		return 0, nil
+		return 0, indexer.Stats{}, nil
 	}
 	return s.adoptBaseline(ctx, installationID)
 }
 
 // adoptBaseline scans the game folder and stores it as the baseline
-// (shared by ensureBaseline and the explicit Rebaseline verb).
-func (s *Services) adoptBaseline(ctx context.Context, installationID int64) (int, error) {
+// (shared by ensureBaseline and the explicit Rebaseline verb). It returns
+// the adopted file count and the scan stats (which carry their own Elapsed).
+func (s *Services) adoptBaseline(ctx context.Context, installationID int64) (int, indexer.Stats, error) {
 	inst, g, err := s.installationGame(ctx, installationID)
 	if err != nil {
-		return 0, err
+		return 0, indexer.Stats{}, err
 	}
 	// warm reuse from the persisted disk_state (incremental scan keys —
 	// the executor's scanDisk pattern)
 	prevRows, err := s.DiskState.Load(ctx, installationID)
 	if err != nil {
-		return 0, err
+		return 0, indexer.Stats{}, err
 	}
 	prevMap := make(map[string]indexer.Entry, len(prevRows))
 	for _, r := range prevRows {
@@ -214,15 +217,15 @@ func (s *Services) adoptBaseline(ctx context.Context, installationID int64) (int
 		Previous: prevMap,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("app: baseline scan: %w", err)
+		return 0, indexer.Stats{}, fmt.Errorf("app: baseline scan: %w", err)
 	}
 	if len(res.Errors) > 0 {
-		return 0, fmt.Errorf(
+		return 0, indexer.Stats{}, fmt.Errorf(
 			"app: baseline scan incomplete: %d file(s) unreadable (first: %s: %v) — refusing to adopt a partial game folder",
 			len(res.Errors), res.Errors[0].Path, res.Errors[0].Err)
 	}
 	if len(res.Entries) == 0 {
-		return 0, nil // empty folder — nothing to adopt, stays unbaselined
+		return 0, res.Stats, nil // empty folder — nothing to adopt, stays unbaselined
 	}
 	rows := make([]diskstate.Row, 0, len(res.Entries))
 	for _, en := range res.Entries {
@@ -231,7 +234,7 @@ func (s *Services) adoptBaseline(ctx context.Context, installationID int64) (int
 		})
 	}
 	if err := s.SyncState.SaveBaseline(ctx, installationID, rows); err != nil {
-		return 0, err
+		return 0, indexer.Stats{}, err
 	}
 	// seed applied == baseline: the adoption asserts disk == game files ==
 	// last-applied, so a mod deployed over a game file in the very first
@@ -240,14 +243,14 @@ func (s *Services) adoptBaseline(ctx context.Context, installationID int64) (int
 	// treat the game file as user data and let it WIN over the mod). C#
 	// reaches the same state via its first-loadout ingest + hashdb layer 0.
 	if err := s.SyncState.SaveApplied(ctx, installationID, rows); err != nil {
-		return 0, err
+		return 0, indexer.Stats{}, err
 	}
 	// warm the executor's next scan (same rows, mtime keys)
 	if err := s.DiskState.SaveReplace(ctx, installationID, rows); err != nil {
-		return 0, err
+		return 0, indexer.Stats{}, err
 	}
 	slog.Info("app: adopted game-folder baseline", "installation", installationID, "files", len(rows))
-	return len(rows), nil
+	return len(rows), res.Stats, nil
 }
 
 // Rebaseline re-adopts the current game folder as the baseline — the
@@ -261,7 +264,7 @@ func (s *Services) adoptBaseline(ctx context.Context, installationID int64) (int
 // while a loadout is applied — rebaseline after a reset (or accept that
 // deployed mods become part of the new baseline).
 func (s *Services) Rebaseline(ctx context.Context, installationID int64) (int, error) {
-	n, err := s.adoptBaseline(ctx, installationID) // SaveBaseline replaces wholesale
+	n, _, err := s.adoptBaseline(ctx, installationID) // SaveBaseline replaces wholesale
 	if err != nil {
 		return 0, err
 	}
@@ -440,7 +443,8 @@ func (s *Services) SyncLoadout(ctx context.Context, loadoutID int64) (*executor.
 	if !ok {
 		return nil, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
 	}
-	if _, err := s.ensureBaseline(ctx, l.InstallationID); err != nil {
+	adopted, adoptionStats, err := s.ensureBaseline(ctx, l.InstallationID)
+	if err != nil {
 		return nil, err
 	}
 	req, err := s.requestFor(ctx, loadoutID)
@@ -451,7 +455,12 @@ func (s *Services) SyncLoadout(ctx context.Context, loadoutID int64) (*executor.
 	if err != nil {
 		return nil, err
 	}
-	return ex.Synchronize(ctx, req)
+	rep, err := ex.Synchronize(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	mergeAdoption(rep, adopted, adoptionStats)
+	return rep, nil
 }
 
 // SwitchLoadout runs the pure A→B switch (`loadout switch`).
@@ -463,7 +472,8 @@ func (s *Services) SwitchLoadout(ctx context.Context, loadoutID int64) (*executo
 	if !ok {
 		return nil, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
 	}
-	if _, err := s.ensureBaseline(ctx, l.InstallationID); err != nil {
+	adopted, adoptionStats, err := s.ensureBaseline(ctx, l.InstallationID)
+	if err != nil {
 		return nil, err
 	}
 	req, err := s.requestFor(ctx, loadoutID)
@@ -474,7 +484,27 @@ func (s *Services) SwitchLoadout(ctx context.Context, loadoutID int64) (*executo
 	if err != nil {
 		return nil, err
 	}
-	return ex.SwitchTo(ctx, req)
+	rep, err := ex.SwitchTo(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	mergeAdoption(rep, adopted, adoptionStats)
+	return rep, nil
+}
+
+// mergeAdoption folds the baseline-adoption scan into the sync report so the
+// FIRST sync of a real game reports the work it actually did. Adoption is the
+// real cold index; the executor's own scanDisk then runs on the freshly warmed
+// disk_state and reuses every hash (reporting 0 hashed / all reused), so
+// without this the report understates both hashing and elapsed time on the
+// single most expensive sync a user ever runs. Adoption walks the same tree
+// with the same skip rule, so its stats describe the index faithfully.
+func mergeAdoption(rep *executor.Report, adopted int, stats indexer.Stats) {
+	if rep == nil || adopted == 0 {
+		return
+	}
+	rep.Index = stats
+	rep.Elapsed += stats.Elapsed
 }
 
 // ResetInstallation returns an installation to vanilla (`loadout reset`).

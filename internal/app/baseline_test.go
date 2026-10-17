@@ -217,6 +217,50 @@ func TestGameUpdateIngestsThenRebaseline(t *testing.T) {
 	}
 }
 
+// TestFirstSyncReportReflectsAdoptionScan — the first sync's report must
+// describe the work it actually did. Baseline adoption performs the real
+// cold index (hashes every file) and then warms disk_state, so the
+// executor's own scan (whose stats used to be the only ones reported)
+// reuses everything and the report showed hashed:0/all-reused on the single
+// most expensive sync a user ever runs. Services.mergeAdoption folds the
+// adoption scan in; this pins it.
+func TestFirstSyncReportReflectsAdoptionScan(t *testing.T) {
+	ctx := context.Background()
+	svc, gameDir, instID := launchFixture(t)
+
+	writeGameFile(t, gameDir, "Data/game.dat", "game content v1")
+	writeGameFile(t, gameDir, "engine.bin", "engine bytes")
+
+	l, err := svc.Loadouts.Create(ctx, instID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := svc.SyncLoadout(ctx, l.ID) // adopts the baseline
+	if err != nil {
+		t.Fatalf("first sync: %v", err)
+	}
+	// adoption IS the cold index: both files hashed, none reused
+	if rep.Index.Files != 2 || rep.Index.Hashed != 2 || rep.Index.Reused != 0 {
+		t.Errorf("first-sync index = %+v, want the adoption scan (2 files, 2 hashed, 0 reused)", rep.Index)
+	}
+	if rep.Index.BytesHashed == 0 {
+		t.Errorf("first-sync bytes_hashed = 0, want the adopted bytes counted (real cold index)")
+	}
+	if rep.Index.Elapsed <= 0 {
+		t.Errorf("first-sync index elapsed = %v, want the adoption scan's duration", rep.Index.Elapsed)
+	}
+
+	// second sync: no adoption — the executor scan reuses the warm state
+	rep2, err := svc.SyncLoadout(ctx, l.ID)
+	if err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	if rep2.Index.Hashed != 0 || rep2.Index.Reused != 2 {
+		t.Errorf("second-sync index = %+v, want warm reuse (0 hashed, 2 reused)", rep2.Index)
+	}
+}
+
 // TestNoAdoptionAfterFirstApply — adoption is first-sync-only: once
 // anything was applied, new external files are ingested as overrides
 // (never silently adopted as "game files"). The cmd lifecycle test pins

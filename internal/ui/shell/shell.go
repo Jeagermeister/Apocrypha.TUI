@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Apocrypha.TUI contributors
+
+package shell
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
+)
+
+// ShellOptions configures a Shell.
+type ShellOptions struct {
+	Bus      *Bus
+	Status   []Segment
+	Commands []Command
+	Theme    *theme.Theme
+}
+
+// Shell is the root Bubble Tea model: screen stack + persistent chrome
+// (top bar, status line, command bar) + the two modal primitives. It is the
+// only place that owns global key routing and the focus trap.
+type Shell struct {
+	stack *Stack
+	bus   *Bus
+	event chan Event
+	km    *Keymap
+
+	overlay OverlayHost
+	dialog  *Dialog
+
+	status   []Segment
+	toast    string
+	log      []Event
+	commands []Command
+
+	dialogResult *Result
+	lastCommand  string
+
+	theme *theme.Theme
+
+	width, height int
+}
+
+type eventMsg Event
+
+// New builds the shell around a root screen.
+func New(root Screen, opts ShellOptions) *Shell {
+	bus := opts.Bus
+	if bus == nil {
+		bus = NewBus(0)
+	}
+	ch, cancel := bus.Subscribe()
+	_ = cancel // lifetime = process; the bus is never closed
+	th := opts.Theme
+	if th == nil {
+		th = theme.New(theme.Dark, theme.Standard)
+	}
+	return &Shell{
+		stack:    NewStack(root),
+		bus:      bus,
+		event:    ch,
+		km:       globalKeymap(),
+		status:   opts.Status,
+		commands: opts.Commands,
+		theme:    th,
+		width:    80,
+		height:   24,
+	}
+}
+
+// Bus returns the shell's event bus (screens publish through it).
+func (s *Shell) Bus() *Bus { return s.bus }
+
+// Push activates a screen on top of the stack.
+func (s *Shell) Push(scr Screen) { s.stack.Push(scr) }
+
+// Stack exposes the screen stack (read-only use).
+func (s *Shell) Stack() *Stack { return s.stack }
+
+// OpenDialog shows a dialog (replacing any current one).
+func (s *Shell) OpenDialog(spec Spec) { s.dialog = NewDialog(spec) }
+
+// DialogResult returns the last closed dialog's result.
+func (s *Shell) DialogResult() (Result, bool) {
+	if s.dialogResult == nil {
+		return Result{}, false
+	}
+	return *s.dialogResult, true
+}
+
+// LastCommand returns the last palette command id that ran.
+func (s *Shell) LastCommand() string { return s.lastCommand }
+
+// Init implements tea.Model.
+func (s *Shell) Init() tea.Cmd { return waitForEvent(s.event) }
+
+// Update implements tea.Model.
+func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case eventMsg:
+		s.onEvent(Event(msg))
+		return s, waitForEvent(s.event)
+	case tea.WindowSizeMsg:
+		s.width, s.height = msg.Width, msg.Height
+		return s, s.stack.Update(msg)
+	case tea.KeyPressMsg:
+		return s, s.onKey(msg)
+	}
+	if s.dialog != nil {
+		s.dialog.Update(msg)
+		s.finishDialog()
+		return s, nil
+	}
+	if s.overlay.Active() {
+		return s, s.overlay.Update(msg)
+	}
+	return s, s.stack.Update(msg)
+}
+
+// View implements tea.Model (frame contract: exactly h rows ≤ w cells).
+func (s *Shell) View() tea.View {
+	v := tea.NewView(s.Frame())
+	v.AltScreen = true
+	return v
+}
+
+func (s *Shell) onKey(msg tea.KeyPressMsg) tea.Cmd {
+	// Focus trap: a dialog swallows every key — `q` can never quit through it.
+	if s.dialog != nil {
+		s.dialog.Update(msg)
+		s.finishDialog()
+		return nil
+	}
+	if s.overlay.Current() != nil {
+		cur := s.overlay.Current()
+		cmd := s.overlay.Update(msg)
+		s.onOverlayClosed(cur)
+		return cmd
+	}
+	if action, ok := s.km.Lookup(msg.String()); ok {
+		return s.do(action)
+	}
+	return s.stack.Update(msg)
+}
+
+func (s *Shell) do(action string) tea.Cmd {
+	switch action {
+	case ActionQuit:
+		return tea.Quit
+	case ActionBack:
+		s.stack.Pop() // no-op at the root
+	case ActionHelp:
+		s.overlay.Open(NewTextOverlay("Keys", s.keymapSheet()))
+	case ActionMessages:
+		s.overlay.Open(NewTextOverlay("Messages", s.logLines()))
+	case ActionJobs:
+		s.overlay.Open(NewTextOverlay("Jobs", []string{"(no active jobs)", "", "ctrl+J closes · pause/cancel land with 2.3"}))
+	case ActionPalette:
+		s.overlay.Open(NewPalette(s.commands))
+	case ActionSidebar:
+		// reserved for the D-UI-5 shape-C sidebar (2.4)
+	}
+	return nil
+}
+
+func (s *Shell) onOverlayClosed(o Overlay) {
+	pl, ok := o.(*Palette)
+	if !ok || !pl.Done() {
+		return
+	}
+	if id, chosen := pl.Chosen(); chosen {
+		s.lastCommand = id
+		s.bus.Publish(Event{Kind: "ui", Level: LevelInfo, Text: "command " + id})
+	}
+}
+
+func (s *Shell) finishDialog() {
+	if !s.dialog.Done() {
+		return
+	}
+	r := s.dialog.Result()
+	s.dialogResult = &r
+	level := LevelInfo
+	if r.Cancelled {
+		level = LevelWarn
+	}
+	s.bus.Publish(Event{Kind: "ui", Level: level, Text: "dialog " + r.ButtonID})
+	s.dialog = nil
+}
+
+func (s *Shell) onEvent(e Event) {
+	s.log = append(s.log, e)
+	if len(s.log) > 500 {
+		s.log = s.log[len(s.log)-500:]
+	}
+	s.toast = e.Text
+}
+
+func waitForEvent(ch chan Event) tea.Cmd {
+	return func() tea.Msg { return eventMsg(<-ch) }
+}
+
+// Frame renders the whole UI (exactly height rows, each ≤ width cells). The
+// full-bleed paint pass runs last (no-op for the terminal-background palette).
+func (s *Shell) Frame() string {
+	w, h := s.width, s.height
+	if w < 80 || h < 24 {
+		return tooSmall(w, h)
+	}
+	t := s.theme
+	bodyH := h - t.HeaderLines - t.RuleLines - 2
+	body := s.bodyRegion(w, bodyH)
+
+	lines := []string{s.topBar(w)}
+	if t.RuleLines > 0 {
+		lines = append(lines, t.Rule.Render(clip(strings.Repeat("─", w), w)))
+	}
+	lines = append(lines, strings.Split(body, "\n")...)
+	statusRow := len(lines)
+	lines = append(lines, s.statusLine(w), s.cmdLine(w))
+
+	out := make([]string, 0, h)
+	for _, l := range lines {
+		if len(out) == h {
+			break
+		}
+		out = append(out, clip(l, w))
+	}
+	for len(out) < h {
+		out = append(out, "")
+	}
+	return t.Paint(strings.Join(out, "\n"), w, statusRow)
+}
+
+func (s *Shell) bodyRegion(w, h int) string {
+	if h <= 0 {
+		return ""
+	}
+	if s.dialog != nil {
+		box := s.dialog.Box(w, h)
+		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, box)
+	}
+	if o := s.overlay.Current(); o != nil {
+		return padFrame(strings.Split(o.View(w, h), "\n"), w, h)
+	}
+	return padFrame(strings.Split(s.stack.Top().Body(w, h), "\n"), w, h)
+}
+
+func (s *Shell) topBar(w int) string {
+	left := s.theme.AppTitle.Render("Apocrypha") + "   " + s.breadcrumbStyled()
+	right := s.theme.HeaderMeta.Render(s.stack.Top().Summary())
+	return padBetween(left, right, w)
+}
+
+// breadcrumbStyled renders the stack titles, the active one emphasized.
+func (s *Shell) breadcrumbStyled() string {
+	scr := s.stack.screens
+	parts := make([]string, len(scr))
+	for i, x := range scr {
+		if i == len(scr)-1 {
+			parts[i] = s.theme.CrumbCur.Render(x.Title())
+		} else {
+			parts[i] = s.theme.CrumbDim.Render(x.Title())
+		}
+	}
+	return strings.Join(parts, s.theme.CrumbDim.Render(" ▸ "))
+}
+
+// statusLine renders the status row with the toast/jobs/… segments plus the
+// look indicator (D-UI-3 rightmost).
+func (s *Shell) statusLine(w int) string {
+	segs := append(s.statusSegments(), Segment{Prio: PrioLook, Text: s.theme.LookLabel()})
+	return padRight(s.theme.StatusBar.Render(RenderStatus(w, segs)), w)
+}
+
+func (s *Shell) cmdLine(w int) string {
+	return s.theme.CmdBar.Render(RenderCmdBar(w, s.stack.Top().Hints()))
+}
+
+func (s *Shell) statusSegments() []Segment {
+	var segs []Segment
+	if s.toast != "" {
+		segs = append(segs, Segment{Prio: PrioToast, Text: "! " + s.toast})
+	}
+	return append(segs, s.status...)
+}
+
+func (s *Shell) logLines() []string {
+	if len(s.log) == 0 {
+		return []string{"(no messages yet)"}
+	}
+	lines := make([]string, len(s.log))
+	for i, e := range s.log {
+		lines[i] = fmt.Sprintf("%s  %s", e.At.Format("15:04:05"), e.Text)
+	}
+	return lines
+}
+
+func (s *Shell) keymapSheet() []string {
+	lines := []string{"GLOBAL", ""}
+	for _, h := range GlobalHints {
+		lines = append(lines, fmt.Sprintf("  %-8s %s", h.Key, h.Action))
+	}
+	lines = append(lines, "  ctrl+J   jobs", "  ctrl+L   messages", "  ctrl+B   sidebar", "  esc      back")
+	lines = append(lines, "", "SCREEN: "+s.stack.Top().Title(), "")
+	for _, h := range s.stack.Top().Hints() {
+		lines = append(lines, fmt.Sprintf("  %-8s %s", h.Key, h.Action))
+	}
+	return lines
+}
+
+// padBetween lays left and right on one line, right-aligned, clipped to w.
+func padBetween(left, right string, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	if right == "" {
+		return padRight(left, w)
+	}
+	gap := w - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 1 {
+		return clip(left+" "+right, w)
+	}
+	return clip(left+strings.Repeat(" ", gap)+right, w)
+}
+
+func tooSmall(w, h int) string {
+	if w <= 0 || h <= 0 {
+		return ""
+	}
+	msg := fmt.Sprintf("Apocrypha needs at least 80×24 (current %d×%d). Resize to continue.", w, h)
+	out := make([]string, h)
+	out[h/2] = clip(msg, w)
+	return strings.Join(out, "\n")
+}
