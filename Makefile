@@ -4,10 +4,16 @@
 
 GO      ?= go
 BINARY  := apocrypha
+PREFIX  ?= $(HOME)/.local
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -X main.version=$(VERSION)
+# sourceDir/installPrefix are embedded so `apocrypha update` can update a
+# dev-built install from its own checkout. Release builds (7.5) use the
+# release-download self-updater instead.
+LDFLAGS := -X main.version=$(VERSION) \
+	-X 'main.sourceDir=$(CURDIR)' \
+	-X 'main.installPrefix=$(PREFIX)'
 
-.PHONY: all build install uninstall test race vet fmt fmt-check lint tidy cover clean g1
+.PHONY: all build install uninstall update test race vet fmt fmt-check lint tidy cover clean g1
 
 all: build
 
@@ -18,7 +24,6 @@ build:
 # $(PREFIX) (default ~/.local — no sudo needed). The hicolor tree + .desktop
 # make it appear in GNOME/KDE/XFCE launchers and docks; packaged AppImage/.deb
 # artifacts land in plan task 2.7 / 7.3.
-PREFIX ?= $(HOME)/.local
 BINDIR := $(PREFIX)/bin
 APPDIR := $(PREFIX)/share/applications
 ICONDIR := $(PREFIX)/share/icons/hicolor
@@ -53,6 +58,12 @@ uninstall:
 	@for s in $(ICON_SIZES_2X); do rm -f "$(ICONDIR)/$${s}x$${s}@2/apps/apocrypha.png"; done
 	@update-desktop-database "$(APPDIR)" >/dev/null 2>&1 || true
 	@echo "removed apocrypha (binary, launcher, desktop entry, icons)"
+
+# Update the installed copy from this checkout: fast-forward, rebuild, reinstall.
+# (The release-download `apocrypha update` self-updater is plan task 7.5.)
+update:
+	git pull --ff-only
+	$(MAKE) install
 
 # G1 gate: scripted headless walkthrough on a real Steam game.
 # Env: G1_APPID (default 264710 Subnautica), G1_SKIP_LAUNCH=1 (dry pass),
