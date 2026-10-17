@@ -20,6 +20,7 @@ package theme
 import (
 	"fmt"
 	"image/color"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -292,7 +293,11 @@ func seqBG(c string) string {
 
 func hexRGB(s string) (int, int, int) {
 	s = strings.TrimPrefix(s, "#")
-	var r, g, b int
-	fmt.Sscanf(s, "%02x%02x%02x", &r, &g, &b)
-	return r, g, b
+	if len(s) != 6 {
+		return 0, 0, 0
+	}
+	r, _ := strconv.ParseUint(s[0:2], 16, 8)
+	g, _ := strconv.ParseUint(s[2:4], 16, 8)
+	b, _ := strconv.ParseUint(s[4:6], 16, 8)
+	return int(r), int(g), int(b)
 }

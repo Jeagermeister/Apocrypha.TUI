@@ -23,7 +23,6 @@ func sampleTree() []*Node {
 	return []*Node{root}
 }
 
-func downKey() tea.KeyPressMsg { return tea.KeyPressMsg{Code: tea.KeyDown} }
 func runeKey(r rune) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Text: string(r), Code: r}
 }

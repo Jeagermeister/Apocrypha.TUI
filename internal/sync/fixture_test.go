@@ -261,15 +261,6 @@ func (f *fixture) syncErr(loadoutID int64) error {
 	return err
 }
 
-func (f *fixture) switchTo(loadoutID int64) *executor.Report {
-	f.t.Helper()
-	rep, err := f.exec.SwitchTo(f.ctx, f.request(loadoutID))
-	if err != nil {
-		f.t.Fatalf("SwitchTo(%d): %v", loadoutID, err)
-	}
-	return rep
-}
-
 func (f *fixture) reset(desired ...executor.DesiredFile) *executor.Report {
 	f.t.Helper()
 	rep, err := f.exec.ResetToVanilla(f.ctx, executor.Request{Desired: desired, VersionKnown: f.versionKnown})

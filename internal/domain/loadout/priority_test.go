@@ -5,9 +5,9 @@ package loadout
 
 import (
 	"context"
+	"testing"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
-	"testing"
 )
 
 // TestPriorityTxFuncsDenseAndOrdered is the port of the governing C# test
