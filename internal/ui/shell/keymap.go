@@ -47,6 +47,7 @@ const (
 	ActionMessages = "messages"
 	ActionBack     = "back"
 	ActionSidebar  = "sidebar"
+	ActionAbout    = "about"
 )
 
 // globalKeymap is the shell's own binding table (the keys of 00-Shell-Chrome

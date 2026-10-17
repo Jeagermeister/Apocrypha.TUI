@@ -15,10 +15,12 @@ import (
 
 // ShellOptions configures a Shell.
 type ShellOptions struct {
-	Bus      *Bus
-	Status   []Segment
-	Commands []Command
-	Theme    *theme.Theme
+	Bus         *Bus
+	Status      []Segment
+	Commands    []Command
+	Theme       *theme.Theme
+	Build       BuildInfo
+	CheckUpdate func() (string, error)
 }
 
 // Shell is the root Bubble Tea model: screen stack + persistent chrome
@@ -43,6 +45,9 @@ type Shell struct {
 
 	theme *theme.Theme
 
+	build       BuildInfo
+	checkUpdate func() (string, error)
+
 	width, height int
 }
 
@@ -60,17 +65,24 @@ func New(root Screen, opts ShellOptions) *Shell {
 	if th == nil {
 		th = theme.New(theme.Dark, theme.Standard)
 	}
-	return &Shell{
-		stack:    NewStack(root),
-		bus:      bus,
-		event:    ch,
-		km:       globalKeymap(),
-		status:   opts.Status,
-		commands: opts.Commands,
-		theme:    th,
-		width:    80,
-		height:   24,
+	s := &Shell{
+		stack:       NewStack(root),
+		bus:         bus,
+		event:       ch,
+		km:          globalKeymap(),
+		status:      opts.Status,
+		commands:    opts.Commands,
+		theme:       th,
+		build:       opts.Build,
+		checkUpdate: opts.CheckUpdate,
+		width:       80,
+		height:      24,
 	}
+	// The About/version surface is always reachable from the palette.
+	if !hasCommand(s.commands, ActionAbout) {
+		s.commands = append(s.commands, Command{ID: ActionAbout, Title: "About Apocrypha…"})
+	}
+	return s
 }
 
 // Bus returns the shell's event bus (screens publish through it).
@@ -139,7 +151,9 @@ func (s *Shell) onKey(msg tea.KeyPressMsg) tea.Cmd {
 	if s.overlay.Current() != nil {
 		cur := s.overlay.Current()
 		cmd := s.overlay.Update(msg)
-		s.onOverlayClosed(cur)
+		if d := s.onOverlayClosed(cur); d != nil {
+			return d
+		}
 		return cmd
 	}
 	if action, ok := s.km.Lookup(msg.String()); ok {
@@ -164,19 +178,35 @@ func (s *Shell) do(action string) tea.Cmd {
 		s.overlay.Open(NewPalette(s.commands))
 	case ActionSidebar:
 		// reserved for the D-UI-5 shape-C sidebar (2.4)
+	case ActionAbout:
+		s.overlay.Open(NewAbout(s.build, s.checkUpdate))
 	}
 	return nil
 }
 
-func (s *Shell) onOverlayClosed(o Overlay) {
+func (s *Shell) onOverlayClosed(o Overlay) tea.Cmd {
 	pl, ok := o.(*Palette)
 	if !ok || !pl.Done() {
-		return
+		return nil
 	}
-	if id, chosen := pl.Chosen(); chosen {
-		s.lastCommand = id
-		s.bus.Publish(Event{Kind: "ui", Level: LevelInfo, Text: "command " + id})
+	id, chosen := pl.Chosen()
+	if !chosen {
+		return nil
 	}
+	s.lastCommand = id
+	s.bus.Publish(Event{Kind: "ui", Level: LevelInfo, Text: "command " + id})
+	// Palette entries carry action ids, so choosing one dispatches it.
+	return s.do(id)
+}
+
+// hasCommand reports whether id is already present in the palette commands.
+func hasCommand(cmds []Command, id string) bool {
+	for _, c := range cmds {
+		if c.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Shell) finishDialog() {

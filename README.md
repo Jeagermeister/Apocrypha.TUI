@@ -16,7 +16,9 @@ make install          # binary + `apocrypha-launch` + .desktop entry + hicolor i
 make update           # git pull --ff-only + rebuild + reinstall
 make uninstall        # remove all of it
 apocrypha status      # run from anywhere once ~/.local/bin is on PATH
+apocrypha version     # version, Go/platform, source checkout, install prefix
 apocrypha update      # same as `make update`, from the installed command
+apocrypha update --check   # up to date, or N commits behind upstream
 make test race lint   # the same gates CI runs
 ```
 
