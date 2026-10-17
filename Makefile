@@ -7,12 +7,28 @@ BINARY  := apocrypha
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: all build test race vet fmt fmt-check lint tidy cover clean g1
+.PHONY: all build install uninstall test race vet fmt fmt-check lint tidy cover clean g1
 
 all: build
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/apocrypha
+
+# Install the binary to $(PREFIX)/bin (default ~/.local/bin — no sudo needed).
+# The early "just run `apocrypha` from anywhere" path; packaged artifacts
+# (AppImage/.deb/desktop entry) land in plan task 2.7 / 7.3.
+PREFIX ?= $(HOME)/.local
+BINDIR := $(PREFIX)/bin
+
+install: build
+	install -d "$(BINDIR)"
+	install -m 0755 bin/$(BINARY) "$(BINDIR)/$(BINARY)"
+	@echo "installed $(BINDIR)/$(BINARY)"
+	@case ":$$PATH:" in *":$(BINDIR):"*) ;; *) printf 'note: %s is not on your PATH — add it, e.g.\n    export PATH="%s:$$PATH"\n' "$(BINDIR)" "$(BINDIR)" ;; esac
+
+uninstall:
+	rm -f "$(BINDIR)/$(BINARY)"
+	@echo "removed $(BINDIR)/$(BINARY)"
 
 # G1 gate: scripted headless walkthrough on a real Steam game.
 # Env: G1_APPID (default 264710 Subnautica), G1_SKIP_LAUNCH=1 (dry pass),

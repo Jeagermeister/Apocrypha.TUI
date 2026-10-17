@@ -62,6 +62,7 @@
 - [ ] 2.5 Library v1 + `domain/library`: add-from-path (file prompt widget) → ingest job (extract→CAS→archive entries, spec `AddLibraryFileJob`) → installer chain (`Installer` iface: `Success|NotSupported(reason)`, sub-tx semantics — spec `InstallLoadoutItemJob.ExecuteInstallersAsync :104-149`) → **Generic pattern-match installer** (spec: `GenericPatternMatchInstaller` + `InstallFolderTarget`); library table screen (name/version/size/installed-in/actions, search filter); delete w/ in-use warning (port `LibraryItemDeleteWarningDetector` semantics).
 - [ ] 2.6 Single instance: flock lockfile + `$XDG_RUNTIME_DIR/apocrypha.sock`; second-instance argv/URL forward + ack + exit; friendly "already running" error paths.
 - [ ] 2.7 Packaging v0.1: GoReleaser tar.gz + checksums; `.desktop` file + icons (no auto-registration yet — explicit `associate-nxm` verb, spec: `ProtocolVerbs.cs:24`); tag **v0.1.0**.
+  - **Owner intent recorded 2026-10-17 — ship an *installable app*:** the goal is that a user *installs* Apocrypha and fires it up like any other app (one-command install: a script and/or AppImage/`.deb`, with a desktop entry + protocol registration), **never** `cd` into the repo and `go run`. Near-term dev ergonomics already landed: **`make install`** → `~/.local/bin/apocrypha` (no sudo; `PREFIX=` override) + `make uninstall`, with a PATH hint and a documented alias option (README "Quick start"). Full artifacts: this task + **7.3**.
 - [ ] **G2 demo script recorded**
 
 ## Phase 3 — Nexus & Downloads
