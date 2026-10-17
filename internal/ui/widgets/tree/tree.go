@@ -281,13 +281,11 @@ func (m *Model) Render() string {
 func (m *Model) renderRow(r flatRow) string {
 	indent := strings.Repeat("  ", r.depth)
 	marker := "  "
-	switch {
-	case r.node.Leaf():
-		marker = "  "
-	case r.node.Expanded:
-		marker = "▾ "
-	default:
+	if !r.node.Leaf() {
 		marker = "▸ "
+		if r.node.Expanded {
+			marker = "▾ "
+		}
 	}
 	return ansi.Truncate(indent+marker+r.node.Text, m.w, "")
 }
