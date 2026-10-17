@@ -8,6 +8,23 @@ A **pure-Go, terminal-native mod manager** — a clean-break rewrite of [Apocryp
 - **Data:** clean break — own SQLite+journal store and CAS file store; no compatibility with existing Apocrypha datastores
 - **License:** GPL-3.0-only (developed as a spec-driven port of the GPL Apocrypha codebase; provenance retained)
 
+## Quick start (development)
+
+```sh
+make build            # -> bin/apocrypha
+make install          # -> ~/.local/bin/apocrypha (no sudo; PREFIX= to override)
+make uninstall        # remove it again
+apocrypha status      # run from anywhere once ~/.local/bin is on PATH
+make test race lint   # the same gates CI runs
+```
+
+`make install` is the early "just run it" path; you can equally `alias
+apocrypha=/path/to/repo/bin/apocrypha`. The end goal is a real **installable
+app** — packaged artifacts (AppImage / `.deb`) with a desktop entry and
+protocol-handler registration, installable in one command — tracked in plan
+tasks **2.7** and **7.3**. The point is that you never fish around in the repo
+or run `go run ./...` to start it.
+
 ## Work package
 
 | Document | Contents |
