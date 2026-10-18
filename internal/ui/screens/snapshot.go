@@ -27,6 +27,7 @@ type LoadoutSummary struct {
 	LastApplied    time.Time
 	AppliedRev     int64
 	Pending        int
+	PendingKnown   bool // false when the diff could not be computed
 	Items          []ItemSummary
 }
 

@@ -32,7 +32,7 @@ func TestAboutOverlayShowsBuildAndChecks(t *testing.T) {
 		}
 	}
 
-	a.Update(keyRune('u'))
+	runAboutCheck(t, a, keyRune('u'))
 	if !checked {
 		t.Fatal("u did not run the update check")
 	}
@@ -60,10 +60,26 @@ func TestAboutOverlayNoSourceAndError(t *testing.T) {
 	}
 
 	b := NewAbout(BuildInfo{Version: "x"}, func() (string, error) { return "", errors.New("boom") })
-	b.Update(keyRune('u'))
+	runAboutCheck(t, b, keyRune('u'))
 	if !strings.Contains(b.Status(), "boom") {
 		t.Fatalf("status = %q", b.Status())
 	}
+}
+
+// runAboutCheck executes the async update-check command and delivers its
+// result the way the shell event loop does.
+func runAboutCheck(t *testing.T, a *AboutOverlay, msg tea.Msg) {
+	t.Helper()
+	_, cmd := a.Update(msg)
+	if cmd == nil {
+		t.Fatal("u returned no command")
+	}
+	m := cmd()
+	res, ok := m.(aboutCheckMsg)
+	if !ok {
+		t.Fatalf("check msg = %T, want aboutCheckMsg", m)
+	}
+	a.setStatus(res.status)
 }
 
 // TestShellAboutFromPalette — the About/Version surface is always offered by
@@ -94,7 +110,11 @@ func TestShellAboutFromPalette(t *testing.T) {
 		t.Fatal("about overlay did not render the version")
 	}
 
-	s.onKey(keyRune('u'))
+	cmd := s.onKey(keyRune('u'))
+	if cmd == nil {
+		t.Fatal("u returned no command")
+	}
+	s.Update(cmd())
 	if !checked || !strings.Contains(a.Status(), "up to date") {
 		t.Fatalf("check not run (checked=%v status=%q)", checked, a.Status())
 	}

@@ -32,6 +32,7 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 						LastApplied: lo.LastAppliedAt, AppliedRev: synced.LastSyncedTx,
 					}
 					if diff, err := svc.DiffLoadout(ctx, lo.ID); err == nil {
+						sum.PendingKnown = true
 						for _, e := range diff {
 							if e.Change != executor.ChangeNone {
 								sum.Pending++

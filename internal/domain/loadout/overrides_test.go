@@ -122,6 +122,62 @@ func TestOverrideStoreLifecycle(t *testing.T) {
 	}
 }
 
+// TestOverridePutRetractsOppositeKind — a path may not hold both a file and
+// a reified delete. The old code let the two coexist and compared row ids
+// from independent tables, so a stale delete could re-delete a restored file
+// forever (P1-4).
+func TestOverridePutRetractsOppositeKind(t *testing.T) {
+	ctx := context.Background()
+	s, j, d := newTestStore(t)
+	o := NewOverrideStore(s)
+	l, _ := s.Create(ctx, 1, "")
+
+	revise(t, j, "delete", func(jtx *journal.Tx) error {
+		return o.JournalPut(ctx, jtx, executor.OverrideEntry{
+			LoadoutID: l.ID, Path: "x.dat", Kind: executor.OverrideKindDelete, Reason: "Reified delete",
+		})
+	})
+	revise(t, j, "restore", func(jtx *journal.Tx) error {
+		return o.JournalPut(ctx, jtx, executor.OverrideEntry{
+			LoadoutID: l.ID, Path: "x.dat", Kind: executor.OverrideKindFile, SHA256: "aa", Size: 1,
+		})
+	})
+	list, err := o.List(ctx, l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Kind != executor.OverrideKindFile {
+		t.Fatalf("after restore: %+v, want only the file", list)
+	}
+	var dels int
+	if err := d.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM deleted_files`).Scan(&dels); err != nil {
+		t.Fatal(err)
+	}
+	if dels != 0 {
+		t.Errorf("deleted_files rows = %d, want 0 (retracted)", dels)
+	}
+
+	revise(t, j, "re-delete", func(jtx *journal.Tx) error {
+		return o.JournalPut(ctx, jtx, executor.OverrideEntry{
+			LoadoutID: l.ID, Path: "x.dat", Kind: executor.OverrideKindDelete, Reason: "Reified delete",
+		})
+	})
+	list, err = o.List(ctx, l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Kind != executor.OverrideKindDelete {
+		t.Fatalf("after re-delete: %+v, want only the delete", list)
+	}
+	var files int
+	if err := d.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM files`).Scan(&files); err != nil {
+		t.Fatal(err)
+	}
+	if files != 0 {
+		t.Errorf("files rows = %d, want 0 (retracted)", files)
+	}
+}
+
 func TestOverrideStoreIsolatedPerLoadout(t *testing.T) {
 	ctx := context.Background()
 	s, j, _ := newTestStore(t)

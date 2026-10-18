@@ -294,7 +294,9 @@ func (m *Model) refresh() {
 			m.cursor = total - 1
 		}
 	}
-	m.clampOff()
+	// SetSize/refresh must scroll the cursor back into view — its doc
+	// comment promised this but only selectRow did it (P2-14).
+	m.scrollToCursor()
 	m.fetchBuffer(ctx)
 }
 

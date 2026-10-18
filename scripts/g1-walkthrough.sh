@@ -293,9 +293,14 @@ else
   note "════════════════════════════════════════════════════════════════"
   note ""
   run launch --game "$APPID" --json || die "launch cycle failed"
+  jassert "launch payload present (not an empty/renamed JSON shape)" "len(d) > 0"
   jassert "pre-run apply report present" "d['pre_sync'] is not None"
   jassert "post-run ingest report present (run cycle completed)" "d['post_sync'] is not None"
   jassert "no launch error" "d.get('launch_error', '') == ''"
+  # A transient Steam helper can satisfy a bare reaper wait; a real play
+  # session cannot end in seconds. Require at least a minute of tracked wait
+  # so the keystone evidence cannot be forged by a short-lived process (P1-6).
+  jassert "launch tracked a real session (waited >= 60s)" "d.get('launch_wait_ms', 0) >= 60000"
   log "- post-run ingest: $(jget "d['post_sync']['ingested']") file(s) ingested, $(jget "d['post_sync']['backed_up']") backed up (saves usually live outside the game folder — 0 is normal)"
   LAUNCH_RAN=1
 fi

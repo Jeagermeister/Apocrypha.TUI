@@ -135,53 +135,46 @@ func (j *Journal) Revert(ctx context.Context, toRevID int64) (int64, error) {
 		return head, nil // nothing to undo — no empty revision noise
 	}
 
-	// Entries to undo, newest first.
-	rows, err := j.db.QueryContext(ctx,
-		`SELECT revision_id, seq, op, entity, entity_id, before_json, after_json
-		   FROM journal
-		  WHERE revision_id > ?
-		  ORDER BY revision_id DESC, seq DESC`, toRevID)
-	if err != nil {
-		return 0, fmt.Errorf("journal: revert query: %w", err)
-	}
-	var undo []Entry
-	for rows.Next() {
-		var e Entry
-		var before, after sql.NullString
-		if err := rows.Scan(&e.RevID, &e.Seq, &e.Op, &e.Entity, &e.EntityID, &before, &after); err != nil {
-			rows.Close()
-			return 0, fmt.Errorf("journal: revert scan: %w", err)
-		}
-		if before.Valid {
-			e.Before = []byte(before.String)
-		}
-		if after.Valid {
-			e.After = []byte(after.String)
-		}
-		undo = append(undo, e)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, fmt.Errorf("journal: revert iterate: %w", err)
-	}
-	rows.Close()
-
-	if len(undo) == 0 {
-		// Revisions existed but journaled nothing (no-op commits). Record the
-		// revert marker so history and head stay coherent.
-		return j.Revise(ctx, fmt.Sprintf("revert to r%d", toRevID), func(*Tx) error { return nil })
-	}
-
-	// Verify every entity has a codec before opening the write transaction.
-	for _, e := range undo {
-		if _, ok := j.codecs[e.Entity]; !ok {
-			return 0, fmt.Errorf("%w: %q (needed to revert r%d)", ErrUnknownEntity, e.Entity, e.RevID)
-		}
-	}
-
+	// The undo set is read INSIDE the write transaction: a writer landing
+	// between a separate SELECT and the revision would be missed while the
+	// revert still claimed to restore toRevID (P2-7).
 	return j.Revise(ctx, fmt.Sprintf("revert to r%d", toRevID), func(tx *Tx) error {
+		// Entries to undo, newest first.
+		rows, err := tx.SQL().QueryContext(ctx,
+			`SELECT revision_id, seq, op, entity, entity_id, before_json, after_json
+			   FROM journal
+			  WHERE revision_id > ?
+			  ORDER BY revision_id DESC, seq DESC`, toRevID)
+		if err != nil {
+			return fmt.Errorf("journal: revert query: %w", err)
+		}
+		var undo []Entry
+		for rows.Next() {
+			var e Entry
+			var before, after sql.NullString
+			if err := rows.Scan(&e.RevID, &e.Seq, &e.Op, &e.Entity, &e.EntityID, &before, &after); err != nil {
+				rows.Close()
+				return fmt.Errorf("journal: revert scan: %w", err)
+			}
+			if before.Valid {
+				e.Before = []byte(before.String)
+			}
+			if after.Valid {
+				e.After = []byte(after.String)
+			}
+			undo = append(undo, e)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return fmt.Errorf("journal: revert iterate: %w", err)
+		}
+		rows.Close()
+
 		for _, e := range undo {
-			codec := j.codecs[e.Entity]
+			codec, ok := j.codecs[e.Entity]
+			if !ok {
+				return fmt.Errorf("%w: %q (needed to revert r%d)", ErrUnknownEntity, e.Entity, e.RevID)
+			}
 			// Restore the before-image; nil means the entity did not exist
 			// and must be deleted again.
 			if err := codec.Restore(ctx, tx.tx, e.EntityID, e.Before); err != nil {

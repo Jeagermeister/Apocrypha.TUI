@@ -282,6 +282,34 @@ func TestPaletteFuzzyAndChoose(t *testing.T) {
 	}
 }
 
+// TestPaletteWindowsSelectionAndEmpty — more commands than rows must scroll
+// around the selection, and zero matches must say so (P2-9).
+func TestPaletteWindowsSelectionAndEmpty(t *testing.T) {
+	var cmds []Command
+	for i := 0; i < 30; i++ {
+		cmds = append(cmds, Command{ID: fmt.Sprintf("c%d", i), Title: fmt.Sprintf("Command %02d", i)})
+	}
+	p := NewPalette(cmds)
+	for i := 0; i < 15; i++ {
+		p.Update(key(tea.KeyDown))
+	}
+	view := ansi.Strip(p.View(40, 8))
+	if !strings.Contains(view, "▸ Command 15") {
+		t.Fatalf("selected row not rendered after scrolling:\n%s", view)
+	}
+	if strings.Contains(view, "Command 00") {
+		t.Fatalf("palette did not window around the selection:\n%s", view)
+	}
+
+	empty := NewPalette(cmds)
+	for _, r := range "zzzz" {
+		empty.Update(keyRune(r))
+	}
+	if !strings.Contains(ansi.Strip(empty.View(40, 8)), "(no matches)") {
+		t.Fatal("empty palette did not render the no-matches state")
+	}
+}
+
 // ---------- shell ----------
 
 func newTestShell() *Shell {

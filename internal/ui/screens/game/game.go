@@ -201,6 +201,16 @@ func (s *Screen) clamp() {
 	if s.vis < 1 {
 		s.vis = 1
 	}
+	// Re-clamp after a snapshot shrink (P2-13).
+	if n := len(s.list()); n == 0 {
+		s.cursor, s.off = 0, 0
+		return
+	} else if s.cursor > n-1 {
+		s.cursor = n - 1
+	}
+	if s.cursor < 0 {
+		s.cursor = 0
+	}
 	if s.cursor < s.off {
 		s.off = s.cursor
 	}

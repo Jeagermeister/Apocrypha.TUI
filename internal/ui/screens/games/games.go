@@ -91,7 +91,7 @@ func (s *Screen) Hints() []shell.Hint {
 
 // Body implements shell.Screen.
 func (s *Screen) Body(width, height int) string {
-	s.vis = height - 4 // title, blank, header, footer
+	s.vis = height - 6 // title, blank, header, blank + footer
 	if s.vis < 1 {
 		s.vis = 1
 	}
@@ -172,6 +172,18 @@ func (s *Screen) selectRow(i int) {
 func (s *Screen) clamp() {
 	if s.vis < 1 {
 		s.vis = 1
+	}
+	// A snapshot reload can shrink the list under the cursor (delete /
+	// unmanage): re-clamp it here or the highlight vanishes and enter/x
+	// silently no-op (P2-13).
+	if n := len(s.snap.Detected); n == 0 {
+		s.cursor, s.off = 0, 0
+		return
+	} else if s.cursor > n-1 {
+		s.cursor = n - 1
+	}
+	if s.cursor < 0 {
+		s.cursor = 0
 	}
 	if s.cursor < s.off {
 		s.off = s.cursor

@@ -65,6 +65,30 @@ func TestProbeExecutableInUse(t *testing.T) {
 	}
 }
 
+// TestProbeExecutableReadOnlyNotInUse — EACCES must not be read as "in use":
+// a 0555 executable, a foreign owner, or a read-only mount would otherwise
+// block every sync while the game is closed (P1-5).
+func TestProbeExecutableReadOnlyNotInUse(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux probe")
+	}
+	dir := t.TempDir()
+	ro := filepath.Join(dir, "readonly.bin")
+	if err := os.WriteFile(ro, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ro, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	inUse, err := probeExecutableInUse(ro)
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if inUse {
+		t.Error("a read-only executable must not probe as in use")
+	}
+}
+
 func TestErrorSentinelsDistinct(t *testing.T) {
 	// scenarios assert with errors.Is — sentinels must not alias
 	all := []error{ErrVanishedGameFiles, ErrExecutableInUse, ErrNoSuchLoadout,

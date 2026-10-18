@@ -27,6 +27,8 @@ jobs:
   build-and-test:
     name: Build and Test
     runs-on: ubuntu-latest
+    # One network stall must not occupy the only self-hosted runner for hours.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -64,8 +66,11 @@ jobs:
         run: |
           passed=$(grep '"Test":' test-results.json | grep -c '"Action":"pass"' || true)
           echo "individual tests passed: $passed"
-          if [ "$passed" -eq 0 ]; then
-            echo "::error::No individual test results were produced - the suite did not execute"
+          # The suite has >300 test functions. A floor of 1 only catches a
+          # total zero-test incident; a build-tag/rename accident that drops
+          # whole packages would slip through (P2-26).
+          if [ "$passed" -lt 250 ]; then
+            echo "::error::Only $passed individual tests passed (expected at least 250) - packages may have silently stopped running"
             exit 1
           fi
 
@@ -78,6 +83,7 @@ jobs:
           # depends on the runner image shipping one.
           GOLANGCI_LINT_VERSION: v2.15.0
         run: |
-          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
-            | sh -s -- -b "$(go env GOPATH)/bin" "$GOLANGCI_LINT_VERSION"
+          # Pin the installer too: piping HEAD's script to sh was an
+          # unpinned supply-chain dependency (P3-19).
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"
           "$(go env GOPATH)/bin/golangci-lint" run --timeout 5m ./...
