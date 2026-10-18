@@ -17,7 +17,7 @@ func snapWithItems() *screens.Snapshot {
 	return &screens.Snapshot{Managed: []screens.ManagedGame{{
 		ID: 1, Name: "Subnautica",
 		LoadoutList: []screens.LoadoutSummary{{
-			ID: 11, Name: "Loadout A", ShortName: "A", Active: true,
+			ID: 11, InstallationID: 1, Name: "Loadout A", ShortName: "A", Active: true,
 			Items: []screens.ItemSummary{
 				{ID: 101, Group: "Mods", Name: "SkyUI", Enabled: true},
 				{ID: 102, Group: "Mods", Name: "SKSE64", Enabled: false},
@@ -78,5 +78,27 @@ func TestModsEmpty(t *testing.T) {
 	s := New(snap, 11)
 	if !strings.Contains(s.Body(80, 24), "No items") {
 		t.Fatalf("missing empty state:\n%s", s.Body(80, 24))
+	}
+}
+
+func TestModsDiffAndLaunchIntents(t *testing.T) {
+	s := New(snapWithItems(), 11)
+	s.Body(120, 20)
+
+	_, cmd := s.Update(tea.KeyPressMsg{Text: "d", Code: 'd'})
+	if cmd == nil {
+		t.Fatal("d returned no command")
+	}
+	if _, ok := cmd().(screens.DiffLoadoutMsg); !ok {
+		t.Fatalf("d produced %#v, want DiffLoadoutMsg", cmd())
+	}
+
+	_, cmd = s.Update(tea.KeyPressMsg{Text: "l", Code: 'l'})
+	if cmd == nil {
+		t.Fatal("l returned no command")
+	}
+	msg, ok := cmd().(screens.LaunchGameMsg)
+	if !ok || msg.InstallationID != 1 || msg.LoadoutID != 11 {
+		t.Fatalf("l produced %#v, want LaunchGameMsg{1,11}", cmd())
 	}
 }

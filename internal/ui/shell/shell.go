@@ -103,6 +103,9 @@ func (s *Shell) CurrentOverlay() Overlay { return s.overlay.Current() }
 // OpenDialog shows a dialog (replacing any current one).
 func (s *Shell) OpenDialog(spec Spec) { s.dialog = NewDialog(spec) }
 
+// OpenOverlay opens a modal overlay (the root uses it for the diff preview).
+func (s *Shell) OpenOverlay(o Overlay) { s.overlay.Open(o) }
+
 // DialogResult returns the last closed dialog's result.
 func (s *Shell) DialogResult() (Result, bool) {
 	if s.dialogResult == nil {

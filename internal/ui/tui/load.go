@@ -8,6 +8,7 @@ import (
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 )
 
@@ -21,12 +22,21 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 	if managed, err := svc.Games.List(ctx); err == nil {
 		for _, rec := range managed {
 			g := screens.ManagedGame{ID: rec.ID, Name: rec.Name, Path: rec.Path, StoreID: rec.StoreID}
+			synced, _ := svc.SyncState.Get(ctx, rec.ID)
 			if los, err := svc.Loadouts.ListVisible(ctx, rec.ID); err == nil {
 				g.Loadouts = len(los)
 				activeID, hasActive, _ := svc.Manager.ActiveLoadout(ctx, rec.ID)
 				for _, lo := range los {
 					sum := screens.LoadoutSummary{
-						ID: lo.ID, Name: lo.Name, ShortName: lo.ShortName, LastApplied: lo.LastAppliedAt,
+						ID: lo.ID, InstallationID: rec.ID, Name: lo.Name, ShortName: lo.ShortName,
+						LastApplied: lo.LastAppliedAt, AppliedRev: synced.LastSyncedTx,
+					}
+					if diff, err := svc.DiffLoadout(ctx, lo.ID); err == nil {
+						for _, e := range diff {
+							if e.Change != executor.ChangeNone {
+								sum.Pending++
+							}
+						}
 					}
 					if hasActive && lo.ID == activeID {
 						sum.Active = true

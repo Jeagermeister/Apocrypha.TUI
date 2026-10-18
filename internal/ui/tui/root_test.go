@@ -22,7 +22,7 @@ func testSnap() screens.Snapshot {
 			ID: 1, Name: "Subnautica", Path: "/games/Subnautica", StoreID: "264710",
 			Loadouts: 1, Active: "Loadout A",
 			LoadoutList: []screens.LoadoutSummary{{
-				ID: 11, Name: "Loadout A", ShortName: "A", Active: true,
+				ID: 11, InstallationID: 1, Name: "Loadout A", ShortName: "A", Active: true,
 				Items: []screens.ItemSummary{{ID: 101, Group: "Mods", Name: "SkyUI", Enabled: true}},
 			}},
 		}},
@@ -150,6 +150,7 @@ type fakeActions struct {
 	toggled       int64
 	toggleEnabled bool
 	applied       bool
+	launched      bool
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -197,6 +198,15 @@ func (f *fakeActions) ToggleItem(_ context.Context, _, itemID int64, enabled boo
 func (f *fakeActions) Apply(context.Context, int64) (string, error) {
 	f.applied = true
 	return "✓ applied", nil
+}
+
+func (f *fakeActions) Diff(context.Context, int64) ([]string, error) {
+	return []string{"+ G1Probe/a.txt", "~ engine.bin"}, nil
+}
+
+func (f *fakeActions) Launch(context.Context, int64, int64) (string, error) {
+	f.launched = true
+	return "✓ Game exited", nil
 }
 
 func TestRootManageGame(t *testing.T) {
@@ -322,5 +332,31 @@ func TestRootToggleAndApply(t *testing.T) {
 	feed(r, tea.KeyPressMsg{Text: "a", Code: 'a'})
 	if !fake.applied {
 		t.Fatal("apply was not executed")
+	}
+}
+
+func TestRootDiffAndLaunch(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, screens.OpenGameMsg{InstallationID: 1})
+	feed(r, screens.OpenLoadoutMsg{LoadoutID: 11})
+
+	feed(r, tea.KeyPressMsg{Text: "d", Code: 'd'})
+	if !r.Shell().OverlayActive() {
+		t.Fatal("d did not open the diff overlay")
+	}
+	txt, ok := r.Shell().CurrentOverlay().(*shell.TextOverlay)
+	if !ok {
+		t.Fatalf("overlay = %T, want *TextOverlay", r.Shell().CurrentOverlay())
+	}
+	if !strings.Contains(ansi.Strip(txt.View(80, 24)), "G1Probe/a.txt") {
+		t.Fatal("diff overlay missing the pending path")
+	}
+	r.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	feed(r, tea.KeyPressMsg{Text: "l", Code: 'l'})
+	if !fake.launched {
+		t.Fatal("launch was not executed")
 	}
 }

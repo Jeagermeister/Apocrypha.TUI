@@ -10,6 +10,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 )
 
@@ -34,6 +35,10 @@ type Actions interface {
 	ToggleItem(ctx context.Context, loadoutID, itemID int64, enabled bool) (string, error)
 	// Apply runs the loadout sync and summarizes the report.
 	Apply(ctx context.Context, loadoutID int64) (string, error)
+	// Diff lists the pending changes of a loadout.
+	Diff(ctx context.Context, loadoutID int64) ([]string, error)
+	// Launch runs the play cycle (apply → launch → post-run ingest).
+	Launch(ctx context.Context, installationID, loadoutID int64) (string, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -134,4 +139,42 @@ func (a serviceActions) Apply(ctx context.Context, loadoutID int64) (string, err
 	}
 	return fmt.Sprintf("✓ Applied — %d extracted, %d deleted, %d ingested, %d backed up",
 		rep.Extracted, rep.Deleted, rep.Ingested, rep.BackedUp), nil
+}
+
+func (a serviceActions) Diff(ctx context.Context, loadoutID int64) ([]string, error) {
+	entries, err := a.svc.DiffLoadout(ctx, loadoutID)
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, e := range entries {
+		var marker string
+		switch e.Change {
+		case executor.ChangeAdded:
+			marker = "+"
+		case executor.ChangeModified:
+			marker = "~"
+		case executor.ChangeRemoved:
+			marker = "-"
+		default:
+			continue
+		}
+		lines = append(lines, marker+" "+e.Path)
+	}
+	if len(lines) == 0 {
+		lines = []string{"(no pending changes)"}
+	}
+	return lines, nil
+}
+
+func (a serviceActions) Launch(ctx context.Context, installationID, loadoutID int64) (string, error) {
+	rep, err := a.svc.LaunchInstallation(ctx, installationID, loadoutID, nil)
+	if err != nil {
+		return "", err
+	}
+	ingested := 0
+	if rep.PostSync != nil {
+		ingested = rep.PostSync.Ingested
+	}
+	return fmt.Sprintf("✓ Game exited — %d file(s) ingested after play", ingested), nil
 }
