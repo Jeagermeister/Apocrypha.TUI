@@ -85,6 +85,35 @@ type NexusRateSummary struct {
 	DailyRemaining  int
 }
 
+// DownloadSummary is one downloads-table row (DownloadInfo field subset).
+type DownloadSummary struct {
+	ID              string
+	Name            string
+	Game            string
+	FileSize        int64
+	DownloadedBytes int64
+	Progress        float64
+	Rate            float64
+	Status          string
+	Error           string
+	CompletedAt     time.Time
+}
+
+// DownloadAction is a per-row/bulk control from the Downloads screen.
+type DownloadAction int
+
+const (
+	DownloadPause DownloadAction = iota
+	DownloadResume
+	DownloadCancel
+)
+
+// DownloadActionMsg asks the root to control a download job.
+type DownloadActionMsg struct {
+	ID     string
+	Action DownloadAction
+}
+
 // Snapshot is the read-only view of the world the screens render.
 type Snapshot struct {
 	Managed   []ManagedGame
@@ -92,6 +121,7 @@ type Snapshot struct {
 	Library   []LibraryItemSummary
 	NexusAuth NexusAuthSummary
 	NexusRate NexusRateSummary
+	Downloads []DownloadSummary
 }
 
 // Intent messages. Screens return these from Update via a tea.Cmd; the TUI root

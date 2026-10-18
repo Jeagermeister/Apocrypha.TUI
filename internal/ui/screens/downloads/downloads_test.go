@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Apocrypha.TUI contributors
+
+package downloads
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+)
+
+func snap() *screens.Snapshot {
+	return &screens.Snapshot{Downloads: []screens.DownloadSummary{
+		{ID: "a", Name: "Ordinator - Perks of Skyrim", Game: "Skyrim SE", FileSize: 15 << 20, Progress: 0.45, Rate: 3.2 * 1024 * 1024, Status: "running"},
+		{ID: "b", Name: "Apocalypse - Magic", Game: "Skyrim SE", FileSize: 10 << 20, Progress: 0.62, Status: "paused"},
+		{ID: "c", Name: "Static Mesh Improvement", Game: "Fallout 4", FileSize: 45 << 20, Progress: 1, Status: "completed"},
+	}}
+}
+
+func TestDownloadsBodyAndControls(t *testing.T) {
+	s := New(snap())
+	body := s.Body(118, 30)
+	lines := strings.Split(body, "\n")
+	if len(lines) != 30 {
+		t.Fatalf("rows = %d", len(lines))
+	}
+	for i, l := range lines {
+		if lipgloss.Width(l) > 118 {
+			t.Fatalf("row %d over width", i)
+		}
+	}
+	for _, want := range []string{"DOWNLOADS", "Ordinator", "████", "45%", "downloading", "paused", "✓ done", "3.2 MB/s"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q:\n%s", want, body)
+		}
+	}
+	if summary := s.Summary(); !strings.Contains(summary, "1 active") || !strings.Contains(summary, "1 paused") {
+		t.Fatalf("summary = %q", summary)
+	}
+
+	// space pauses the running row; a second space resumes the paused row.
+	_, cmd := s.Update(tea.KeyPressMsg{Text: " ", Code: ' '})
+	if cmd == nil {
+		t.Fatal("space returned no command")
+	}
+	if msg, ok := cmd().(screens.DownloadActionMsg); !ok || msg.Action != screens.DownloadPause || msg.ID != "a" {
+		t.Fatalf("space = %#v", cmd())
+	}
+	s.Update(tea.KeyPressMsg{Text: "j", Code: 'j'})
+	_, cmd = s.Update(tea.KeyPressMsg{Text: " ", Code: ' '})
+	if msg, ok := cmd().(screens.DownloadActionMsg); !ok || msg.Action != screens.DownloadResume || msg.ID != "b" {
+		t.Fatalf("resume = %#v", cmd())
+	}
+
+	// x cancels the selected row.
+	_, cmd = s.Update(tea.KeyPressMsg{Text: "x", Code: 'x'})
+	if msg, ok := cmd().(screens.DownloadActionMsg); !ok || msg.Action != screens.DownloadCancel {
+		t.Fatalf("x = %#v", cmd())
+	}
+
+	// g filters to one game.
+	s.Update(tea.KeyPressMsg{Text: "g", Code: 'g'})
+	body = s.Body(118, 30)
+	if strings.Contains(body, "Ordinator") || !strings.Contains(body, "Static Mesh") {
+		t.Fatalf("game filter did not narrow:\n%s", body)
+	}
+}
+
+func TestDownloadsEmpty(t *testing.T) {
+	s := New(&screens.Snapshot{})
+	if !strings.Contains(s.Body(80, 24), "nothing here yet") {
+		t.Fatalf("missing empty state:\n%s", s.Body(80, 24))
+	}
+}

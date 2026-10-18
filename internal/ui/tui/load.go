@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/download"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
@@ -103,6 +104,10 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 		}
 	}
 
+	if svc.Downloads != nil {
+		snap.Downloads = downloadSummaries(svc.Downloads.List())
+	}
+
 	if st, err := svc.NexusAuth.Status(ctx); err == nil {
 		snap.NexusAuth = screens.NexusAuthSummary{
 			LoggedIn: st.LoggedIn, Expired: st.Expired, ExpiresAt: st.ExpiresAt,
@@ -138,4 +143,18 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 	}
 
 	return snap
+}
+
+// downloadSummaries converts the download manager's rows for the Downloads
+// screen snapshot.
+func downloadSummaries(rows []download.Info) []screens.DownloadSummary {
+	out := make([]screens.DownloadSummary, 0, len(rows))
+	for _, d := range rows {
+		out = append(out, screens.DownloadSummary{
+			ID: d.ID, Name: d.Name, Game: d.Game, FileSize: d.FileSize,
+			DownloadedBytes: d.DownloadedBytes, Progress: d.Progress, Rate: d.Rate,
+			Status: d.Status, Error: d.Error, CompletedAt: d.CompletedAt,
+		})
+	}
+	return out
 }

@@ -94,6 +94,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		{ID: ActionMessages, Title: "Messages"},
 		{ID: ActionJobs, Title: "Jobs"},
 		{ID: ActionLibrary, Title: "Go to Library"},
+		{ID: ActionDownloads, Title: "Go to Downloads"},
 		{ID: ActionNexusLogin, Title: "Nexus: Log in…"},
 		{ID: ActionNexusLogout, Title: "Nexus: Log out"},
 		{ID: ActionAbout, Title: "About Apocrypha…"},
@@ -253,6 +254,8 @@ func (s *Shell) do(action string) tea.Cmd {
 		s.overlay.Open(NewAbout(s.build, s.checkUpdate))
 	case ActionLibrary:
 		return func() tea.Msg { return NavigateMsg{ID: "library"} }
+	case ActionDownloads:
+		return func() tea.Msg { return NavigateMsg{ID: "downloads"} }
 	case ActionNexusLogin:
 		return func() tea.Msg { return LoginIntentMsg{Intent: LoginOpen} }
 	case ActionNexusLogout:
