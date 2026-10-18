@@ -88,6 +88,12 @@ type loginResultMsg struct {
 	err  error
 }
 
+// nexusDownloadMsg reports whether an NXM mod download was queued.
+type nexusDownloadMsg struct {
+	text string
+	err  error
+}
+
 // loginInfoMsg is a non-auth-completing overlay action (open URL / copy).
 type loginInfoMsg struct {
 	text string
@@ -156,6 +162,8 @@ type Root struct {
 	authExpired     <-chan struct{}
 	loginFlow       nexusauth.Flow
 	downloads       *download.Manager
+	pendingNXMMod   *nexusprotocol.URL
+	downloadDone    int
 }
 
 // New builds the root with Home as the initial screen.
@@ -300,8 +308,22 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if r.downloads != nil {
 			r.snap.Downloads = downloadSummaries(r.downloads.List())
 			r.shell.SetStatus(r.statusSegments())
+			done := 0
+			for _, d := range r.snap.Downloads {
+				if d.Status == "completed" {
+					done++
+				}
+			}
+			if done > r.downloadDone {
+				r.downloadDone = done
+				return r, tea.Batch(r.waitForDownloads(), r.reloadCmd())
+			}
 		}
 		return r, r.waitForDownloads()
+	case shell.LibraryUpdatesMsg:
+		return r, r.runAction(jobSpec{kind: "index", label: "Check library updates"}, func(ctx context.Context) (string, error) {
+			return r.actions.RefreshLibraryUpdates(ctx)
+		})
 	case screens.DownloadActionMsg:
 		if r.downloads == nil {
 			return r, nil
@@ -330,6 +352,13 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelInfo, Text: m.text})
 		}
 		return r, nil
+	case nexusDownloadMsg:
+		if m.err != nil {
+			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelError, Text: "! " + m.err.Error()})
+		} else {
+			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelSuccess, Text: m.text})
+		}
+		return r, nil
 	case loginResultMsg:
 		if o, ok := r.shell.CurrentOverlay().(*shell.LoginOverlay); ok {
 			if m.err != nil {
@@ -342,6 +371,11 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelError, Text: "! " + m.err.Error()})
 		} else {
 			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelSuccess, Text: m.text})
+		}
+		if m.err == nil && r.pendingNXMMod != nil {
+			u := *r.pendingNXMMod
+			r.pendingNXMMod = nil
+			return r, tea.Batch(r.reloadCmd(), r.startNexusDownload(u))
 		}
 		return r, r.reloadCmd()
 	case screens.DeleteLibraryItemMsg:
@@ -589,6 +623,17 @@ func (r *Root) statusSegments() []shell.Segment {
 	return segs
 }
 
+// startNexusDownload resolves the link and queues the resumable download job.
+func (r *Root) startNexusDownload(u nexusprotocol.URL) tea.Cmd {
+	if r.actions == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		text, err := r.actions.StartNXMModDownload(r.ctx, u)
+		return nexusDownloadMsg{text: text, err: err}
+	}
+}
+
 // waitForDownloads waits for a coalesced manager change. Quitting cancels
 // r.ctx (the manager channel is never closed).
 func (r *Root) waitForDownloads() tea.Cmd {
@@ -685,6 +730,7 @@ func (r *Root) onLoginIntent(m shell.LoginIntentMsg) tea.Cmd {
 			return loginResultMsg{text: text, err: err}
 		}
 	case shell.LoginCancel:
+		r.pendingNXMMod = nil
 		r.shell.CloseOverlay()
 		r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelWarn, Text: "Login cancelled — 3-min window closed"})
 		return nil
@@ -722,8 +768,17 @@ func (r *Root) routeProtocol(raw string) tea.Cmd {
 		r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelSuccess,
 			Text: "✓ nxm:// protocol registration works (" + u.TestID + ")"})
 	case nexusprotocol.KindMod:
-		r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelInfo,
-			Text: fmt.Sprintf("Nexus mod link: %s mod %d file %d — downloads land in 3.4", u.Game, u.ModID, u.FileID)})
+		if r.actions == nil {
+			r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelInfo,
+				Text: fmt.Sprintf("Nexus mod link: %s mod %d file %d", u.Game, u.ModID, u.FileID)})
+			return nil
+		}
+		if !r.snap.NexusAuth.LoggedIn && !r.snap.NexusAuth.APIKeySet {
+			cp := u
+			r.pendingNXMMod = &cp
+			return r.openLogin("log in to download " + u.Game + " mod " + fmt.Sprint(u.ModID))
+		}
+		return r.startNexusDownload(u)
 	case nexusprotocol.KindCollection:
 		r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelInfo,
 			Text: fmt.Sprintf("Nexus collection link: %s %s r%d — collections land in Phase 4", u.Game, u.Slug, u.Revision)})

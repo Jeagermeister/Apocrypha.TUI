@@ -5,6 +5,7 @@ package download
 
 import (
 	"context"
+	"os"
 	"sort"
 	"sync"
 	"time"
@@ -74,7 +75,14 @@ func (m *Manager) Start(req Request) *jobs.Handle {
 	h := m.Jobs.Submit(jobs.Def{
 		Name: req.Name, Kind: "download",
 		Run: func(rc *jobs.RunContext) error {
-			_, err := m.DL.Download(rc.Ctx(), req, rc)
+			res, err := m.DL.Download(rc.Ctx(), req, rc)
+			if err == nil && req.After != nil {
+				err = req.After(rc.Ctx(), res.Path)
+			}
+			if err != nil && req.CleanupOnFailure {
+				_ = os.Remove(req.Destination)
+				_ = os.Remove(statePath(req.Destination))
+			}
 			return err
 		},
 	})

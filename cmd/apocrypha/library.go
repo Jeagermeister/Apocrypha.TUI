@@ -27,7 +27,7 @@ func newLibraryCmd() *cobra.Command {
 	}
 	cmd.AddCommand(
 		newLibraryAddCmd(), newLibraryListCmd(), newLibraryShowCmd(),
-		newLibraryInstallCmd(), newLibraryDeleteCmd(),
+		newLibraryInstallCmd(), newLibraryDeleteCmd(), newLibraryUpdatesCmd(),
 	)
 	return cmd
 }
@@ -137,7 +137,7 @@ func newLibraryListCmd() *cobra.Command {
 				return renderJSON(out, outRows)
 			}
 			w := newTabWriter(out)
-			fmt.Fprintln(w, "ID\tNAME\tVERSION\tSIZE\tSOURCE\tINSTALLED")
+			fmt.Fprintln(w, "ID\tNAME\tVERSION\tSIZE\tSOURCE\tINSTALLED\tUPDATE")
 			for _, r := range rows {
 				ver := r.Item.Version
 				if ver == "" {
@@ -147,8 +147,12 @@ func newLibraryListCmd() *cobra.Command {
 				if r.Installed > 0 {
 					inst = fmt.Sprintf("%d loadout(s)", r.Installed)
 				}
-				fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
-					r.Item.ID, r.Item.Name, ver, formatSize(r.Item.Size), r.Item.Source, inst)
+				upd := ""
+				if r.Item.UpdateAvailable {
+					upd = "↑"
+				}
+				fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
+					r.Item.ID, r.Item.Name, ver, formatSize(r.Item.Size), r.Item.Source, inst, upd)
 			}
 			return w.Flush()
 		}),
@@ -248,6 +252,25 @@ func newLibraryInstallCmd() *cobra.Command {
 	cmd.Flags().StringVar(&gameRef, "game", "", "installation id or steam appid (required for name refs)")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply (sync) the loadout after installing")
 	return cmd
+}
+
+func newLibraryUpdatesCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "check-updates",
+		Short: "Refresh Nexus update badges from updated.json",
+		Args:  cobra.NoArgs,
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, _ []string) error {
+			n, err := svc.RefreshLibraryUpdates(ctx)
+			if err != nil {
+				return err
+			}
+			if jsonOutput {
+				return renderJSON(out, map[string]any{"updates_available": n})
+			}
+			fmt.Fprintf(out, "✓ library updates checked — %d item(s) have updates\n", n)
+			return nil
+		}),
+	}
 }
 
 func newLibraryDeleteCmd() *cobra.Command {

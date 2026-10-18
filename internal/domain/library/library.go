@@ -51,15 +51,22 @@ var ErrNotFound = errors.New("library: item not found")
 // Item is one library entry (the C# LibraryItem + LibraryFile + optional
 // LibraryArchive marker).
 type Item struct {
-	ID           int64     `json:"id"`
-	Name         string    `json:"name"`
-	Version      string    `json:"version,omitempty"`
-	Source       string    `json:"source"`
-	OriginalPath string    `json:"original_path,omitempty"`
-	SHA256       string    `json:"sha256"`
-	Size         int64     `json:"size"`
-	IsArchive    bool      `json:"is_archive"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Version      string `json:"version,omitempty"`
+	Source       string `json:"source"`
+	OriginalPath string `json:"original_path,omitempty"`
+	// Nexus source identity (3.6). Empty/zero for local items.
+	SourceGame      string    `json:"source_game,omitempty"`
+	SourceModID     int64     `json:"source_mod_id,omitempty"`
+	SourceFileID    int64     `json:"source_file_id,omitempty"`
+	SourcePageURL   string    `json:"source_page_url,omitempty"`
+	SourceUpdatedAt int64     `json:"source_updated_at,omitempty"`
+	UpdateAvailable bool      `json:"update_available,omitempty"`
+	SHA256          string    `json:"sha256"`
+	Size            int64     `json:"size"`
+	IsArchive       bool      `json:"is_archive"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 // File is one LibraryFile row inside an item. ParentID is nil for the
@@ -130,6 +137,14 @@ type AddOptions struct {
 	Name    string
 	Version string
 	Source  string
+	// Nexus source identity (3.6).
+	SourceGame      string
+	SourceModID     int64
+	SourceFileID    int64
+	SourcePageURL   string
+	SourceUpdatedAt int64
+	// OriginalPath overrides the filesystem source path (e.g. a Nexus page URL).
+	OriginalPath string
 }
 
 const maxNestedArchiveDepth = 3
@@ -200,16 +215,26 @@ func (s *Store) AddFromPath(ctx context.Context, filePath string, opts AddOption
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	original := opts.OriginalPath
+	if original == "" {
+		original = filePath
+	}
 	item := Item{
 		Name: opts.Name, Version: opts.Version, Source: opts.Source,
-		OriginalPath: filePath, SHA256: topHash.String(), Size: topSize,
+		OriginalPath: original, SHA256: topHash.String(), Size: topSize,
 		IsArchive: isArchive, CreatedAt: time.Now().UTC(),
+		SourceGame: opts.SourceGame, SourceModID: opts.SourceModID,
+		SourceFileID: opts.SourceFileID, SourcePageURL: opts.SourcePageURL,
+		SourceUpdatedAt: opts.SourceUpdatedAt,
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO library_items (name, version, source, original_path, sha256, size, is_archive, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO library_items
+		   (name, version, source, original_path, sha256, size, is_archive, created_at,
+		    source_game, source_mod_id, source_file_id, source_page_url, source_updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		item.Name, item.Version, item.Source, item.OriginalPath, item.SHA256, item.Size,
-		btoi(item.IsArchive), item.CreatedAt.Format(time.RFC3339Nano))
+		btoi(item.IsArchive), item.CreatedAt.Format(time.RFC3339Nano),
+		opts.SourceGame, opts.SourceModID, opts.SourceFileID, opts.SourcePageURL, opts.SourceUpdatedAt)
 	if err != nil {
 		return Item{}, fmt.Errorf("library: insert item: %w", err)
 	}
@@ -375,7 +400,8 @@ func topFileID(ctx context.Context, tx *sql.Tx, itemID int64) (int64, error) {
 // List returns every item, newest first.
 func (s *Store) List(ctx context.Context) ([]Item, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at
+		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at,
+		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available
 		 FROM library_items ORDER BY id DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("library: list: %w", err)
@@ -395,7 +421,8 @@ func (s *Store) List(ctx context.Context) ([]Item, error) {
 // Get loads one item.
 func (s *Store) Get(ctx context.Context, id int64) (Item, error) {
 	it, err := scanItem(s.db.QueryRowContext(ctx,
-		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at
+		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at,
+		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available
 		 FROM library_items WHERE id = ?`, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, fmt.Errorf("%w: %d", ErrNotFound, id)
@@ -409,11 +436,15 @@ func scanItem(scan func(...any) error) (Item, error) {
 		isArchive int
 		created   string
 	)
+	var update int
 	if err := scan(&it.ID, &it.Name, &it.Version, &it.Source, &it.OriginalPath,
-		&it.SHA256, &it.Size, &isArchive, &created); err != nil {
+		&it.SHA256, &it.Size, &isArchive, &created,
+		&it.SourceGame, &it.SourceModID, &it.SourceFileID, &it.SourcePageURL,
+		&it.SourceUpdatedAt, &update); err != nil {
 		return Item{}, err
 	}
 	it.IsArchive = isArchive != 0
+	it.UpdateAvailable = update != 0
 	if t, err := time.Parse(time.RFC3339Nano, created); err == nil {
 		it.CreatedAt = t
 	} else if t, err := time.Parse(time.RFC3339, created); err == nil {
@@ -620,6 +651,39 @@ func (s *Store) Warnings(ctx context.Context, ids []int64) ([]Warning, error) {
 		out = append(out, w)
 	}
 	return out, nil
+}
+
+// FindNexus returns the existing item for a Nexus (domain, mod, file) triple.
+func (s *Store) FindNexus(ctx context.Context, domain string, modID, fileID int64) (Item, bool, error) {
+	it, err := scanItem(s.db.QueryRowContext(ctx,
+		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at,
+		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available
+		   FROM library_items
+		  WHERE source = ? AND source_game = ? AND source_mod_id = ? AND source_file_id = ?`,
+		SourceNexus, domain, modID, fileID).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, false, nil
+	}
+	if err != nil {
+		return Item{}, false, err
+	}
+	return it, true, nil
+}
+
+// SetUpdateAvailable refreshes the update badge for an item. latest is the
+// site's latest_file_update Unix timestamp; an item is outdated when the
+// recorded source version predates it.
+func (s *Store) SetUpdateAvailable(ctx context.Context, itemID int64, latest int64) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE library_items
+		    SET update_available = CASE WHEN source_updated_at > 0 AND source_updated_at < ? THEN 1 ELSE 0 END,
+		        update_checked_at = ?
+		  WHERE id = ?`,
+		latest, time.Now().UTC().Format(time.RFC3339), itemID)
+	if err != nil {
+		return fmt.Errorf("library: update badge %d: %w", itemID, err)
+	}
+	return nil
 }
 
 // Remove deletes library rows for ids and releases their CAS pins. The caller

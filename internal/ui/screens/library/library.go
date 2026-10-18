@@ -179,8 +179,12 @@ func (s *Screen) Body(width, height int) string {
 		if it.InstalledIn > 0 {
 			inst = fmt.Sprintf("%d loadout(s)", it.InstalledIn)
 		}
+		name := it.Name
+		if it.UpdateAvailable {
+			name = "↑ " + name
+		}
 		row := fmt.Sprintf("    %-38.38s %-10.10s %8s %-12.12s %s",
-			it.Name, ver, sizeText(it.Size), it.Source, inst)
+			name, ver, sizeText(it.Size), it.Source, inst)
 		if i == s.cursor {
 			row = lipgloss.NewStyle().Reverse(true).Render(row)
 		}
