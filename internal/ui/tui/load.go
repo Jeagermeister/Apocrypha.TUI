@@ -23,13 +23,16 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 			g := screens.ManagedGame{ID: rec.ID, Name: rec.Name, Path: rec.Path, StoreID: rec.StoreID}
 			if los, err := svc.Loadouts.ListVisible(ctx, rec.ID); err == nil {
 				g.Loadouts = len(los)
-				if activeID, ok, _ := svc.Manager.ActiveLoadout(ctx, rec.ID); ok {
-					for _, lo := range los {
-						if lo.ID == activeID {
-							g.Active = lo.Name
-							break
-						}
+				activeID, hasActive, _ := svc.Manager.ActiveLoadout(ctx, rec.ID)
+				for _, lo := range los {
+					sum := screens.LoadoutSummary{
+						ID: lo.ID, Name: lo.Name, ShortName: lo.ShortName, LastApplied: lo.LastAppliedAt,
 					}
+					if hasActive && lo.ID == activeID {
+						sum.Active = true
+						g.Active = lo.Name
+					}
+					g.LoadoutList = append(g.LoadoutList, sum)
 				}
 			}
 			snap.Managed = append(snap.Managed, g)
@@ -48,6 +51,7 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 			for _, m := range snap.Managed {
 				if m.StoreID == d.StoreID && m.Path == d.Path {
 					d.Managed = true
+					d.ID = m.ID
 					break
 				}
 			}
