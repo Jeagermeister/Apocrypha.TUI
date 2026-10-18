@@ -122,6 +122,8 @@
   at ≥110 columns, highlights the active screen, and insets the content; it
   collapses automatically below 110. Shape B starts edge-to-edge; **ctrl+B**
   toggles the rail on any shape at ≥110 columns (with a warning below it).
+  **Navigation refinement is deferred by the owner 2026-10-18** until the app
+  has seen more real use; the current rail/ctrl+B behaviour is the baseline.
 - [x] **2.8.5 Accessibility/fallback + golden frames + docs**. **DONE
   2026-10-18:** `NO_COLOR` suppresses color/paint while borders, CAPS, glyphs and
   reverse selection remain; auto-detection selects truecolor, ANSI-256, ANSI-16
