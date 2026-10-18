@@ -47,7 +47,9 @@ launch → mod-loaded chain.
 
 A later second-terminal sync after the game had exited reported revision 8
 (`ingested 1`, `backed_up 1`) — normal post-play ingest, **not** evidence for
-P1-5 because `NMS.exe` was no longer running.
+P1-5 because `NMS.exe` was no longer running. The same happened after the
+multi-mod run (revision 17: `ingested 2`, `backed_up 2`); P1-5 still needs a
+check while the game is actually alive.
 
 ## Follow-up batch (same session)
 
@@ -60,7 +62,9 @@ Three more NMS loose mods downloaded and applied:
   now refuses FOMOD archives rather than deploying all variants. Phase 4's wizard
   will handle it.
 
-The library holds all four items; three are installed in Loadout A.
+The library holds all four items; three are installed in Loadout A. The owner then
+launched NMS with all three and confirmed the mods load (multiple-mod run,
+2026-10-18). This is the first multi-mod loose-file beta load.
 
 ## Conclusion
 
