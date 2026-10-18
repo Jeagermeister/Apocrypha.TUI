@@ -22,6 +22,7 @@ package theme
 import (
 	"fmt"
 	"image/color"
+	"os"
 	"strconv"
 	"strings"
 
@@ -133,6 +134,7 @@ type Theme struct {
 	BorderStyle BorderStyle
 	Shape       LayoutShape
 	Dark        bool
+	noColor     bool
 
 	// Surfaces and semantic colors (also the source for the widget styles).
 	Canvas, Panel, PanelRaised                  color.Color
@@ -177,6 +179,7 @@ func NewLook(p PaletteID, d Density, bs BorderStyle, shape LayoutShape) *Theme {
 		BorderStyle: bs,
 		Shape:       shape,
 		Dark:        def.dark,
+		noColor:     os.Getenv("NO_COLOR") != "",
 		Canvas:      lipgloss.Color(def.bg),
 		Panel:       lipgloss.Color(def.panel),
 		PanelRaised: lipgloss.Color(def.raised),
@@ -203,43 +206,53 @@ func NewLook(p PaletteID, d Density, bs BorderStyle, shape LayoutShape) *Theme {
 		t.PadX = 1
 	}
 
-	t.AppTitle = lipgloss.NewStyle().Bold(true).Foreground(t.Accent)
-	t.CrumbDim = lipgloss.NewStyle().Foreground(t.Dim)
-	t.CrumbCur = lipgloss.NewStyle().Bold(true).Foreground(t.Heading)
-	t.HeaderMeta = lipgloss.NewStyle().Foreground(t.Faint)
-	t.Meta = lipgloss.NewStyle().Foreground(t.Dim)
-	t.Rule = lipgloss.NewStyle().Foreground(t.Border)
-	t.StatusBar = lipgloss.NewStyle().Foreground(t.Base)
-	t.CmdBar = lipgloss.NewStyle().Foreground(t.Dim)
-	t.AccentStyle = lipgloss.NewStyle().Foreground(t.Accent)
-	t.DimStyle = lipgloss.NewStyle().Foreground(t.Dim)
-	t.FaintStyle = lipgloss.NewStyle().Foreground(t.Faint)
-	t.OKStyle = lipgloss.NewStyle().Foreground(t.OK)
-	t.WarnStyle = lipgloss.NewStyle().Foreground(t.Warn)
-	t.ErrStyle = lipgloss.NewStyle().Foreground(t.Err)
+	t.AppTitle = t.fgStyle(t.Accent).Bold(true)
+	t.CrumbDim = t.fgStyle(t.Dim)
+	t.CrumbCur = t.fgStyle(t.Heading).Bold(true)
+	t.HeaderMeta = t.fgStyle(t.Faint)
+	t.Meta = t.fgStyle(t.Dim)
+	t.Rule = t.fgStyle(t.Border)
+	t.StatusBar = t.fgStyle(t.Base)
+	t.CmdBar = t.fgStyle(t.Dim)
+	t.AccentStyle = t.fgStyle(t.Accent)
+	t.DimStyle = t.fgStyle(t.Dim)
+	t.FaintStyle = t.fgStyle(t.Faint)
+	t.OKStyle = t.fgStyle(t.OK)
+	t.WarnStyle = t.fgStyle(t.Warn)
+	t.ErrStyle = t.fgStyle(t.Err)
 
-	t.HeadingStyle = lipgloss.NewStyle().Bold(true).Foreground(t.Heading)
-	t.LabelStyle = lipgloss.NewStyle().Bold(true).Foreground(t.Dim)
-	t.BodyStyle = lipgloss.NewStyle().Foreground(t.Base)
-	t.HintStyle = lipgloss.NewStyle().Foreground(t.Faint)
-	t.CodeStyle = lipgloss.NewStyle().Foreground(t.AccentAlt)
-	t.LinkStyle = lipgloss.NewStyle().Foreground(t.Link)
-	t.PanelBorderStyle = lipgloss.NewStyle().Foreground(t.Border)
-	t.PanelTitleStyle = lipgloss.NewStyle().Bold(true).Foreground(t.Accent)
-	t.PanelStyle = lipgloss.NewStyle().
-		Border(t.lipBorder()).
-		BorderForeground(t.Border)
+	t.HeadingStyle = t.fgStyle(t.Heading).Bold(true)
+	t.LabelStyle = t.fgStyle(t.Dim).Bold(true)
+	t.BodyStyle = t.fgStyle(t.Base)
+	t.HintStyle = t.fgStyle(t.Faint)
+	t.CodeStyle = t.fgStyle(t.AccentAlt)
+	t.LinkStyle = t.fgStyle(t.Link)
+	t.PanelBorderStyle = t.fgStyle(t.Border)
+	t.PanelTitleStyle = t.fgStyle(t.Accent).Bold(true)
+	t.PanelStyle = lipgloss.NewStyle().Border(t.lipBorder())
+	if !t.noColor {
+		t.PanelStyle = t.PanelStyle.BorderForeground(t.Border)
+	}
 	t.SelectedStyle = selectionStyle(t, def.selectedBg != "")
 	t.Selected = t.SelectedStyle
 	t.OverlayTitle = t.HeadingStyle
 	t.OverlayDim = lipgloss.NewStyle().Faint(true)
 
-	if p.FullBleed() {
+	if p.FullBleed() && !t.noColor {
 		t.fgSeq = seqFG(def.fg)
 		t.bgSeq = seqBG(def.bg)
 		t.statusSeq = seqBG(def.statusBg)
 	}
 	return t
+}
+
+// fgStyle builds a foreground style, or a plain style under NO_COLOR. Bold,
+// reverse, borders and glyphs remain so hierarchy survives without color.
+func (t *Theme) fgStyle(c color.Color) lipgloss.Style {
+	if t.noColor {
+		return lipgloss.NewStyle()
+	}
+	return lipgloss.NewStyle().Foreground(c)
 }
 
 // LookLabel is the status-line look indicator (D-UI-3 rightmost segment).
@@ -251,7 +264,7 @@ func (t *Theme) LookLabel() string {
 // each row to width first. statusRow (0-based) is painted with the alternate
 // status background. No-op for the terminal-background palette.
 func (t *Theme) Paint(frame string, width, statusRow int) string {
-	if !t.Palette.FullBleed() {
+	if !t.Palette.FullBleed() || t.noColor {
 		return frame
 	}
 	lines := strings.Split(frame, "\n")

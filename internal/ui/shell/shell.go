@@ -404,7 +404,7 @@ func (s *Shell) Frame() string {
 	}
 	t := s.theme
 	bodyH := h - t.HeaderLines - t.RuleLines - 2
-	body := s.bodyRegion(w, bodyH)
+	body := s.layoutBody(w, bodyH)
 
 	lines := []string{s.topBar(w)}
 	if t.RuleLines > 0 {
@@ -425,6 +425,75 @@ func (s *Shell) Frame() string {
 		out = append(out, "")
 	}
 	return t.Paint(strings.Join(out, "\n"), w, statusRow)
+}
+
+// layoutBody applies the D-UI-5 shape-C rail. Shape B stays edge-to-edge;
+// shapes A/C gain a 24-column navigation panel at ≥110 cols and collapse below
+// that width. The rail is visual navigation; the keymap remains authoritative.
+func (s *Shell) layoutBody(w, h int) string {
+	if s.theme.Shape == theme.ShapeB || w < 110 || w-26 < 60 {
+		return s.bodyRegion(w, h)
+	}
+	railW := 24
+	contentW := w - railW - 2
+	rail := s.sidebar(railW, h)
+	content := s.bodyRegion(contentW, h)
+	return joinColumns(rail, content, railW, 2)
+}
+
+func (s *Shell) sidebar(width, height int) string {
+	th := s.theme
+	inner := width - 4
+	if inner < 8 {
+		inner = 8
+	}
+	active := s.stack.Top().Title()
+	lines := []string{""}
+	for _, item := range []struct{ title, key string }{
+		{"Home", ""},
+		{"Games", "g"},
+		{"Library", "l"},
+		{"Downloads", "d"},
+	} {
+		line := "  " + item.title
+		if item.key != "" {
+			line = padRight(line, inner-3) + item.key
+		}
+		if item.title == active {
+			lines = append(lines, th.SelectedStyle.Render(padRight("▸ "+item.title, inner)))
+		} else {
+			lines = append(lines, th.BodyText(line))
+		}
+	}
+	lines = append(lines, "", th.LabelText("System"), "", th.MetaText("Apocrypha"))
+	if limit := height - 2; limit >= 0 && len(lines) > limit {
+		lines = lines[:limit]
+	}
+	return th.PanelBox("Navigation", lines, width)
+}
+
+func joinColumns(left, right string, leftW, gap int) string {
+	l, r := strings.Split(left, "\n"), strings.Split(right, "\n")
+	n := len(l)
+	if len(r) > n {
+		n = len(r)
+	}
+	out := make([]string, n)
+	for i := 0; i < n; i++ {
+		var a, b string
+		if i < len(l) {
+			a = l[i]
+		}
+		if i < len(r) {
+			b = r[i]
+		}
+		pad := leftW - lipgloss.Width(a)
+		if pad < 0 {
+			pad = 0
+		}
+		out[i] = a + strings.Repeat(" ", pad+gap) + b
+	}
+	return strings.Join(out, "\n")
 }
 
 func (s *Shell) bodyRegion(w, h int) string {

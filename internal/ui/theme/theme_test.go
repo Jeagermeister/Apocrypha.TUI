@@ -59,6 +59,25 @@ func TestPaintFullBleed(t *testing.T) {
 	}
 }
 
+func TestNoColorFallback(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	th := NewLook(ModConsole, Standard, BorderHeavy, ShapeB)
+	if got := th.Paint("hello", 5, 0); got != "hello" {
+		t.Fatalf("NO_COLOR paint changed the frame: %q", got)
+	}
+	heading := th.HeadingText("managed games")
+	if strings.Contains(heading, "\x1b[38") || strings.Contains(heading, "\x1b[48") {
+		t.Fatalf("NO_COLOR heading still has color: %q", heading)
+	}
+	panel := th.PanelBox("Panel", []string{"row"}, 24)
+	if strings.Contains(panel, "\x1b[38") || strings.Contains(panel, "\x1b[48") {
+		t.Fatalf("NO_COLOR panel still has color: %q", panel)
+	}
+	if !strings.Contains(ansi.Strip(panel), "╔") || !strings.Contains(ansi.Strip(panel), "PANEL") {
+		t.Fatalf("NO_COLOR panel lost its border/title:\n%s", ansi.Strip(panel))
+	}
+}
+
 func TestPaintNoOpForTerminalPalette(t *testing.T) {
 	th := New(Dark, Standard)
 	frame := "hello"

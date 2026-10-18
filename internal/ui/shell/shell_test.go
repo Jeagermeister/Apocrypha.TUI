@@ -488,6 +488,39 @@ func TestDialogTheme(t *testing.T) {
 	}
 }
 
+// TestShellSidebarShapeC — the shape-C rail appears at ≥110 cols, insets the
+// content, and collapses below the breakpoint. Shape B stays edge-to-edge.
+func TestShellSidebarShapeC(t *testing.T) {
+	root := &fakeScreen{title: "Home", summary: "sum", hints: []Hint{{"enter", "open"}}}
+	s := New(root, ShellOptions{Theme: theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeC)})
+	s.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	out := s.Frame()
+	plain := ansi.Strip(out)
+	if !strings.Contains(plain, "NAVIGATION") || !strings.Contains(plain, "Library") {
+		t.Fatalf("shape-C rail missing:\n%s", plain)
+	}
+	if !strings.Contains(plain, "screen Home 88x24") {
+		t.Fatalf("content not inset beside the rail:\n%s", plain)
+	}
+	frameRows(t, out, 118, 30)
+	for i, l := range strings.Split(out, "\n") {
+		if got := lipgloss.Width(ansi.Strip(l)); got != 118 {
+			t.Fatalf("row %d width = %d, want 118", i, got)
+		}
+	}
+
+	s.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if strings.Contains(ansi.Strip(s.Frame()), "NAVIGATION") {
+		t.Fatal("shape-C rail did not collapse below 110 cols")
+	}
+
+	b := New(root, ShellOptions{Theme: theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeB)})
+	b.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	if strings.Contains(ansi.Strip(b.Frame()), "NAVIGATION") {
+		t.Fatal("shape B should not render the rail")
+	}
+}
+
 // TestShellSetTheme — switching palettes at runtime repaints the chrome and
 // refreshes theme-aware screens without a resize/restart.
 func TestShellSetTheme(t *testing.T) {

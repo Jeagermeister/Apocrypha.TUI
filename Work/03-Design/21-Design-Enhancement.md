@@ -117,8 +117,14 @@
   selection token; palette, help, jobs, About, and login overlays accept the
   active theme. All screens render through the theme-aware hook and were checked
   under all seven palettes.
-- **2.8.4 Shape-C sidebar** and responsive rules.
-- **2.8.5 Accessibility/fallback + golden frames + docs**.
+- [x] **2.8.4 Shape-C sidebar** and responsive rules. **DONE 2026-10-18:** with
+  `layout_shape = "C"` (or `A`) the shell renders a 24-column `NAVIGATION` rail
+  at ≥110 columns, highlights the active screen, and insets the content; it
+  collapses automatically below 110. Shape B stays edge-to-edge.
+- [~] **2.8.5 Accessibility/fallback + golden frames + docs**. **NO_COLOR landed
+  2026-10-18:** color roles and full-bleed paint are suppressed while borders,
+  CAPS, glyphs and reverse selection remain. Still open: explicit 16-color
+  profile handling and frozen 80/118/140 golden frames for every screen.
 
 ## Placement / priority
 

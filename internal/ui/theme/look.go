@@ -150,7 +150,7 @@ func PalettesByName() []string {
 // has no surface colors, so it falls back to reverse video; full palettes use
 // an explicit selected background/foreground.
 func selectionStyle(t *Theme, explicit bool) lipgloss.Style {
-	if explicit {
+	if explicit && !t.noColor {
 		return lipgloss.NewStyle().Background(t.SelectedBg).Foreground(t.SelectedFg).Bold(true)
 	}
 	return lipgloss.NewStyle().Reverse(true)
