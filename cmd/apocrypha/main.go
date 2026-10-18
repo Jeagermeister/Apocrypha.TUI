@@ -15,8 +15,12 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
 )
 
-// version is stamped at build time via -ldflags "-X main.version=...".
-var version = "dev"
+// Stamped at build time via -ldflags (see the Makefile's LDFLAGS).
+var (
+	version       = "dev"
+	sourceDir     string // checkout this dev build came from (for `apocrypha update`)
+	installPrefix string // PREFIX used for `make install`
+)
 
 func main() {
 	app.SetVersion(version)
@@ -44,6 +48,8 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newGameCmd())
 	root.AddCommand(newLoadoutCmd())
 	root.AddCommand(newLaunchCmd())
+	root.AddCommand(newUpdateCmd())
+	root.AddCommand(newVersionCmd())
 	// D16: stable machine-readable output — the G1 gate harness asserts on
 	// JSON, never prose.
 	root.PersistentFlags().BoolVar(&jsonOutput, "json", false,

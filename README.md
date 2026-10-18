@@ -13,10 +13,16 @@ A **pure-Go, terminal-native mod manager** — a clean-break rewrite of [Apocryp
 ```sh
 make build            # -> bin/apocrypha
 make install          # binary + `apocrypha-launch` + .desktop entry + hicolor icons
+make update           # git pull --ff-only + rebuild + reinstall
 make uninstall        # remove all of it
 apocrypha status      # run from anywhere once ~/.local/bin is on PATH
+apocrypha version     # version, Go/platform, source checkout, install prefix
+apocrypha update      # same as `make update`, from the installed command
+apocrypha update --check   # up to date, or N commits behind upstream
 make test race lint   # the same gates CI runs
 ```
+
+`apocrypha update` re-runs `git pull --ff-only` + `make install` from the checkout the build came from (the path is embedded at build time), so you can update an installed dev build **without uninstalling**. Download-based self-update for packaged releases lands in **7.5**.
 
 `make install` also registers a freedesktop desktop entry (`apocrypha.desktop`) and the **hicolor icon set (16–512 px + `@2` HiDPI)**, so Apocrypha appears in the **GNOME / KDE / XFCE** launcher and dock with its own icon. The entry runs `apocrypha-launch`, which opens a terminal with the window class/app-id `Apocrypha` (matching the entry's `StartupWMClass`), so the dock groups the window under Apocrypha instead of the terminal emulator. (The interactive TUI itself lands in Phase 2 — until then the bare entry shows the headless-build banner.)
 
