@@ -60,7 +60,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 
 **Gate G3:** browser one-click → download (resumable, live progress) → install → apply.
 
-> **Beta acceptance test (owner, 2026-10-17):** first official beta test = **No Man's Sky mods from Nexus on a free account** — the website's "Mod Manager Download" button must hand off to the running TUI via `nxm://` (free users have no direct download link), then download → install → apply. This makes the NXM-key handoff path a hard requirement of G3, not a premium convenience.
+> **Beta acceptance test (owner, 2026-10-17):** first official beta test = **No Man's Sky mods from Nexus on a free account** — the website's "Mod Manager Download" button must hand off to the running TUI via `nxm://` (free users have no direct download link), then download → install → apply. This makes the NXM-key handoff path a hard requirement of G3, not a premium convenience. **Both tiers are in scope:** premium uses the OAuth API-key direct download-link path; free uses the NXM-key handoff; both feed the same download → install → apply pipeline.
 
 ## Phase 4 — FOMOD & Bethesda — ~4–6 weeks
 
