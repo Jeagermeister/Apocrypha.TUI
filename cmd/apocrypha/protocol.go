@@ -58,6 +58,7 @@ func newAssociateCmd(scheme, label string) *cobra.Command {
 			}
 			fmt.Fprintf(out, "✓ %s:// now opens Apocrypha via %s\n", scheme, desktopFile)
 			fmt.Fprintln(out, "  (the running TUI receives the link through the single-instance socket)")
+			fmt.Fprintln(out, "  Firefox users: run scripts/setup-firefox-nxm.sh once, then restart Firefox")
 			return nil
 		},
 	}

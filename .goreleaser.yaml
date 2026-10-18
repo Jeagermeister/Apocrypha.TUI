@@ -61,6 +61,10 @@ archives:
         dst: apocrypha-launch
         info:
           mode: 0755
+      - src: scripts/setup-firefox-nxm.sh
+        dst: setup-firefox-nxm.sh
+        info:
+          mode: 0755
       - src: assets/applications/apocrypha.desktop
         dst: share/applications/apocrypha.desktop
       - src: assets/icons/hicolor

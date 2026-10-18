@@ -45,7 +45,25 @@ apocrypha associate-nxm          # explicit: make nxm:// links open Apocrypha
 apocrypha associate-ror2mm       # Thunderstore one-click links
 ```
 
-Protocol association is always **explicit** — installing the app never silently changes your default handlers. The full xdg registration guards land in Phase 3.3.
+Protocol association is always **explicit** — installing the app never silently changes your default handlers. The full xdg registration guards live in `apocrypha associate-nxm`.
+
+### Firefox note
+
+Chrome/Chromium hand `nxm://` to `xdg-open` directly. Native **Firefox** additionally gates external schemes through `network.protocol-handler.*` preferences and may show an “open with” chooser on first use. After `apocrypha associate-nxm`, run:
+
+```sh
+scripts/setup-firefox-nxm.sh   # from the checkout; idempotent
+```
+
+and restart Firefox. The script adds a marked block to the default profile’s `user.js`:
+
+```js
+user_pref("network.protocol-handler.external.nxm", true);
+user_pref("network.protocol-handler.expose.nxm", true);
+user_pref("network.protocol-handler.warn-external.nxm", false);
+```
+
+Flatpak/Snap Firefox builds may need the same prefs inside their sandboxed profile and host portal access.
 
 `make install` also registers a freedesktop desktop entry (`apocrypha.desktop`) and the **hicolor icon set (16–512 px + `@2` HiDPI)**, so Apocrypha appears in the **GNOME / KDE / XFCE** launcher and dock with its own icon. The entry runs `apocrypha-launch`, which opens a terminal with the window class/app-id `Apocrypha` (matching the entry's `StartupWMClass`), so the dock groups the window under Apocrypha instead of the terminal emulator. The bare entry starts the interactive TUI.
 
