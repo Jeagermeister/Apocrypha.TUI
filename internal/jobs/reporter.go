@@ -46,6 +46,16 @@ func Report(ctx context.Context, percent float64, message string) {
 	}
 }
 
+// ReportBytes publishes byte progress if ctx carries a Reporter that supports
+// it (the job RunContext does; lightweight test reporters may not).
+func ReportBytes(ctx context.Context, done, total int64) {
+	if r, ok := reporterFrom(ctx); ok {
+		if br, ok := r.(interface{ ReportBytes(int64, int64) }); ok {
+			br.ReportBytes(done, total)
+		}
+	}
+}
+
 // WaitIfPaused blocks while the job is paused if ctx carries a Reporter.
 // It returns nil immediately otherwise. Callers should check it at safe
 // checkpoints (between work phases), not while holding a database write

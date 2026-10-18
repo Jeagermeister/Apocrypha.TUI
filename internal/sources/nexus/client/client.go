@@ -103,6 +103,17 @@ func (c *Client) ModFile(ctx context.Context, domain string, modID, fileID uint6
 	return Response[ModFile]{Data: out, Metadata: meta, StatusCode: status}, err
 }
 
+// ModFiles calls /games/{domain}/mods/{mod}/files.json and returns the file
+// list (newest/current mapping for 3.7).
+func (c *Client) ModFiles(ctx context.Context, domain string, modID uint64) (Response[[]ModFile], error) {
+	var out struct {
+		Files []ModFile `json:"files"`
+	}
+	u := fmt.Sprintf("%s/games/%s/mods/%d/files.json", c.Config.APIURL, url.PathEscape(domain), modID)
+	meta, status, err := c.get(ctx, u, &out)
+	return Response[[]ModFile]{Data: out.Files, Metadata: meta, StatusCode: status}, err
+}
+
 // ModUpdates calls updated.json for one period.
 func (c *Client) ModUpdates(ctx context.Context, domain string, period PastTime) (Response[[]ModUpdate], error) {
 	switch period {

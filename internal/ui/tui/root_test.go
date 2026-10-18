@@ -277,6 +277,10 @@ func (f *fakeActions) RefreshLibraryUpdates(context.Context) (string, error) {
 	return "✓ library updates checked", nil
 }
 
+func (f *fakeActions) UpdateLibraryItem(context.Context, int64, bool) (string, error) {
+	return "✓ Updated", nil
+}
+
 func TestRootManageGame(t *testing.T) {
 	snap := screens.Snapshot{Detected: []screens.DetectedGame{
 		{Name: "Bannerlord", StoreID: "261550", Path: "/y", Supported: true},

@@ -126,6 +126,7 @@ const (
 	pendingAddLibrary
 	pendingInstallLibrary
 	pendingDeleteLibrary
+	pendingUpdateLibrary
 )
 
 // Root is the top-level tea.Model: it owns the shell, the shared snapshot, and
@@ -378,6 +379,21 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return r, tea.Batch(r.reloadCmd(), r.startNexusDownload(u))
 		}
 		return r, r.reloadCmd()
+	case screens.UpdateLibraryItemMsg:
+		r.pending, r.pendingID, r.pendingName = pendingUpdateLibrary, m.ItemID, m.Name
+		r.shell.OpenDialog(shell.Spec{
+			Title: "Update " + m.Name + "?",
+			Body: []string{
+				"Downloads the newest file and replaces it in every linked loadout.",
+				"The old library item is removed unless you keep it.",
+			},
+			Buttons: []shell.Button{
+				{ID: "cancel", Label: "Cancel", Default: true},
+				{ID: "update", Label: "Update"},
+				{ID: "update-keep", Label: "Update & keep old"},
+			},
+		})
+		return r, nil
 	case screens.DeleteLibraryItemMsg:
 		body := []string{fmt.Sprintf("Delete %q?", m.Name)}
 		if m.InstalledIn > 0 {
@@ -959,6 +975,14 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 			name := r.pendingName
 			return r.runAction(jobSpec{kind: "install", label: "Install " + name}, func(ctx context.Context) (string, error) {
 				return r.actions.InstallLibraryItem(ctx, loadoutID, id)
+			})
+		}
+	case pendingUpdateLibrary:
+		if res.ButtonID == "update" || res.ButtonID == "update-keep" {
+			keep := res.ButtonID == "update-keep"
+			name := r.pendingName
+			return r.runAction(jobSpec{kind: "install", label: "Update " + name}, func(ctx context.Context) (string, error) {
+				return r.actions.UpdateLibraryItem(ctx, id, keep)
 			})
 		}
 	case pendingDeleteLibrary:
