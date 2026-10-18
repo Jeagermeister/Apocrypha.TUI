@@ -15,7 +15,7 @@ import (
 
 func snap() *screens.Snapshot {
 	return &screens.Snapshot{Library: []screens.LibraryItemSummary{
-		{ID: 1, Name: "Unofficial Patch", Version: "2.1.3", Source: "nexus", Size: 18 << 20, InstalledIn: 1, Usages: []string{"Loadout A (Skyrim SE)"}},
+		{ID: 1, Name: "Unofficial Patch", Version: "2.1.3", Source: "nexus", Size: 18 << 20, InstalledIn: 1, UpdateAvailable: true, Usages: []string{"Loadout A (Skyrim SE)"}},
 		{ID: 2, Name: "Local Rock Pack", Version: "", Source: "local", Size: 2 << 20, IsArchive: true},
 		{ID: 3, Name: "SkyUI", Version: "5.2", Source: "nexus", Size: 4 << 20, InstalledIn: 2, Usages: []string{"A (Skyrim SE)", "B (Skyrim SE)"}},
 	}}
@@ -76,6 +76,15 @@ func TestLibraryIntents(t *testing.T) {
 	msg, ok := cmd().(screens.InstallLibraryItemMsg)
 	if !ok || msg.ItemID != 1 {
 		t.Fatalf("enter = %#v", cmd())
+	}
+
+	_, cmd = s.Update(tea.KeyPressMsg{Text: "u", Code: 'u'})
+	if cmd == nil {
+		t.Fatal("u returned no command")
+	}
+	upd, ok := cmd().(screens.UpdateLibraryItemMsg)
+	if !ok || upd.ItemID != 1 {
+		t.Fatalf("u = %#v", cmd())
 	}
 
 	_, cmd = s.Update(tea.KeyPressMsg{Code: tea.KeyDelete})

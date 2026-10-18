@@ -261,3 +261,13 @@ Implementing D11: the interactive TUI is the instance. `instance.Acquire` takes 
 **TUI.** A mod `nxm://` link starts the download immediately when authenticated; otherwise it is queued behind the login overlay and starts after a successful login (cancel clears it). When the manager reports a completed transfer, the root reloads the snapshot so the new library item and badge state appear without a manual refresh.
 
 **Deliberate non-goal.** The reference's `HandleModUrl` downloads into the library and leaves install/apply to the user; 3.6 keeps that behavior. The G3 beta still exercises download → install → apply, with the last two as normal Library/Mods actions. No production Nexus/free-account run has been performed yet.
+
+### D37 — Mod-update core: newest file → replace in all loadouts (keep-old optional) *(2026-10-18, Phase 3.7 core)*
+
+**Workflow.** `client.ModFiles` exposes `/mods/{mod}/files.json`; `Services.UpdateLibraryItem` picks the newest uploaded file, reuses an existing library item for that exact file when present, otherwise resolves/downloads it through the 3.5 engine and ingests with the 3.6 source metadata. It then replaces the item in every linked loadout by **installing the replacement first** and removing the old groups afterwards (data-safe ordering; the reference removes first). `--keep-old` / the “Update & keep old” dialog retains the previous library item and its blobs; otherwise the old item is deleted and its CAS pins released.
+
+**Tiers.** Premium/API-key sessions use the no-key download link. Free accounts cannot mint an API download link without a browser handoff: the command returns explicit “use Mod Manager Download” guidance rather than silently failing. The browser-NXM update handoff is still open (the beta only requires fresh installs).
+
+**Surfaces.** CLI `library update <id> [--keep-old]`; TUI Library `u` opens Cancel / Update / Update & keep old; the 3.6 `↑` badges and palette update check drive it. The dialog and action run as a job, with the 3.5 reporter/pause path.
+
+**Remaining 3.7 polish.** Bulk update-all/selected, the reference's 30 s update-check cooldown, retry-failed prompt, hide/show-updates filter, read-only collection cleanup (Phase 4), and the free-account NXM update handoff. No production Nexus update run has been performed.

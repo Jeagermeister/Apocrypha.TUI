@@ -67,6 +67,8 @@ type Actions interface {
 	StartNXMModDownload(ctx context.Context, u nexusprotocol.URL) (string, error)
 	// RefreshLibraryUpdates refreshes Nexus update badges.
 	RefreshLibraryUpdates(ctx context.Context) (string, error)
+	// UpdateLibraryItem replaces an item in all linked loadouts.
+	UpdateLibraryItem(ctx context.Context, itemID int64, keepOld bool) (string, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -280,6 +282,10 @@ func (a serviceActions) NexusCopyURL(ctx context.Context, text string) (string, 
 
 func (a serviceActions) StartNXMModDownload(ctx context.Context, u nexusprotocol.URL) (string, error) {
 	return a.svc.StartNXMModDownload(ctx, u)
+}
+
+func (a serviceActions) UpdateLibraryItem(ctx context.Context, itemID int64, keepOld bool) (string, error) {
+	return a.svc.UpdateLibraryItem(ctx, itemID, keepOld)
 }
 
 func (a serviceActions) RefreshLibraryUpdates(ctx context.Context) (string, error) {

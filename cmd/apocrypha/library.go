@@ -27,7 +27,7 @@ func newLibraryCmd() *cobra.Command {
 	}
 	cmd.AddCommand(
 		newLibraryAddCmd(), newLibraryListCmd(), newLibraryShowCmd(),
-		newLibraryInstallCmd(), newLibraryDeleteCmd(), newLibraryUpdatesCmd(),
+		newLibraryInstallCmd(), newLibraryDeleteCmd(), newLibraryUpdatesCmd(), newLibraryUpdateCmd(),
 	)
 	return cmd
 }
@@ -251,6 +251,35 @@ func newLibraryInstallCmd() *cobra.Command {
 	cmd.Flags().StringVar(&loadoutRef, "loadout", "", "loadout id or name (required)")
 	cmd.Flags().StringVar(&gameRef, "game", "", "installation id or steam appid (required for name refs)")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply (sync) the loadout after installing")
+	return cmd
+}
+
+func newLibraryUpdateCmd() *cobra.Command {
+	var keepOld bool
+	cmd := &cobra.Command{
+		Use:   "update <item-id>",
+		Short: "Download the newest Nexus file and replace the item in all loadouts",
+		Long: "Premium/API-key sessions download and replace automatically. Free accounts\n" +
+			"need a browser NXM handoff; the command returns that guidance instead of\n" +
+			"silently failing. --keep-old retains the previous library item.",
+		Args: cobra.ExactArgs(1),
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
+			id, err := parseID(args[0])
+			if err != nil {
+				return err
+			}
+			text, err := svc.UpdateLibraryItem(ctx, id, keepOld)
+			if err != nil {
+				return err
+			}
+			if jsonOutput {
+				return renderJSON(out, map[string]any{"item_id": id, "keep_old": keepOld, "result": text})
+			}
+			fmt.Fprintln(out, text)
+			return nil
+		}),
+	}
+	cmd.Flags().BoolVar(&keepOld, "keep-old", false, "keep the previous library item after replacement")
 	return cmd
 }
 

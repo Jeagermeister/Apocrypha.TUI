@@ -80,6 +80,15 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		s.clamp()
 	case "a":
 		return s, func() tea.Msg { return screens.AddLibraryItemMsg{} }
+	case "u":
+		if it, ok := s.selected(); ok {
+			if !it.UpdateAvailable {
+				return s, func() tea.Msg { return screens.WarnMsg{Text: it.Name + " has no available update"} }
+			}
+			return s, func() tea.Msg {
+				return screens.UpdateLibraryItemMsg{ItemID: it.ID, Name: it.Name}
+			}
+		}
 	case "enter", "l":
 		if it, ok := s.selected(); ok {
 			return s, func() tea.Msg {
@@ -119,6 +128,7 @@ func (s *Screen) Hints() []shell.Hint {
 		{Key: "enter", Action: "install"},
 		{Key: "a", Action: "add"},
 		{Key: "delete", Action: "delete"},
+		{Key: "u", Action: "update"},
 		{Key: "/", Action: "filter"},
 		{Key: "i", Action: "installed"},
 		{Key: "esc", Action: "back"},
@@ -190,7 +200,7 @@ func (s *Screen) Body(width, height int) string {
 		}
 		lines = append(lines, row)
 	}
-	lines = append(lines, "", "  enter install · a add · delete delete · / filter · i installed · esc back")
+	lines = append(lines, "", "  enter install · u update · a add · delete delete · / filter · i installed · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 

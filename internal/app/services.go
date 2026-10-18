@@ -20,6 +20,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/download"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/installer"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusclient "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/client"
 	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
@@ -710,6 +711,139 @@ func (s *Services) RefreshLibraryUpdates(ctx context.Context) (int, error) {
 		}
 	}
 	return available, nil
+}
+
+// ctxReporter adapts a job-carrying context to the download reporter surface.
+type ctxReporter struct{ ctx context.Context }
+
+func (r ctxReporter) Report(p float64, msg string)           { jobs.Report(r.ctx, p, msg) }
+func (r ctxReporter) ReportBytes(done, total int64)          { jobs.ReportBytes(r.ctx, done, total) }
+func (r ctxReporter) WaitIfPaused(ctx context.Context) error { return jobs.WaitIfPaused(ctx) }
+
+// UpdateLibraryItem downloads the newest file for a Nexus library item and
+// replaces the item in every linked loadout. keepOld retains the previous
+// library item (and its blobs) after the swap.
+//
+// Free accounts cannot mint an API download link without a browser handoff;
+// those updates return guidance instead of silently failing. Premium/API-key
+// sessions use the same downloader and installer chain as fresh installs.
+func (s *Services) UpdateLibraryItem(ctx context.Context, itemID int64, keepOld bool) (string, error) {
+	old, err := s.Library.Get(ctx, itemID)
+	if err != nil {
+		return "", err
+	}
+	if old.Source != library.SourceNexus || old.SourceGame == "" || old.SourceModID == 0 {
+		return "", fmt.Errorf("library: item %d has no Nexus update metadata", itemID)
+	}
+	resp, err := s.NexusAPI.ModFiles(ctx, old.SourceGame, uint64(old.SourceModID))
+	if err != nil {
+		return "", err
+	}
+	var newest *nexusclient.ModFile
+	for i := range resp.Data {
+		f := &resp.Data[i]
+		if newest == nil || f.UploadedTimestamp > newest.UploadedTimestamp {
+			newest = f
+		}
+	}
+	if newest == nil {
+		return "", fmt.Errorf("nexus: no files for %s mod %d", old.SourceGame, old.SourceModID)
+	}
+	if int64(newest.FileID) == old.SourceFileID {
+		return "· Already up to date", nil
+	}
+
+	newItemID := int64(0)
+	if existing, ok, err := s.Library.FindNexus(ctx, old.SourceGame, old.SourceModID, int64(newest.FileID)); err != nil {
+		return "", err
+	} else if ok {
+		newItemID = existing.ID
+	}
+	mod, _ := s.NexusCache.GetOrAddMod(ctx, s.NexusAPI, old.SourceGame, uint64(old.SourceModID), 24*time.Hour)
+	name := mod.Name
+	if name == "" {
+		name = old.Name
+	}
+	version := newest.Version
+	if version == "" {
+		version = newest.ModVersion
+	}
+	if version == "" {
+		version = mod.Version
+	}
+	pageURL := fmt.Sprintf("https://www.nexusmods.com/%s/mods/%d", old.SourceGame, old.SourceModID)
+
+	if newItemID == 0 {
+		links, _, err := s.NexusAPI.ResolveDownloadLinks(ctx, old.SourceGame, uint64(old.SourceModID), newest.FileID, "", time.Time{})
+		if err != nil {
+			if errors.Is(err, nexusclient.ErrPremiumRequired) {
+				return "", fmt.Errorf("free accounts need a browser NXM handoff to update %s — open its Nexus file page and use “Mod Manager Download”", name)
+			}
+			return "", err
+		}
+		rawURL, err := nexusclient.FirstDownloadURL(links)
+		if err != nil {
+			return "", err
+		}
+		dest := filepath.Join(s.app.Config.Paths.StateDir, "downloads", old.SourceGame,
+			fmt.Sprintf("%d-%d.part", old.SourceModID, newest.FileID))
+		if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+			return "", fmt.Errorf("nexus: update dir: %w", err)
+		}
+		expected := newest.SizeInBytes
+		if expected == 0 && newest.SizeKB > 0 {
+			expected = newest.SizeKB * 1024
+		}
+		if _, err := s.Downloads.DL.Download(ctx, download.Request{
+			URL: rawURL, Destination: dest, Name: name, Game: old.SourceGame,
+			PageURL: pageURL, ExpectedSize: expected,
+		}, ctxReporter{ctx: ctx}); err != nil {
+			_ = os.Remove(dest)
+			return "", err
+		}
+		item, err := s.Library.AddFromPath(ctx, dest, library.AddOptions{
+			Name: name, Version: version, Source: library.SourceNexus,
+			SourceGame: old.SourceGame, SourceModID: old.SourceModID, SourceFileID: int64(newest.FileID),
+			SourcePageURL: pageURL, SourceUpdatedAt: mod.UpdatedTimestamp, OriginalPath: pageURL,
+		})
+		_ = os.Remove(dest)
+		if err != nil {
+			return "", err
+		}
+		newItemID = item.ID
+	}
+
+	// Install the replacement first (data-safe: a failed install leaves the
+	// old groups in place), then remove the old linked groups per loadout.
+	usages, err := s.Library.Usages(ctx, []int64{itemID})
+	if err != nil {
+		return "", err
+	}
+	groupsByLoadout := map[int64][]int64{}
+	for _, u := range usages {
+		groupsByLoadout[u.LoadoutID] = append(groupsByLoadout[u.LoadoutID], u.GroupID)
+	}
+	loadouts := make([]int64, 0, len(groupsByLoadout))
+	for id := range groupsByLoadout {
+		loadouts = append(loadouts, id)
+	}
+	sort.Slice(loadouts, func(i, j int) bool { return loadouts[i] < loadouts[j] })
+	for _, loadoutID := range loadouts {
+		if _, err := s.InstallLibraryItem(ctx, loadoutID, newItemID); err != nil {
+			return "", fmt.Errorf("library: replace install (loadout %d): %w", loadoutID, err)
+		}
+		for _, groupID := range groupsByLoadout[loadoutID] {
+			if err := s.Loadouts.RemoveGroup(ctx, groupID); err != nil {
+				return "", fmt.Errorf("library: remove old group %d: %w", groupID, err)
+			}
+		}
+	}
+	if !keepOld {
+		if _, err := s.DeleteLibraryItems(ctx, []int64{itemID}); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("✓ Updated %s → %s in %d loadout(s)", old.Name, version, len(loadouts)), nil
 }
 
 // LibraryDeleteReport summarizes DeleteLibraryItems.

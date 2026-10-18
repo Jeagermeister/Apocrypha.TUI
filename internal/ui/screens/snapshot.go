@@ -195,6 +195,12 @@ type InstallLibraryItemMsg struct {
 	Name   string
 }
 
+// UpdateLibraryItemMsg asks the root to update one Nexus library item.
+type UpdateLibraryItemMsg struct {
+	ItemID int64
+	Name   string
+}
+
 // DeleteLibraryItemMsg opens the warning-gated delete confirm.
 type DeleteLibraryItemMsg struct {
 	ItemID      int64
