@@ -135,7 +135,6 @@ func TestGenericInstallsDataFolder(t *testing.T) {
 	item, root := addItem(t, f, map[string][]byte{
 		"Data/Textures/rock.dds": []byte("dds"),
 		"Data/example.esp":       []byte("esp"),
-		"fomod/ModuleConfig.xml": []byte("xml"),
 		"readme.txt":             []byte("readme"),
 	})
 	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game))
@@ -167,9 +166,6 @@ func TestGenericInstallsDataFolder(t *testing.T) {
 		if _, ok := files[w]; !ok {
 			t.Fatalf("missing %s in %v", w, files)
 		}
-	}
-	if _, ok := files["Data/fomod/ModuleConfig.xml"]; ok {
-		t.Fatal("fomod subtree was not discarded")
 	}
 	if _, ok := files["readme.txt"]; ok {
 		t.Fatal("unrelated root file was installed")
@@ -316,6 +312,23 @@ func TestNMSLooseFileArchivePreservesTree(t *testing.T) {
 		if strings.HasSuffix(strings.ToLower(path), ".lua") || strings.HasSuffix(strings.ToLower(path), ".txt") {
 			t.Fatalf("non-game file installed: %s", path)
 		}
+	}
+}
+
+func TestFomodArchiveIsRefused(t *testing.T) {
+	f := newFixtureFor(t, 275850)
+	item, root := addItem(t, f, map[string][]byte{
+		"Mod/fomod/ModuleConfig.xml":     []byte("<config/>"),
+		"Mod/VariantA/GLOBALS/TEST.EXML": []byte("a"),
+		"Mod/VariantB/GLOBALS/TEST.EXML": []byte("b"),
+	})
+	if _, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game)); err == nil ||
+		!strings.Contains(err.Error(), "FOMOD installer required") {
+		t.Fatalf("err = %v", err)
+	}
+	groups, _ := f.lo.Groups(context.Background(), f.load.ID)
+	if len(groups) != 1 {
+		t.Fatalf("fomod refusal leaked a group: %+v", groups)
 	}
 }
 

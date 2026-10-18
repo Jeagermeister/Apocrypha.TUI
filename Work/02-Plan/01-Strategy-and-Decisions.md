@@ -289,3 +289,5 @@ This preserves `BetterRewardsCombined/...` exactly under `GAMEDATA/MODS`, matchi
 **Live verification.** Better Rewards 7.06 installed and `loadout sync 1` extracted exactly three files:
 `GAMEDATA/MODS/BetterRewardsCombined/{GLOBALS/GCGAMEPLAYGLOBALS.GLOBAL.EXML, METADATA/REALITY/TABLES/EXPEDITIONREWARDTABLE.EXML, .../REWARDTABLE.EXML}`.
 The completion toast and specific installer-refusal reason remain in place. Tests cover the NMS tree preservation/filtering.
+
+**FOMOD safety (same live session).** A FOMOD archive (e.g. Faster Scanning, which ships four mutually exclusive EXML variants) must **never** fall through to whole-archive copying: that would deploy all variants at once. `Generic.Execute` now detects `fomod/ModuleConfig.xml` and returns `NotSupported("FOMOD installer required …")`; the journal sub-transaction rolls back. The FOMOD wizard remains Phase 4, so such mods stay in the library uninstalled until then.

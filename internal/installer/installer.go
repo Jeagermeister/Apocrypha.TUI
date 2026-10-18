@@ -157,6 +157,11 @@ func (g *Generic) Execute(ctx context.Context, jtx *journal.Tx, item library.Ite
 	if len(g.Targets) == 0 {
 		return NotSupported("found no targets to match against"), nil
 	}
+	if hasFomod(root) {
+		// A FOMOD archive must not fall through to whole-archive/pak-style
+		// installation: it contains multiple mutually exclusive variants.
+		return NotSupported("FOMOD installer required — this archive has a fomod/ModuleConfig.xml with selectable variants (FOMOD wizard lands in Phase 4)"), nil
+	}
 	for _, target := range g.Targets {
 		var (
 			files  []installFile
@@ -300,6 +305,30 @@ func collectInstallFiles(match *library.TreeNode, target game.InstallTarget) ([]
 		return nil, "matched a target but found no installable files"
 	}
 	return out, ""
+}
+
+// hasFomod reports whether the archive contains the conventional FOMOD marker.
+func hasFomod(root *library.TreeNode) bool {
+	var walk func(*library.TreeNode) bool
+	walk = func(n *library.TreeNode) bool {
+		for _, c := range n.Children {
+			if c.File != nil {
+				continue
+			}
+			if strings.EqualFold(c.Name, "fomod") {
+				for _, cc := range c.Children {
+					if strings.EqualFold(cc.Name, "ModuleConfig.xml") {
+						return true
+					}
+				}
+			}
+			if walk(c) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(root)
 }
 
 func filterIncludes(files []installFile, exts []string) []installFile {

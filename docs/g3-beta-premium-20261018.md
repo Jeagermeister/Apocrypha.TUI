@@ -49,6 +49,19 @@ A later second-terminal sync after the game had exited reported revision 8
 (`ingested 1`, `backed_up 1`) — normal post-play ingest, **not** evidence for
 P1-5 because `NMS.exe` was no longer running.
 
+## Follow-up batch (same session)
+
+Three more NMS loose mods downloaded and applied:
+
+- **JJs Better Ships 5.4** (3 EXML/MBIN under `JJs.Better.Ships.V.5.4/`)
+- **Unlockable Expedition Exclusive Techs 7.01** (5 EXML under `Unlockable Expedition Exclusive Techs/`)
+- **Faster Scanning 7.0** downloaded but correctly refused: it is a FOMOD with four
+  mutually exclusive variants (`fomod/ModuleConfig.xml`); the generic installer
+  now refuses FOMOD archives rather than deploying all variants. Phase 4's wizard
+  will handle it.
+
+The library holds all four items; three are installed in Loadout A.
+
 ## Conclusion
 
 The premium end-to-end path works, including the loose-file NMS format. The
