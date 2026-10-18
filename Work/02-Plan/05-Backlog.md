@@ -6,7 +6,7 @@
 
 ## Cross-cutting big items (owner-visible)
 
-- **2.8 Complete design enhancement (v2)** — color roles, typography/casing, borders, layout variety (owner 2026-10-18; see `Work/03-Design/21-Design-Enhancement.md`). **Direction B — Mod Console selected as the default, not the only palette**; 2.8.1 tokens/settings, 2.8.2 shell chrome, 2.8.3 all screen/dialog/overlay templates, and 2.8.4 shape-C rail landed 2026-10-18. All seven palettes (`dark`, `mod console`, `dracula`, `nord`, `tokyo night`, `monokai`, `light`) build with every border language; config selects palette/density/border/shape. `NO_COLOR` is honored; remaining in 2.8.5: 16-color profile handling and frozen 80/118/140 goldens.
+- **2.8 Complete design enhancement (v2)** — color roles, typography/casing, borders, layout variety (owner 2026-10-18; see `Work/03-Design/21-Design-Enhancement.md`). **Direction B — Mod Console selected as the default, not the only palette**; **2.8 design enhancement COMPLETE 2026-10-18** — 2.8.1 tokens/settings, 2.8.2 shell chrome, 2.8.3 all screen/dialog/overlay templates, 2.8.4 shape-C rail, and 2.8.5 color-profile fallbacks + frozen 80/118/140 goldens. All seven palettes (`dark`, `mod console`, `dracula`, `nord`, `tokyo night`, `monokai`, `light`) build with every border language; config selects palette/density/border/shape; `NO_COLOR` and ANSI-256/16 profiles are handled. Goldens: `internal/ui/tui/testdata/golden`.
 - **4.3 FOMOD wizard** — unlocks Faster Scanning and most multi-variant mods; currently FOMOD archives are safely refused.
 - **G3 free-account acceptance** — the premium lane is live-verified; the NXM-key free lane still needs a live free account.
 - **7.3 AppImage / clean-VM packaging** — one-file install and protocol self-test on a clean machine.

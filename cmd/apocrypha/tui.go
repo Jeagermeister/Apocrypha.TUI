@@ -117,5 +117,5 @@ func themeFromSettings(palette, density, border, shape string) *theme.Theme {
 	if !ok {
 		s = theme.DefaultLayoutShape()
 	}
-	return theme.NewLook(p, d, b, s)
+	return theme.NewLookProfile(p, d, b, s, theme.DetectColorProfile())
 }

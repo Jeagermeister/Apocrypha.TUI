@@ -121,10 +121,13 @@
   `layout_shape = "C"` (or `A`) the shell renders a 24-column `NAVIGATION` rail
   at ≥110 columns, highlights the active screen, and insets the content; it
   collapses automatically below 110. Shape B stays edge-to-edge.
-- [~] **2.8.5 Accessibility/fallback + golden frames + docs**. **NO_COLOR landed
-  2026-10-18:** color roles and full-bleed paint are suppressed while borders,
-  CAPS, glyphs and reverse selection remain. Still open: explicit 16-color
-  profile handling and frozen 80/118/140 golden frames for every screen.
+- [x] **2.8.5 Accessibility/fallback + golden frames + docs**. **DONE
+  2026-10-18:** `NO_COLOR` suppresses color/paint while borders, CAPS, glyphs and
+  reverse selection remain; auto-detection selects truecolor, ANSI-256, ANSI-16
+  or none from `COLORTERM`/`TERM`, with `APOCRYPHA_COLOR` as an override. Frozen
+  goldens cover Home, Games, Game, Mods, Library, Downloads, login, dialog and
+  jobs at 80×24, 118×30 and 140×32 (`internal/ui/tui/testdata/golden`), with
+  `GOLDEN_UPDATE=1` as the deliberate regeneration path.
 
 ## Placement / priority
 

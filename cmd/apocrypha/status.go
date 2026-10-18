@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 func newStatusCmd() *cobra.Command {
@@ -119,6 +120,7 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 			"density":            cfg.Settings.Density,
 			"border_style":       cfg.Settings.BorderStyle,
 			"layout_shape":       cfg.Settings.LayoutShape,
+			"color_profile":      theme.DetectColorProfile().String(),
 			"datastore":          a.DB.Path(),
 			"schema":             a.DB.SchemaVersion(),
 			"version":            app.Version,
@@ -143,6 +145,7 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 	fmt.Fprintf(out, "log level:     %s\n", cfg.Settings.LogLevel)
 	fmt.Fprintf(out, "look:          %s · %s · %s · shape %s\n",
 		cfg.Settings.Density, cfg.Settings.Palette, cfg.Settings.BorderStyle, cfg.Settings.LayoutShape)
+	fmt.Fprintf(out, "color:         %s\n", theme.DetectColorProfile())
 	fmt.Fprintf(out, "datastore:     %s\n", a.DB.Path())
 	fmt.Fprintf(out, "schema:        %s (migrations applied)\n", a.DB.SchemaVersion())
 	fmt.Fprintf(out, "revisions:     %d\n", revisions)

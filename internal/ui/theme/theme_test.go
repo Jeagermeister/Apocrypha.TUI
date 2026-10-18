@@ -59,6 +59,66 @@ func TestPaintFullBleed(t *testing.T) {
 	}
 }
 
+func TestColorProfileParsing(t *testing.T) {
+	for in, want := range map[string]ColorProfile{
+		"truecolor": ColorTrueColor, "24bit": ColorTrueColor,
+		"ansi256": ColorANSI256, "256": ColorANSI256,
+		"ansi16": ColorANSI16, "basic": ColorANSI16,
+		"none": ColorNone, "no-color": ColorNone,
+	} {
+		if got, ok := ParseColorProfile(in); !ok || got != want {
+			t.Errorf("ParseColorProfile(%q) = %v,%v want %v", in, got, ok, want)
+		}
+	}
+	if _, ok := ParseColorProfile("sparkles"); ok {
+		t.Error("unknown color profile accepted")
+	}
+}
+
+func TestDetectColorProfile(t *testing.T) {
+	clear := func() {
+		t.Setenv("NO_COLOR", "")
+		t.Setenv("APOCRYPHA_COLOR", "")
+		t.Setenv("COLORTERM", "")
+		t.Setenv("TERM", "")
+	}
+	cases := []struct {
+		name string
+		set  func()
+		want ColorProfile
+	}{
+		{"no color", func() { t.Setenv("NO_COLOR", "1") }, ColorNone},
+		{"no color wins", func() { t.Setenv("NO_COLOR", "1"); t.Setenv("APOCRYPHA_COLOR", "truecolor") }, ColorNone},
+		{"override", func() { t.Setenv("APOCRYPHA_COLOR", "256") }, ColorANSI256},
+		{"truecolor", func() { t.Setenv("COLORTERM", "truecolor"); t.Setenv("TERM", "xterm-256color") }, ColorTrueColor},
+		{"256", func() { t.Setenv("TERM", "xterm-256color") }, ColorANSI256},
+		{"dumb", func() { t.Setenv("TERM", "dumb") }, ColorNone},
+		{"basic", func() { t.Setenv("TERM", "xterm") }, ColorANSI16},
+	}
+	for _, c := range cases {
+		clear()
+		c.set()
+		if got := DetectColorProfile(); got != c.want {
+			t.Errorf("%s = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestColorProfilePaint(t *testing.T) {
+	th256 := NewLookProfile(ModConsole, Standard, BorderHeavy, ShapeB, ColorANSI256)
+	if got := th256.Paint("ab", 2, 0); !strings.HasPrefix(got, "\x1b[48;5;") {
+		t.Fatalf("ansi256 paint prefix = %q", got)
+	}
+	th16 := NewLookProfile(ModConsole, Standard, BorderHeavy, ShapeB, ColorANSI16)
+	if got := th16.Paint("ab", 2, 0); !strings.HasPrefix(got, "\x1b[4") && !strings.HasPrefix(got, "\x1b[10") {
+		t.Fatalf("ansi16 paint prefix = %q", got)
+	}
+	thNone := NewLookProfile(ModConsole, Standard, BorderHeavy, ShapeB, ColorNone)
+	if got := thNone.Paint("ab", 2, 0); got != "ab" {
+		t.Fatalf("none paint changed frame: %q", got)
+	}
+}
+
 func TestNoColorFallback(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	th := NewLook(ModConsole, Standard, BorderHeavy, ShapeB)

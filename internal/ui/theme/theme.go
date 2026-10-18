@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // PaletteID names a color palette.
@@ -133,6 +134,7 @@ type Theme struct {
 	Density     Density
 	BorderStyle BorderStyle
 	Shape       LayoutShape
+	Profile     ColorProfile
 	Dark        bool
 	noColor     bool
 
@@ -164,22 +166,33 @@ type Theme struct {
 }
 
 // New resolves a theme from a palette and density using the Direction B
-// defaults for border language and layout shape.
+// defaults for border language and layout shape. It is truecolor unless
+// NO_COLOR is set; the application uses NewLookProfile(DetectColorProfile()).
 func New(p PaletteID, d Density) *Theme {
 	return NewLook(p, d, DefaultBorderStyle(), DefaultLayoutShape())
 }
 
-// NewLook resolves the complete look. Settings and tests use this entry point;
-// screens still render against the same Theme value.
+// NewLook resolves the complete look at truecolor, respecting NO_COLOR.
 func NewLook(p PaletteID, d Density, bs BorderStyle, shape LayoutShape) *Theme {
+	profile := ColorTrueColor
+	if os.Getenv("NO_COLOR") != "" {
+		profile = ColorNone
+	}
+	return NewLookProfile(p, d, bs, shape, profile)
+}
+
+// NewLookProfile resolves the complete look at an explicit color profile.
+// Settings, the app boot path, and tests use this entry point.
+func NewLookProfile(p PaletteID, d Density, bs BorderStyle, shape LayoutShape, profile ColorProfile) *Theme {
 	def := paletteDefs[p]
 	t := &Theme{
 		Palette:     p,
 		Density:     d,
 		BorderStyle: bs,
 		Shape:       shape,
+		Profile:     profile,
 		Dark:        def.dark,
-		noColor:     os.Getenv("NO_COLOR") != "",
+		noColor:     profile == ColorNone,
 		Canvas:      lipgloss.Color(def.bg),
 		Panel:       lipgloss.Color(def.panel),
 		PanelRaised: lipgloss.Color(def.raised),
@@ -239,20 +252,27 @@ func NewLook(p PaletteID, d Density, bs BorderStyle, shape LayoutShape) *Theme {
 	t.OverlayDim = lipgloss.NewStyle().Faint(true)
 
 	if p.FullBleed() && !t.noColor {
-		t.fgSeq = seqFG(def.fg)
-		t.bgSeq = seqBG(def.bg)
-		t.statusSeq = seqBG(def.statusBg)
+		t.fgSeq = seqFGProfile(def.fg, profile)
+		t.bgSeq = seqBGProfile(def.bg, profile)
+		t.statusSeq = seqBGProfile(def.statusBg, profile)
 	}
 	return t
 }
 
-// fgStyle builds a foreground style, or a plain style under NO_COLOR. Bold,
-// reverse, borders and glyphs remain so hierarchy survives without color.
+// fgStyle builds a foreground style at the active profile. NoColor returns a
+// plain style; ANSI profiles downgrade the token with the x/ansi quantizer.
 func (t *Theme) fgStyle(c color.Color) lipgloss.Style {
 	if t.noColor {
 		return lipgloss.NewStyle()
 	}
-	return lipgloss.NewStyle().Foreground(c)
+	switch t.Profile {
+	case ColorANSI256:
+		return lipgloss.NewStyle().Foreground(ansi.Convert256(c))
+	case ColorANSI16:
+		return lipgloss.NewStyle().Foreground(ansi.Convert16(c))
+	default:
+		return lipgloss.NewStyle().Foreground(c)
+	}
 }
 
 // LookLabel is the status-line look indicator (D-UI-3 rightmost segment).
@@ -392,6 +412,36 @@ func seqBG(c string) string {
 		return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r, g, b)
 	}
 	return "\x1b[48;5;" + c + "m"
+}
+
+func seqFGProfile(c string, p ColorProfile) string {
+	switch p {
+	case ColorANSI256:
+		return fmt.Sprintf("\x1b[38;5;%dm", ansi.Convert256(lipgloss.Color(c)))
+	case ColorANSI16:
+		n := int(ansi.Convert16(lipgloss.Color(c)))
+		if n < 8 {
+			return fmt.Sprintf("\x1b[3%dm", n)
+		}
+		return fmt.Sprintf("\x1b[9%dm", n-8)
+	default:
+		return seqFG(c)
+	}
+}
+
+func seqBGProfile(c string, p ColorProfile) string {
+	switch p {
+	case ColorANSI256:
+		return fmt.Sprintf("\x1b[48;5;%dm", ansi.Convert256(lipgloss.Color(c)))
+	case ColorANSI16:
+		n := int(ansi.Convert16(lipgloss.Color(c)))
+		if n < 8 {
+			return fmt.Sprintf("\x1b[4%dm", n)
+		}
+		return fmt.Sprintf("\x1b[10%dm", n-8)
+	default:
+		return seqBG(c)
+	}
 }
 
 func hexRGB(s string) (int, int, int) {
