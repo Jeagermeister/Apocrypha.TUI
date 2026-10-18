@@ -93,6 +93,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		{ID: ActionHelp, Title: "Help / keys"},
 		{ID: ActionMessages, Title: "Messages"},
 		{ID: ActionJobs, Title: "Jobs"},
+		{ID: ActionLibrary, Title: "Go to Library"},
 		{ID: ActionAbout, Title: "About Apocrypha…"},
 	} {
 		if !hasCommand(s.commands, c.ID) {
@@ -241,6 +242,8 @@ func (s *Shell) do(action string) tea.Cmd {
 		// reserved for the D-UI-5 shape-C sidebar (2.4)
 	case ActionAbout:
 		s.overlay.Open(NewAbout(s.build, s.checkUpdate))
+	case ActionLibrary:
+		return func() tea.Msg { return NavigateMsg{ID: "library"} }
 	}
 	return nil
 }

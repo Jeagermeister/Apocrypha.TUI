@@ -55,6 +55,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newStatusCmd())
 	root.AddCommand(newGameCmd())
 	root.AddCommand(newLoadoutCmd())
+	root.AddCommand(newLibraryCmd())
 	root.AddCommand(newJournalCmd())
 	root.AddCommand(newLaunchCmd())
 	root.AddCommand(newUpdateCmd())

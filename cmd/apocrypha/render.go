@@ -36,7 +36,11 @@ func withServices(fn func(ctx context.Context, a *app.App, svc *app.Services, ou
 		if err := game.NewRepo(a.DB.SQL()).SeedGames(ctx); err != nil {
 			return err
 		}
-		return fn(ctx, a, app.NewServices(a), cmd.OutOrStdout(), args)
+		svc, err := app.NewServices(a)
+		if err != nil {
+			return err
+		}
+		return fn(ctx, a, svc, cmd.OutOrStdout(), args)
 	}
 }
 

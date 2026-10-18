@@ -1,0 +1,677 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Apocrypha.TUI contributors
+
+// Package library is the content library: added archives/loose files, their
+// extracted entry trees, and the delete-safety queries the UI needs.
+//
+// It ports the behavior of Apocrypha.Library/AddLibraryFileJob.cs and the
+// LibraryItem/LibraryFile/LibraryArchive/LibraryArchiveFileEntry model
+// (Analysis 02 §2, Analysis 03 §b6): adding a file content-addresses it,
+// detects archives by CONTENT (extract.Sniff), stores every entry in CAS, and
+// records the archive hierarchy so installers can pattern-match a tree.
+//
+// Unlike loadouts, library rows are not journaled: the journal is loadout
+// history (D5). Deleting a library item releases its cas_refs pins and the
+// normal CAS GC reclaims unreferenced blobs (D6).
+package library
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/extract"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
+)
+
+// Source values for Item.Source (C# LibraryItem subclasses collapse into a
+// string). Only local exists in v1; Nexus/Thunderstore/mod.io arrive with
+// their download clients.
+const (
+	SourceLocal        = "local"
+	SourceNexus        = "nexus"
+	SourceThunderstore = "thunderstore"
+	SourceModIO        = "modio"
+)
+
+// ErrNotFound is returned when a library item does not exist.
+var ErrNotFound = errors.New("library: item not found")
+
+// Item is one library entry (the C# LibraryItem + LibraryFile + optional
+// LibraryArchive marker).
+type Item struct {
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`
+	Version      string    `json:"version,omitempty"`
+	Source       string    `json:"source"`
+	OriginalPath string    `json:"original_path,omitempty"`
+	SHA256       string    `json:"sha256"`
+	Size         int64     `json:"size"`
+	IsArchive    bool      `json:"is_archive"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// File is one LibraryFile row inside an item. ParentID is nil for the
+// top-level file; archive entries point at their containing archive.
+type File struct {
+	ID        int64  `json:"id"`
+	ItemID    int64  `json:"item_id"`
+	ParentID  *int64 `json:"parent_id,omitempty"`
+	Path      string `json:"path"`
+	SHA256    string `json:"sha256"`
+	Size      int64  `json:"size"`
+	IsArchive bool   `json:"is_archive"`
+}
+
+// Usage is one loadout group linked to a library item (the
+// LibraryLinkedLoadoutItem analog).
+type Usage struct {
+	ItemID             int64
+	GroupID            int64
+	LoadoutID          int64
+	LoadoutName        string
+	InstallationID     int64
+	GameName           string
+	OnlyLoadoutForGame bool
+}
+
+// Warning is the delete-safety analysis for one item — the
+// LibraryItemDeleteWarningDetector categories (Analysis 03 §b15).
+type Warning struct {
+	Item          Item
+	NonPermanent  bool // not guaranteed redownloadable (local / unknown source)
+	ManuallyAdded bool // added from the filesystem
+	InLoadouts    bool
+	Usages        []Usage
+}
+
+// TreeNode mirrors the C# LibraryArchiveTree. A file node has File != nil.
+type TreeNode struct {
+	Path     string // slash path relative to the item root ("" for the root)
+	Name     string
+	File     *File
+	Children []*TreeNode
+}
+
+// Store is the library repository over SQLite + CAS.
+type Store struct {
+	db  *sql.DB
+	cas *cas.Store
+	tmp *extract.TempManager
+}
+
+// New opens the library store. tmpBase is the extraction scratch root (see
+// extract.DefaultBaseDir); it must be absolute and writable.
+func New(db *sql.DB, c *cas.Store, tmpBase string) (*Store, error) {
+	if db == nil || c == nil {
+		return nil, errors.New("library: nil db or cas")
+	}
+	tmp, err := extract.NewTempManager(tmpBase)
+	if err != nil {
+		return nil, fmt.Errorf("library: temp manager: %w", err)
+	}
+	return &Store{db: db, cas: c, tmp: tmp}, nil
+}
+
+// AddOptions names an added file. Zero values yield the C# defaults:
+// Name = the file's base name, Source = local, Version = "".
+type AddOptions struct {
+	Name    string
+	Version string
+	Source  string
+}
+
+const maxNestedArchiveDepth = 3
+
+// defaultItemName makes local adds read like mods, not filenames: the
+// reference stores the raw file name (AddLibraryFileJob CreateLibraryFile);
+// the UI then shows "SkyUI.zip". We trim recognized archive extensions.
+func defaultItemName(p string) string {
+	base := filepath.Base(p)
+	lower := strings.ToLower(base)
+	for _, suf := range []string{".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".fomod", ".zip", ".7z", ".7zip", ".rar", ".tar", ".gz"} {
+		if strings.HasSuffix(lower, suf) {
+			return base[:len(base)-len(suf)]
+		}
+	}
+	return base
+}
+
+// nestedArchiveExtensions is AddLibraryFileJob.NestedArchiveExtensions
+// (:24-30): only these are expanded when found inside an archive. Other
+// archive-like content (e.g. a game's own .zip assets) stays a plain file.
+var nestedArchiveExtensions = map[string]bool{
+	".7z": true, ".rar": true, ".zip": true, ".7zip": true, ".dat": true,
+}
+
+// AddFromPath ingests a file (an archive or a loose file) into the library.
+// It is the Go port of AddLibraryFileJob.StartAsync + AnalyzeFile
+// (:47-137): hash the top file, detect an archive by content, recursively
+// hash every entry, and pin every blob with a library cas_ref.
+func (s *Store) AddFromPath(ctx context.Context, filePath string, opts AddOptions) (Item, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	st, err := os.Stat(filePath)
+	if err != nil {
+		return Item{}, fmt.Errorf("library: %s: %w", filePath, err)
+	}
+	if !st.Mode().IsRegular() {
+		return Item{}, fmt.Errorf("library: %s: not a regular file", filePath)
+	}
+	if opts.Name == "" {
+		opts.Name = defaultItemName(filePath)
+	}
+	if opts.Source == "" {
+		opts.Source = SourceLocal
+	}
+	jobs.Report(ctx, 0, "hashing "+filepath.Base(filePath))
+
+	topHash, topSize, err := s.cas.IngestFile(ctx, filePath)
+	if err != nil {
+		return Item{}, err
+	}
+
+	// Classify by content before creating rows (C# CheckIfArchiveAsync).
+	fsys, format, openErr := extract.Open(filePath)
+	isArchive := openErr == nil
+	if openErr != nil && !errors.Is(openErr, extract.ErrUnknownFormat) {
+		return Item{}, fmt.Errorf("library: inspect %s: %w", filePath, openErr)
+	}
+	if isArchive {
+		defer func() { _ = extract.CloseFS(fsys) }()
+	}
+	_ = format
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Item{}, fmt.Errorf("library: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	item := Item{
+		Name: opts.Name, Version: opts.Version, Source: opts.Source,
+		OriginalPath: filePath, SHA256: topHash.String(), Size: topSize,
+		IsArchive: isArchive, CreatedAt: time.Now().UTC(),
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO library_items (name, version, source, original_path, sha256, size, is_archive, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		item.Name, item.Version, item.Source, item.OriginalPath, item.SHA256, item.Size,
+		btoi(item.IsArchive), item.CreatedAt.Format(time.RFC3339Nano))
+	if err != nil {
+		return Item{}, fmt.Errorf("library: insert item: %w", err)
+	}
+	item.ID, err = res.LastInsertId()
+	if err != nil {
+		return Item{}, fmt.Errorf("library: item id: %w", err)
+	}
+	if err := s.insertFileTx(ctx, tx, item.ID, nil, filepath.Base(filePath), topHash, topSize, isArchive); err != nil {
+		return Item{}, err
+	}
+	if err := s.cas.AddRefTx(ctx, tx, topHash, "library", strconv.FormatInt(item.ID, 10)); err != nil {
+		return Item{}, err
+	}
+
+	if isArchive {
+		topID, err := topFileID(ctx, tx, item.ID)
+		if err != nil {
+			return Item{}, err
+		}
+		if err := s.walkArchive(ctx, tx, item.ID, topID, "", fsys, 1); err != nil {
+			return Item{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Item{}, fmt.Errorf("library: commit: %w", err)
+	}
+	jobs.Report(ctx, 1, "added "+item.Name)
+	return item, nil
+}
+
+// walkArchive stores every regular file of fsys as a child of parentID.
+// relPrefix carries the item-root-relative prefix of the containing archive.
+func (s *Store) walkArchive(ctx context.Context, tx *sql.Tx, itemID, parentID int64, relPrefix string, fsys fs.FS, depth int) error {
+	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if p == "." || d.IsDir() {
+			return nil
+		}
+		if err := jobs.WaitIfPaused(ctx); err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return nil // extract already filters links; belt and braces
+		}
+		f, err := fsys.Open(p)
+		if err != nil {
+			return err
+		}
+		h, size, ingErr := s.cas.Ingest(ctx, f)
+		closeErr := f.Close()
+		if ingErr != nil {
+			return fmt.Errorf("library: ingest %s: %w", p, ingErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("library: close %s: %w", p, closeErr)
+		}
+		rel := path.Join(relPrefix, p)
+		nested := depth < maxNestedArchiveDepth && nestedArchiveExtensions[strings.ToLower(path.Ext(p))]
+		fileID, err := s.insertFileReturningID(ctx, tx, itemID, &parentID, rel, h, size, nested)
+		if err != nil {
+			return err
+		}
+		if err := s.cas.AddRefTx(ctx, tx, h, "library", strconv.FormatInt(itemID, 10)); err != nil {
+			return err
+		}
+		if nested {
+			if err := s.walkNestedArchive(ctx, tx, itemID, fileID, rel, h, depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// walkNestedArchive materializes one nested entry to scratch, opens it by
+// content, and recurses. It re-reads the blob from CAS (the entry reader was
+// consumed above); the cost is bounded by maxNestedArchiveDepth and matches
+// the reference's extract-to-temp nested pass (AddLibraryFileJob :83-108).
+func (s *Store) walkNestedArchive(ctx context.Context, tx *sql.Tx, itemID, parentID int64, relPrefix string, h cas.Hash, depth int) error {
+	dir, cleanup, err := s.tmp.New()
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	tmpPath := filepath.Join(dir, "nested")
+	out, err := os.Create(tmpPath)
+	if err != nil {
+		return fmt.Errorf("library: nested temp: %w", err)
+	}
+	rc, err := s.cas.OpenBlob(ctx, h)
+	if err != nil {
+		_ = out.Close()
+		return err
+	}
+	_, copyErr := io.Copy(out, rc)
+	_ = rc.Close()
+	closeErr := out.Close()
+	if copyErr != nil {
+		return fmt.Errorf("library: nested copy: %w", copyErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("library: nested close: %w", closeErr)
+	}
+	fsys, _, err := extract.Open(tmpPath)
+	if err != nil {
+		if errors.Is(err, extract.ErrUnknownFormat) {
+			// The extension looked nested but the content is not an archive:
+			// correct the marker the caller optimistically wrote.
+			if _, uerr := tx.ExecContext(ctx,
+				`UPDATE library_files SET is_archive = 0 WHERE id = ?`, parentID); uerr != nil {
+				return fmt.Errorf("library: clear nested marker: %w", uerr)
+			}
+			return nil
+		}
+		return fmt.Errorf("library: nested open %s: %w", relPrefix, err)
+	}
+	defer func() { _ = extract.CloseFS(fsys) }()
+	return s.walkArchive(ctx, tx, itemID, parentID, relPrefix, fsys, depth)
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (s *Store) insertFileTx(ctx context.Context, tx *sql.Tx, itemID int64, parentID *int64, rel string, h cas.Hash, size int64, isArchive bool) error {
+	_, err := s.insertFileReturningID(ctx, tx, itemID, parentID, rel, h, size, isArchive)
+	return err
+}
+
+func (s *Store) insertFileReturningID(ctx context.Context, tx *sql.Tx, itemID int64, parentID *int64, rel string, h cas.Hash, size int64, isArchive bool) (int64, error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO library_files (item_id, parent_id, path, sha256, size, is_archive)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		itemID, parentID, rel, h.String(), size, btoi(isArchive))
+	if err != nil {
+		return 0, fmt.Errorf("library: insert file %s: %w", rel, err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("library: file id %s: %w", rel, err)
+	}
+	return id, nil
+}
+
+func topFileID(ctx context.Context, tx *sql.Tx, itemID int64) (int64, error) {
+	var id int64
+	if err := tx.QueryRowContext(ctx,
+		`SELECT id FROM library_files WHERE item_id = ? AND parent_id IS NULL`, itemID).Scan(&id); err != nil {
+		return 0, fmt.Errorf("library: top file %d: %w", itemID, err)
+	}
+	return id, nil
+}
+
+// List returns every item, newest first.
+func (s *Store) List(ctx context.Context) ([]Item, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at
+		 FROM library_items ORDER BY id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("library: list: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Item
+	for rows.Next() {
+		it, err := scanItem(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// Get loads one item.
+func (s *Store) Get(ctx context.Context, id int64) (Item, error) {
+	it, err := scanItem(s.db.QueryRowContext(ctx,
+		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at
+		 FROM library_items WHERE id = ?`, id).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, fmt.Errorf("%w: %d", ErrNotFound, id)
+	}
+	return it, err
+}
+
+func scanItem(scan func(...any) error) (Item, error) {
+	var (
+		it        Item
+		isArchive int
+		created   string
+	)
+	if err := scan(&it.ID, &it.Name, &it.Version, &it.Source, &it.OriginalPath,
+		&it.SHA256, &it.Size, &isArchive, &created); err != nil {
+		return Item{}, err
+	}
+	it.IsArchive = isArchive != 0
+	if t, err := time.Parse(time.RFC3339Nano, created); err == nil {
+		it.CreatedAt = t
+	} else if t, err := time.Parse(time.RFC3339, created); err == nil {
+		it.CreatedAt = t
+	}
+	return it, nil
+}
+
+// Files returns every row of one item ordered by path.
+func (s *Store) Files(ctx context.Context, itemID int64) ([]File, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, item_id, parent_id, path, sha256, size, is_archive
+		 FROM library_files WHERE item_id = ?
+		 ORDER BY (parent_id IS NOT NULL), path`, itemID)
+	if err != nil {
+		return nil, fmt.Errorf("library: files: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []File
+	for rows.Next() {
+		var (
+			f         File
+			parent    sql.NullInt64
+			isArchive int
+		)
+		if err := rows.Scan(&f.ID, &f.ItemID, &parent, &f.Path, &f.SHA256, &f.Size, &isArchive); err != nil {
+			return nil, fmt.Errorf("library: file row: %w", err)
+		}
+		if parent.Valid {
+			f.ParentID = &parent.Int64
+		}
+		f.IsArchive = isArchive != 0
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// Tree builds the item's archive tree (the C# LibraryArchiveTree). The root
+// is the top-level file; directory nodes are synthesized from path segments
+// (the generic installer matches on directory names, e.g. "Textures"), and
+// nested archives are file nodes with their own children.
+func (s *Store) Tree(ctx context.Context, itemID int64) (*TreeNode, error) {
+	files, err := s.Files(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]*TreeNode, len(files))
+	var root *TreeNode
+	for i := range files {
+		f := &files[i]
+		n := &TreeNode{Path: f.Path, Name: path.Base(f.Path), File: f}
+		byID[f.ID] = n
+		if f.ParentID == nil {
+			root = n
+		}
+	}
+	if root == nil {
+		return nil, fmt.Errorf("library: item %d has no top file", itemID)
+	}
+	for i := range files {
+		f := &files[i]
+		if f.ParentID == nil {
+			continue
+		}
+		parent, ok := byID[*f.ParentID]
+		if !ok {
+			continue
+		}
+		rel := f.Path
+		if prefix := parent.Path + "/"; strings.HasPrefix(rel, prefix) {
+			rel = strings.TrimPrefix(rel, prefix)
+		}
+		attachPath(parent, rel, byID[f.ID])
+	}
+	sortTree(root)
+	return root, nil
+}
+
+// attachPath adds node under parent, synthesizing directory nodes for the
+// intermediate segments (dir/file.txt → dir → file.txt).
+func attachPath(parent *TreeNode, rel string, node *TreeNode) {
+	parts := strings.Split(rel, "/")
+	cur := parent
+	prefix := parent.Path
+	for i, seg := range parts {
+		if i == len(parts)-1 {
+			node.Name = seg
+			cur.Children = append(cur.Children, node)
+			return
+		}
+		if prefix == "" {
+			prefix = seg
+		} else {
+			prefix += "/" + seg
+		}
+		var dir *TreeNode
+		for _, c := range cur.Children {
+			if c.File == nil && c.Name == seg {
+				dir = c
+				break
+			}
+		}
+		if dir == nil {
+			dir = &TreeNode{Path: prefix, Name: seg}
+			cur.Children = append(cur.Children, dir)
+		}
+		cur = dir
+	}
+}
+
+func sortTree(n *TreeNode) {
+	sort.Slice(n.Children, func(i, j int) bool { return n.Children[i].Path < n.Children[j].Path })
+	for _, c := range n.Children {
+		sortTree(c)
+	}
+}
+
+// Usages lists the loadout groups linked to any of ids (kind=default
+// loadouts only — the C# LoadoutsWithLibraryItem visible set).
+func (s *Store) Usages(ctx context.Context, ids []int64) ([]Usage, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	placeholders, args := inArgs(ids)
+	q := `SELECT g.library_item_id, g.id, l.id, l.name, l.installation_id, gm.display_name
+	      FROM groups g
+	      JOIN loadouts l ON l.id = g.loadout_id
+	      JOIN installations i ON i.id = l.installation_id
+	      JOIN games gm ON gm.id = i.game_id
+	      WHERE g.library_item_id IN (` + placeholders + `) AND l.kind = 'default'
+	      ORDER BY l.id, g.id`
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("library: usages: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	// Count visible loadouts per installation so the UI can say "last
+	// loadout for this game" (LibraryItemDeleteWarningDetector's
+	// IsOnlyLoadoutForGame).
+	counts := map[int64]int{}
+	crows, err := s.db.QueryContext(ctx,
+		`SELECT installation_id, COUNT(*) FROM loadouts WHERE kind = 'default' GROUP BY installation_id`)
+	if err != nil {
+		return nil, fmt.Errorf("library: loadout counts: %w", err)
+	}
+	for crows.Next() {
+		var inst int64
+		var n int
+		if err := crows.Scan(&inst, &n); err != nil {
+			_ = crows.Close()
+			return nil, err
+		}
+		counts[inst] = n
+	}
+	if err := crows.Err(); err != nil {
+		_ = crows.Close()
+		return nil, fmt.Errorf("library: loadout counts: %w", err)
+	}
+	_ = crows.Close()
+
+	var out []Usage
+	for rows.Next() {
+		var u Usage
+		if err := rows.Scan(&u.ItemID, &u.GroupID, &u.LoadoutID, &u.LoadoutName, &u.InstallationID, &u.GameName); err != nil {
+			return nil, fmt.Errorf("library: usage row: %w", err)
+		}
+		u.OnlyLoadoutForGame = counts[u.InstallationID] <= 1
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// Warnings runs the delete-safety analysis for ids (the
+// LibraryItemDeleteWarningDetector categories).
+func (s *Store) Warnings(ctx context.Context, ids []int64) ([]Warning, error) {
+	items := make([]Item, 0, len(ids))
+	for _, id := range ids {
+		it, err := s.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	usages, err := s.Usages(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byItem := map[int64][]Usage{}
+	for _, u := range usages {
+		byItem[u.ItemID] = append(byItem[u.ItemID], u)
+	}
+	out := make([]Warning, 0, len(items))
+	for _, it := range items {
+		w := Warning{Item: it, Usages: byItem[it.ID]}
+		switch it.Source {
+		case SourceNexus, SourceThunderstore, SourceModIO:
+			// redownloadable
+		default:
+			w.NonPermanent = true
+		}
+		w.ManuallyAdded = it.Source == SourceLocal
+		w.InLoadouts = len(w.Usages) > 0
+		out = append(out, w)
+	}
+	return out, nil
+}
+
+// Remove deletes library rows for ids and releases their CAS pins. The caller
+// must remove linked loadout groups first (DeleteLibraryItems does that in
+// the app layer) — Remove itself never touches the loadout model.
+func (s *Store) Remove(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("library: remove begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, id := range ids {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM library_files WHERE item_id = ?`, id); err != nil {
+			return fmt.Errorf("library: remove files %d: %w", id, err)
+		}
+		if _, err := s.cas.ReleaseAllRefsTx(ctx, tx, "library", strconv.FormatInt(id, 10)); err != nil {
+			return fmt.Errorf("library: release pins %d: %w", id, err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM library_items WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("library: remove item %d: %w", id, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("library: remove commit: %w", err)
+	}
+	return nil
+}
+
+// CleanupTemp removes any live extraction scratch directories.
+func (s *Store) CleanupTemp() error { return s.tmp.CleanupAll() }
+
+func inArgs(ids []int64) (string, []any) {
+	parts := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		parts[i] = "?"
+		args[i] = id
+	}
+	return strings.Join(parts, ","), args
+}
+
+// CopyBlobTo writes a blob to w (installer/test convenience; also used by the
+// nested-archive pass when we need a seekable file).
+func (s *Store) CopyBlobTo(ctx context.Context, h cas.Hash, w io.Writer) error {
+	rc, err := s.cas.OpenBlob(ctx, h)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rc.Close() }()
+	_, err = io.Copy(w, rc)
+	return err
+}

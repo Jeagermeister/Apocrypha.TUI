@@ -10,12 +10,15 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/installer"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
@@ -32,6 +35,7 @@ type Services struct {
 	app       *App
 	Games     *game.Repo
 	Loadouts  *loadout.Store
+	Library   *library.Store
 	Manager   *loadout.Manager
 	DiskState *diskstate.Store
 	SyncState *syncstate.Store
@@ -73,11 +77,16 @@ const gcMinAge = time.Hour
 var ErrNoBaseline = errors.New("app: installation has no recorded vanilla state — nothing to reset to")
 
 // NewServices wires the domain services over an open App.
-func NewServices(a *App) *Services {
+func NewServices(a *App) (*Services, error) {
+	lib, err := library.New(a.DB.SQL(), a.CAS, filepath.Join(a.Config.Paths.StateDir, "temp"))
+	if err != nil {
+		return nil, fmt.Errorf("app: library store: %w", err)
+	}
 	s := &Services{
 		app:       a,
 		Games:     game.NewRepo(a.DB.SQL()),
 		Loadouts:  loadout.NewStore(a.DB.SQL(), a.Journal),
+		Library:   lib,
 		DiskState: diskstate.New(a.DB.SQL()),
 		SyncState: syncstate.New(a.DB.SQL()),
 		Launch:    launchFunc(),
@@ -109,7 +118,7 @@ func NewServices(a *App) *Services {
 			},
 		},
 	}
-	return s
+	return s, nil
 }
 
 // runGC is the automatic post-apply collection: it keeps the fresh-blob
@@ -491,6 +500,113 @@ func (s *Services) InstallFile(ctx context.Context, loadoutID int64, targetPath,
 		return 0, 0, "", 0, err
 	}
 	return g.ID, it.ID, h.String(), n, nil
+}
+
+// AddLibraryFile ingests one file (archive or loose) into the library. The
+// caller runs it as a job in the TUI; the CLI calls it directly.
+func (s *Services) AddLibraryFile(ctx context.Context, sourcePath string, opts library.AddOptions) (library.Item, error) {
+	return s.Library.AddFromPath(ctx, sourcePath, opts)
+}
+
+// LibraryWarnings returns the delete-safety analysis for ids.
+func (s *Services) LibraryWarnings(ctx context.Context, ids []int64) ([]library.Warning, error) {
+	return s.Library.Warnings(ctx, ids)
+}
+
+// InstallLibraryItem runs the game's installer chain for one library item.
+// The install only mutates the loadout model; the user still applies it
+// (the TUI's pending-change footer / `loadout sync`).
+func (s *Services) InstallLibraryItem(ctx context.Context, loadoutID, itemID int64) (installer.ChainResult, error) {
+	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
+	if err != nil {
+		return installer.ChainResult{}, err
+	}
+	if !ok {
+		return installer.ChainResult{}, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
+	}
+	_, g, err := s.installationGame(ctx, l.InstallationID)
+	if err != nil {
+		return installer.ChainResult{}, err
+	}
+	item, err := s.Library.Get(ctx, itemID)
+	if err != nil {
+		return installer.ChainResult{}, err
+	}
+	root, err := s.Library.Tree(ctx, itemID)
+	if err != nil {
+		return installer.ChainResult{}, err
+	}
+	s.syncGate.RLock()
+	defer s.syncGate.RUnlock()
+	unlock := s.lockInstallation(l.InstallationID)
+	defer unlock()
+
+	return installer.Install(ctx, s.Loadouts, loadoutID, item, root, installer.ChainForGame(g))
+}
+
+// LibraryDeleteReport summarizes DeleteLibraryItems.
+type LibraryDeleteReport struct {
+	Items    int
+	Groups   int
+	Loadouts []string
+}
+
+// DeleteLibraryItems removes the linked loadout groups first (the C#
+// LibraryService.RemoveLibraryItems → LoadoutManager.RemoveItems order),
+// then the library rows, then runs an immediate CAS collection. Library rows
+// are not journaled, but the group removals are — so the loadout model stays
+// revertable.
+func (s *Services) DeleteLibraryItems(ctx context.Context, ids []int64) (LibraryDeleteReport, error) {
+	var rep LibraryDeleteReport
+	warns, err := s.Library.Warnings(ctx, ids)
+	if err != nil {
+		return rep, err
+	}
+	instSet := map[int64]bool{}
+	loadoutSet := map[string]bool{}
+	for _, w := range warns {
+		for _, u := range w.Usages {
+			instSet[u.InstallationID] = true
+			loadoutSet[fmt.Sprintf("%s (%s)", u.LoadoutName, u.GameName)] = true
+		}
+	}
+	insts := make([]int64, 0, len(instSet))
+	for id := range instSet {
+		insts = append(insts, id)
+	}
+	sort.Slice(insts, func(i, j int) bool { return insts[i] < insts[j] })
+	var unlocks []func()
+	defer func() {
+		for i := len(unlocks) - 1; i >= 0; i-- {
+			unlocks[i]()
+		}
+	}()
+	for _, id := range insts {
+		unlocks = append(unlocks, s.lockInstallation(id))
+	}
+
+	for _, w := range warns {
+		for _, u := range w.Usages {
+			if err := s.Loadouts.RemoveGroup(ctx, u.GroupID); err != nil {
+				return rep, fmt.Errorf("app: remove linked loadout group %d: %w", u.GroupID, err)
+			}
+			rep.Groups++
+		}
+	}
+	// Re-read usages are gone; remove the library rows and pins.
+	if err := s.Library.Remove(ctx, ids); err != nil {
+		return rep, err
+	}
+	rep.Items = len(ids)
+	for name := range loadoutSet {
+		rep.Loadouts = append(rep.Loadouts, name)
+	}
+	sort.Strings(rep.Loadouts)
+
+	if err := s.runGCNow(ctx); err != nil {
+		return rep, fmt.Errorf("app: library gc after delete: %w", err)
+	}
+	return rep, nil
 }
 
 // requestFor builds the executor Request for a loadout: the desired set

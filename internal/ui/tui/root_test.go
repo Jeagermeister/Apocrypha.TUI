@@ -152,6 +152,9 @@ type fakeActions struct {
 	toggleEnabled bool
 	applied       bool
 	launched      bool
+	addedPath     string
+	installedItem int64
+	libraryDelete bool
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -208,6 +211,21 @@ func (f *fakeActions) Diff(context.Context, int64) ([]string, error) {
 func (f *fakeActions) Launch(context.Context, int64, int64) (string, error) {
 	f.launched = true
 	return "✓ Game exited", nil
+}
+
+func (f *fakeActions) AddLibraryFile(_ context.Context, path string) (string, error) {
+	f.addedPath = path
+	return "✓ Added", nil
+}
+
+func (f *fakeActions) InstallLibraryItem(_ context.Context, _, itemID int64) (string, error) {
+	f.installedItem = itemID
+	return "✓ Installed", nil
+}
+
+func (f *fakeActions) DeleteLibraryItems(context.Context, []int64) (string, error) {
+	f.libraryDelete = true
+	return "✓ Deleted", nil
 }
 
 func TestRootManageGame(t *testing.T) {
@@ -549,6 +567,50 @@ func TestRootApplyRunsAsJobAndCancels(t *testing.T) {
 	}
 	if r.busy {
 		t.Fatal("busy flag stayed set after job cancellation")
+	}
+}
+
+func TestRootLibraryNavigationAndInstallDialog(t *testing.T) {
+	snap := testSnap()
+	snap.Library = []screens.LibraryItemSummary{{
+		ID: 7, Name: "SkyUI", Version: "5.2", Source: "nexus", Size: 4 << 20,
+		InstalledIn: 0,
+	}}
+	r := New(snap, Options{Build: shell.BuildInfo{Version: "1.0.0"}})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+
+	feed(r, tea.KeyPressMsg{Text: "l", Code: 'l'})
+	if got := r.Shell().Stack().Top().Title(); got != "Library" {
+		t.Fatalf("top screen = %q, want Library", got)
+	}
+
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+	d := r.Shell().CurrentDialog()
+	if d == nil || !strings.Contains(d.Spec().Title, "SkyUI") {
+		t.Fatalf("install dialog = %+v", d)
+	}
+	if !strings.Contains(strings.Join(d.Spec().Body, " "), "Loadout A") {
+		t.Fatalf("dialog body lacks the install target: %+v", d.Spec().Body)
+	}
+}
+
+func TestRootLibraryInstallWithoutContextWarns(t *testing.T) {
+	r := New(screens.Snapshot{Library: []screens.LibraryItemSummary{{ID: 7, Name: "SkyUI"}}}, Options{})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	// The library screen is reachable even with no games; a direct install
+	// intent must surface the wireframe's "no loadout context" warning.
+	feed(r, tea.KeyPressMsg{Text: "l", Code: 'l'})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+	// Drain the queued bus event into the shell toast (the real loop has a
+	// standing waitForEvent; tests must not execute the blocking Init).
+	if cmd := r.Shell().Init(); cmd != nil {
+		if msg := cmd(); msg != nil {
+			r.Update(msg)
+		}
+	}
+	content := ansi.Strip(r.View().Content)
+	if !strings.Contains(content, "No loadout context") {
+		t.Fatalf("missing no-context warning:\n%s", content)
 	}
 }
 

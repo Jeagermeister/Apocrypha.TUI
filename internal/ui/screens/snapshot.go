@@ -53,10 +53,23 @@ type DetectedGame struct {
 	Managed   bool
 }
 
+// LibraryItemSummary is one content-library row (backlog 2.5).
+type LibraryItemSummary struct {
+	ID          int64
+	Name        string
+	Version     string
+	Source      string
+	Size        int64
+	IsArchive   bool
+	InstalledIn int      // distinct loadouts
+	Usages      []string // "Loadout (Game)" for the delete warning
+}
+
 // Snapshot is the read-only view of the world the screens render.
 type Snapshot struct {
 	Managed  []ManagedGame
 	Detected []DetectedGame
+	Library  []LibraryItemSummary
 }
 
 // Intent messages. Screens return these from Update via a tea.Cmd; the TUI root
@@ -117,4 +130,22 @@ type LaunchGameMsg struct {
 type UnmanageGameMsg struct {
 	InstallationID int64
 	Name           string
+}
+
+// AddLibraryItemMsg opens the add-from-path dialog.
+type AddLibraryItemMsg struct{}
+
+// InstallLibraryItemMsg asks the root to install a library item into the
+// current loadout context.
+type InstallLibraryItemMsg struct {
+	ItemID int64
+	Name   string
+}
+
+// DeleteLibraryItemMsg opens the warning-gated delete confirm.
+type DeleteLibraryItemMsg struct {
+	ItemID      int64
+	Name        string
+	InstalledIn int
+	Usages      []string
 }

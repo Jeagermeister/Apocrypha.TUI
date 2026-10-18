@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Apocrypha.TUI contributors
+
+package installer
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/db"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
+)
+
+type fixture struct {
+	db   *db.DB
+	cas  *cas.Store
+	lib  *library.Store
+	lo   *loadout.Store
+	load *loadout.Loadout
+	game game.Game
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "apocrypha.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	c, err := cas.Open(filepath.Join(t.TempDir(), "cas"), d.SQL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := library.New(d.SQL(), c, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := journal.New(d.SQL(), loadout.Codecs()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	los := loadout.NewStore(d.SQL(), j)
+
+	g := game.BySteamAppID(489830)
+	if g == nil {
+		t.Fatal("SkyrimSE not in registry")
+	}
+	repo := game.NewRepo(d.SQL())
+	instID, err := repo.Manage(ctx, game.Installation{
+		Game: g, Store: game.StoreSteam, StoreID: "489830", Name: "Skyrim SE",
+		Path: t.TempDir(), TargetOS: game.OSLinux,
+	}, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lo, err := los.Create(ctx, instID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &fixture{db: d, cas: c, lib: lib, lo: los, load: &lo, game: *g}
+}
+
+func writeZip(t *testing.T, files map[string][]byte) string {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "mod.zip")
+	if err := os.WriteFile(src, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+func addItem(t *testing.T, f *fixture, files map[string][]byte) (library.Item, *library.TreeNode) {
+	t.Helper()
+	ctx := context.Background()
+	src := writeZip(t, files)
+	item, err := f.lib.AddFromPath(ctx, src, library.AddOptions{Name: "Test Mod", Version: "1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := f.lib.Tree(ctx, item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return item, root
+}
+
+func installFiles(t *testing.T, f *fixture, groupID int64) map[string]string {
+	t.Helper()
+	items, err := f.lo.Items(context.Background(), groupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, it := range items {
+		files, err := f.lo.ItemFiles(context.Background(), it.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			out[file.TargetPath] = file.SHA256
+		}
+	}
+	return out
+}
+
+func TestGenericInstallsDataFolder(t *testing.T) {
+	f := newFixture(t)
+	item, root := addItem(t, f, map[string][]byte{
+		"Data/Textures/rock.dds": []byte("dds"),
+		"Data/example.esp":       []byte("esp"),
+		"fomod/ModuleConfig.xml": []byte("xml"),
+		"readme.txt":             []byte("readme"),
+	})
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if !res.Supported || res.Installer != "generic-pattern-match" {
+		t.Fatalf("result = %+v", res)
+	}
+	groups, err := f.lo.Groups(context.Background(), f.load.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mod *loadout.Group
+	for i := range groups {
+		if groups[i].ID == res.GroupID {
+			mod = &groups[i]
+		}
+	}
+	if mod == nil || mod.LibraryItemID == nil || *mod.LibraryItemID != item.ID {
+		t.Fatalf("mod group = %+v", mod)
+	}
+	files := installFiles(t, f, mod.ID)
+	want := []string{"Data/Textures/rock.dds", "Data/example.esp"}
+	if len(files) != len(want) {
+		t.Fatalf("files = %v, want %v", files, want)
+	}
+	for _, w := range want {
+		if _, ok := files[w]; !ok {
+			t.Fatalf("missing %s in %v", w, files)
+		}
+	}
+	if _, ok := files["Data/fomod/ModuleConfig.xml"]; ok {
+		t.Fatal("fomod subtree was not discarded")
+	}
+	if _, ok := files["readme.txt"]; ok {
+		t.Fatal("unrelated root file was installed")
+	}
+}
+
+func TestGenericRebasesKnownSubfolder(t *testing.T) {
+	f := newFixture(t)
+	item, root := addItem(t, f, map[string][]byte{
+		"Textures/rock.dds": []byte("dds"),
+		"Meshes/rock.nif":   []byte("nif"),
+	})
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	files := installFiles(t, f, res.GroupID)
+	if _, ok := files["Data/Textures/rock.dds"]; !ok {
+		t.Fatalf("files = %v", files)
+	}
+	if _, ok := files["Data/Meshes/rock.nif"]; !ok {
+		t.Fatalf("files = %v", files)
+	}
+}
+
+func TestUnsupportedCandidateLeavesNoGroup(t *testing.T) {
+	f := newFixture(t)
+	item, root := addItem(t, f, map[string][]byte{"readme.txt": []byte("nothing installable")})
+	bad := &Generic{Targets: []game.InstallTarget{{
+		Destination: "nowhere", KnownValidFileExtensions: []string{".nope"},
+	}}}
+	_, err := Install(context.Background(), f.lo, f.load.ID, item, root, []Installer{bad, &Generic{Targets: f.game.InstallTargets}})
+	if err == nil {
+		t.Fatal("expected no-installer error")
+	}
+	groups, err := f.lo.Groups(context.Background(), f.load.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 {
+		t.Fatalf("groups = %+v, want only the default collection (savepoint leaked)", groups)
+	}
+}
+
+func TestSecondCandidateWinsAfterRollback(t *testing.T) {
+	f := newFixture(t)
+	item, root := addItem(t, f, map[string][]byte{"Data/example.esp": []byte("esp")})
+	first := &Generic{Targets: []game.InstallTarget{{
+		Destination: "wrong", KnownValidFileExtensions: []string{".nope"},
+	}}}
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, []Installer{first, &Generic{Targets: f.game.InstallTargets}})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	groups, err := f.lo.Groups(context.Background(), f.load.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 2 {
+		t.Fatalf("groups = %+v, want default + one mod group", groups)
+	}
+	files := installFiles(t, f, res.GroupID)
+	if _, ok := files["Data/example.esp"]; !ok {
+		t.Fatalf("files = %v", files)
+	}
+}
+
+func TestNestedArchiveIsNotFlattened(t *testing.T) {
+	f := newFixture(t)
+	inner := writeZip(t, map[string][]byte{"inner.esp": []byte("esp")})
+	innerBytes, err := os.ReadFile(inner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, root := addItem(t, f, map[string][]byte{
+		"Data/outer.esp": []byte("outer"),
+		"nested.zip":     innerBytes,
+	})
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	files := installFiles(t, f, res.GroupID)
+	if _, ok := files["Data/outer.esp"]; !ok {
+		t.Fatalf("files = %v", files)
+	}
+	if _, ok := files["Data/inner.esp"]; ok {
+		t.Fatal("nested archive contents were flattened into the install")
+	}
+}
+
+func TestGenericHandlesWrapperFolder(t *testing.T) {
+	f := newFixture(t)
+	item, root := addItem(t, f, map[string][]byte{
+		"MyMod/Data/Textures/rock.dds": []byte("dds"),
+		"MyMod/Data/example.esp":       []byte("esp"),
+	})
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	files := installFiles(t, f, res.GroupID)
+	if _, ok := files["Data/Textures/rock.dds"]; !ok {
+		t.Fatalf("wrapper path was not rebased: %v", files)
+	}
+}
+
+func TestPathSuffixMatch(t *testing.T) {
+	if !containsPathSuffix([]string{"GAMEDATA/MODS"}, "GAMEDATA/MODS") {
+		t.Fatal("exact path did not match")
+	}
+	if !containsPathSuffix([]string{"GAMEDATA/MODS"}, "Wrapper/GAMEDATA/MODS") {
+		t.Fatal("suffix path did not match")
+	}
+	if containsPathSuffix([]string{"GAMEDATA/MODS"}, "GAMEDATA/MODS2") {
+		t.Fatal("non-boundary suffix matched")
+	}
+}
+
+func TestSafeTarget(t *testing.T) {
+	for _, bad := range []string{"../evil", "/abs", "", ".", "a/../.."} {
+		if safeTarget(bad) {
+			t.Errorf("safeTarget(%q) = true", bad)
+		}
+	}
+	for _, good := range []string{"Data/foo.esp", "GAMEDATA/MODS/a.pak"} {
+		if !safeTarget(good) {
+			t.Errorf("safeTarget(%q) = false", good)
+		}
+	}
+}

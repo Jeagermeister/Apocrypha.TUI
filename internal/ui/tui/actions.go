@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
@@ -39,6 +40,12 @@ type Actions interface {
 	Diff(ctx context.Context, loadoutID int64) ([]string, error)
 	// Launch runs the play cycle (apply → launch → post-run ingest).
 	Launch(ctx context.Context, installationID, loadoutID int64) (string, error)
+	// AddLibraryFile ingests an archive/loose file into the library.
+	AddLibraryFile(ctx context.Context, path string) (string, error)
+	// InstallLibraryItem runs the game installer chain into a loadout.
+	InstallLibraryItem(ctx context.Context, loadoutID, itemID int64) (string, error)
+	// DeleteLibraryItems removes library rows + linked loadout groups.
+	DeleteLibraryItems(ctx context.Context, ids []int64) (string, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -166,6 +173,38 @@ func (a serviceActions) Diff(ctx context.Context, loadoutID int64) ([]string, er
 		lines = []string{"(no pending changes)"}
 	}
 	return lines, nil
+}
+
+func (a serviceActions) AddLibraryFile(ctx context.Context, path string) (string, error) {
+	item, err := a.svc.AddLibraryFile(ctx, path, library.AddOptions{})
+	if err != nil {
+		return "", err
+	}
+	kind := "file"
+	if item.IsArchive {
+		kind = "archive"
+	}
+	return fmt.Sprintf("✓ Added library item #%d %s (%s)", item.ID, item.Name, kind), nil
+}
+
+func (a serviceActions) InstallLibraryItem(ctx context.Context, loadoutID, itemID int64) (string, error) {
+	name := fmt.Sprintf("item %d", itemID)
+	if item, err := a.svc.Library.Get(ctx, itemID); err == nil {
+		name = item.Name
+	}
+	res, err := a.svc.InstallLibraryItem(ctx, loadoutID, itemID)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("✓ Installed %s (group %d, %s) — apply to deploy", name, res.GroupID, res.Installer), nil
+}
+
+func (a serviceActions) DeleteLibraryItems(ctx context.Context, ids []int64) (string, error) {
+	rep, err := a.svc.DeleteLibraryItems(ctx, ids)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("✓ Deleted %d library item(s); removed %d linked group(s)", rep.Items, rep.Groups), nil
 }
 
 func (a serviceActions) Launch(ctx context.Context, installationID, loadoutID int64) (string, error) {

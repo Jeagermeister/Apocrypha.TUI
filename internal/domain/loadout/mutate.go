@@ -81,6 +81,38 @@ func (s *Store) groupPriorityAfter(ctx context.Context, groupID int64) int64 {
 	return p
 }
 
+// AddModGroupTx is AddModGroup inside a caller-owned revision (installers run
+// their candidate chain in one outer revision + savepoints). libraryItemID
+// links the group to a library item — the C# LibraryLinkedLoadoutItem
+// (:12-23) — and is journaled with the group.
+func AddModGroupTx(ctx context.Context, jtx *journal.Tx, loadoutID int64, name string, libraryItemID *int64) (Group, error) {
+	g, err := createGroupTx(ctx, jtx, loadoutID, name, GroupRegular, nil)
+	if err != nil {
+		return Group{}, err
+	}
+	if libraryItemID != nil {
+		g.LibraryItemID = libraryItemID
+		id := strconv.FormatInt(g.ID, 10)
+		if err := jtx.Mutate(ctx, EntityGroup, id, func(ctx context.Context, tx *sql.Tx) error {
+			return restoreGroup(ctx, tx, g.ID, g)
+		}); err != nil {
+			return Group{}, err
+		}
+	}
+	p, err := AddPriority(ctx, jtx, loadoutID, g.ID)
+	if err != nil {
+		return Group{}, err
+	}
+	g.Priority = p
+	return g, nil
+}
+
+// CreateItemWithFilesTx is CreateItemWithFiles inside a caller-owned revision
+// (installer chain). Files are CAS hashes already present in the store.
+func CreateItemWithFilesTx(ctx context.Context, jtx *journal.Tx, groupID int64, name string, files []NewFile) (Item, error) {
+	return createItemTx(ctx, jtx, groupID, name, files)
+}
+
 // CreateItemWithFiles adds an item and its files in one revision (the
 // installer/test helper shape).
 func (s *Store) CreateItemWithFiles(ctx context.Context, groupID int64, name string, files []NewFile) (Item, error) {

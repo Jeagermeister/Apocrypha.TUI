@@ -5,6 +5,8 @@ package tui
 
 import (
 	"context"
+	"fmt"
+	"sort"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
@@ -71,6 +73,33 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 				}
 			}
 			snap.Managed = append(snap.Managed, g)
+		}
+	}
+
+	if items, err := svc.Library.List(ctx); err == nil {
+		ids := make([]int64, len(items))
+		for i := range items {
+			ids[i] = items[i].ID
+		}
+		usages, _ := svc.Library.Usages(ctx, ids)
+		byItem := map[int64]map[int64]string{} // item → loadout → "Loadout (Game)"
+		for _, u := range usages {
+			if byItem[u.ItemID] == nil {
+				byItem[u.ItemID] = map[int64]string{}
+			}
+			byItem[u.ItemID][u.LoadoutID] = fmt.Sprintf("%s (%s)", u.LoadoutName, u.GameName)
+		}
+		for _, it := range items {
+			sum := screens.LibraryItemSummary{
+				ID: it.ID, Name: it.Name, Version: it.Version, Source: it.Source,
+				Size: it.Size, IsArchive: it.IsArchive,
+			}
+			for _, name := range byItem[it.ID] {
+				sum.Usages = append(sum.Usages, name)
+			}
+			sort.Strings(sum.Usages)
+			sum.InstalledIn = len(byItem[it.ID])
+			snap.Library = append(snap.Library, sum)
 		}
 	}
 

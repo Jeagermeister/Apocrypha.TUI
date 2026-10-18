@@ -26,8 +26,11 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 	if !ok {
 		return s, nil
 	}
-	if key.String() == "g" {
+	switch key.String() {
+	case "g":
 		return s, func() tea.Msg { return shell.NavigateMsg{ID: "games"} }
+	case "l":
+		return s, func() tea.Msg { return shell.NavigateMsg{ID: "library"} }
 	}
 	return s, nil
 }
@@ -40,7 +43,7 @@ func (s *Screen) Summary() string { return fmt.Sprintf("%d games managed", len(s
 
 // Hints implements shell.Screen.
 func (s *Screen) Hints() []shell.Hint {
-	return []shell.Hint{{Key: "g", Action: "games"}, {Key: "?", Action: "help"}}
+	return []shell.Hint{{Key: "g", Action: "games"}, {Key: "l", Action: "library"}, {Key: "?", Action: "help"}}
 }
 
 // Body implements shell.Screen.
@@ -65,7 +68,7 @@ func (s *Screen) Body(width, height int) string {
 			}
 			lines = append(lines, fmt.Sprintf("    %-30.30s %8d   %s", g.Name, g.Loadouts, active))
 		}
-		lines = append(lines, "", "  press g to browse all detected games")
+		lines = append(lines, "", "  press g to browse all detected games · l for the library")
 	}
 	return shell.PadFrame(lines, width, height)
 }
