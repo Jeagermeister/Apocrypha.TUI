@@ -525,7 +525,14 @@ func (r *Root) statusSegments() []shell.Segment {
 	case a.LoggedIn:
 		text = "⚡ Nexus"
 	}
-	return []shell.Segment{{Prio: shell.PrioLogin, Text: text}}
+	segs := []shell.Segment{{Prio: shell.PrioLogin, Text: text}}
+	if r := r.snap.NexusRate; r.Seen && r.HourlyRemaining >= 0 {
+		segs = append(segs, shell.Segment{
+			Prio: shell.PrioRate,
+			Text: fmt.Sprintf("rl %d/%d", r.HourlyRemaining, r.HourlyLimit),
+		})
+	}
+	return segs
 }
 
 // waitForAuthExpired re-prompts the login overlay when the manager rejects a

@@ -23,6 +23,9 @@ table library_items (on library_items): CREATE TABLE library_items ( id INTEGER 
 table loadouts (on loadouts): CREATE TABLE loadouts ( id INTEGER PRIMARY KEY AUTOINCREMENT, installation_id INTEGER NOT NULL REFERENCES installations(id), name TEXT NOT NULL, short_name TEXT NOT NULL DEFAULT '-', -- Loadout.cs:28 default "-" kind TEXT NOT NULL DEFAULT 'default', locator_json TEXT NOT NULL DEFAULT '[]', game_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, -- RFC 3339 UTC last_applied_at TEXT NOT NULL DEFAULT '' -- '' = never applied (Loadout.cs:64-68 optional) )
 index loadouts_installation (on loadouts): CREATE INDEX loadouts_installation ON loadouts (installation_id)
 table nexus_api_key (on nexus_api_key): CREATE TABLE nexus_api_key ( id INTEGER PRIMARY KEY CHECK (id = 1), api_key TEXT NOT NULL, updated_at TEXT NOT NULL )
+table nexus_files (on nexus_files): CREATE TABLE nexus_files ( domain TEXT NOT NULL, mod_id INTEGER NOT NULL, file_id INTEGER NOT NULL, uid INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', mod_version TEXT NOT NULL DEFAULT '', file_name TEXT NOT NULL DEFAULT '', category_name TEXT NOT NULL DEFAULT '', is_primary INTEGER NOT NULL DEFAULT 0, size_kb INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0, uploaded_at INTEGER NOT NULL DEFAULT 0, -- unix seconds fetched_at TEXT NOT NULL, -- RFC 3339 UTC PRIMARY KEY (domain, mod_id, file_id) )
+index nexus_files_mod (on nexus_files): CREATE INDEX nexus_files_mod ON nexus_files (domain, mod_id)
+table nexus_mods (on nexus_mods): CREATE TABLE nexus_mods ( domain TEXT NOT NULL, mod_id INTEGER NOT NULL, uid INTEGER NOT NULL DEFAULT 0, game_id INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', category_id INTEGER NOT NULL DEFAULT 0, available INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL DEFAULT 0, -- unix seconds (site updated_timestamp) fetched_at TEXT NOT NULL, -- RFC 3339 UTC PRIMARY KEY (domain, mod_id) )
 table nexus_tokens (on nexus_tokens): CREATE TABLE nexus_tokens ( id INTEGER PRIMARY KEY CHECK (id = 1), access_token TEXT NOT NULL, token_type TEXT NOT NULL DEFAULT 'Bearer', refresh_token TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', expires_at TEXT NOT NULL, -- RFC 3339 UTC created_at TEXT NOT NULL, -- RFC 3339 UTC (server created_at or receipt time) updated_at TEXT NOT NULL )
 table revisions (on revisions): CREATE TABLE revisions ( id INTEGER PRIMARY KEY, label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL -- RFC 3339 UTC )
 table schema_migrations (on schema_migrations): CREATE TABLE schema_migrations ( version TEXT PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL )
@@ -35,6 +38,8 @@ index sqlite_autoindex_games_1 (on games):
 index sqlite_autoindex_installations_1 (on installations): 
 index sqlite_autoindex_journal_1 (on journal): 
 index sqlite_autoindex_library_files_1 (on library_files): 
+index sqlite_autoindex_nexus_files_1 (on nexus_files): 
+index sqlite_autoindex_nexus_mods_1 (on nexus_mods): 
 index sqlite_autoindex_schema_migrations_1 (on schema_migrations): 
 index sqlite_autoindex_sort_orders_1 (on sort_orders): 
 table sqlite_sequence (on sqlite_sequence): CREATE TABLE sqlite_sequence(name,seq)

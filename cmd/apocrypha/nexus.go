@@ -27,7 +27,7 @@ func newNexusCmd() *cobra.Command {
 		Use:   "nexus",
 		Short: "Nexus Mods account, OAuth session, and API-key management",
 	}
-	cmd.AddCommand(newNexusLoginCmd(), newNexusStatusCmd(), newNexusLogoutCmd(), newNexusAPIKeyCmd())
+	cmd.AddCommand(newNexusLoginCmd(), newNexusStatusCmd(), newNexusLogoutCmd(), newNexusAPIKeyCmd(), newNexusValidateCmd())
 	return cmd
 }
 
@@ -150,6 +150,50 @@ func nexusStatusJSON(st nexusauth.Status) nexusStatus {
 		out.ExpiresAt = st.ExpiresAt.UTC().Format(time.RFC3339)
 	}
 	return out
+}
+
+type nexusValidate struct {
+	Name        string `json:"name"`
+	UserID      uint64 `json:"user_id"`
+	Premium     bool   `json:"premium"`
+	Supporter   bool   `json:"supporter"`
+	HourlyLimit int    `json:"hourly_limit,omitempty"`
+	HourlyLeft  int    `json:"hourly_remaining,omitempty"`
+}
+
+func newNexusValidateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "validate",
+		Short: "Check the Nexus session/API key and show the account tier",
+		Args:  cobra.NoArgs,
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, _ []string) error {
+			resp, err := svc.NexusAPI.Validate(ctx)
+			if err != nil {
+				return err
+			}
+			info := nexusValidate{
+				Name: resp.Data.Name, UserID: resp.Data.UserID,
+				Premium: resp.Data.IsPremium, Supporter: resp.Data.IsSupporter,
+				HourlyLimit: resp.Metadata.HourlyLimit, HourlyLeft: resp.Metadata.HourlyRemaining,
+			}
+			if jsonOutput {
+				return renderJSON(out, info)
+			}
+			tier := "free"
+			if info.Premium {
+				tier = "premium"
+			} else if info.Supporter {
+				tier = "supporter"
+			}
+			fmt.Fprintf(out, "✓ %s (user %d, %s)\n", info.Name, info.UserID, tier)
+			if resp.Metadata.Seen {
+				fmt.Fprintf(out, "  API budget: hourly %d/%d · daily %d/%d\n",
+					resp.Metadata.HourlyRemaining, resp.Metadata.HourlyLimit,
+					resp.Metadata.DailyRemaining, resp.Metadata.DailyLimit)
+			}
+			return nil
+		}),
+	}
 }
 
 func newNexusLogoutCmd() *cobra.Command {

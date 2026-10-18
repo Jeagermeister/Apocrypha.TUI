@@ -110,6 +110,13 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 		}
 	}
 
+	if rate := svc.NexusAPI.Traffic.Snapshot(); rate.Seen {
+		snap.NexusRate = screens.NexusRateSummary{
+			Seen: true, HourlyLimit: rate.HourlyLimit, HourlyRemaining: rate.HourlyRemaining,
+			DailyLimit: rate.DailyLimit, DailyRemaining: rate.DailyRemaining,
+		}
+	}
+
 	if installs, err := detect.MustDetect(); err == nil {
 		for _, in := range installs {
 			d := screens.DetectedGame{

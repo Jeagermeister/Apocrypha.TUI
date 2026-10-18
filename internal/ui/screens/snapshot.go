@@ -76,12 +76,22 @@ type NexusAuthSummary struct {
 	APIKeyEnv    bool
 }
 
+// NexusRateSummary is the last-seen API budget (x-rl-* headers).
+type NexusRateSummary struct {
+	Seen            bool
+	HourlyLimit     int
+	HourlyRemaining int
+	DailyLimit      int
+	DailyRemaining  int
+}
+
 // Snapshot is the read-only view of the world the screens render.
 type Snapshot struct {
 	Managed   []ManagedGame
 	Detected  []DetectedGame
 	Library   []LibraryItemSummary
 	NexusAuth NexusAuthSummary
+	NexusRate NexusRateSummary
 }
 
 // Intent messages. Screens return these from Update via a tea.Cmd; the TUI root
