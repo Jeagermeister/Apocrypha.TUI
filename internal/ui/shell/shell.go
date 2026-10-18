@@ -60,6 +60,9 @@ type Shell struct {
 
 type eventMsg Event
 
+// LibraryUpdatesMsg asks the root to refresh Nexus update badges.
+type LibraryUpdatesMsg struct{}
+
 // New builds the shell around a root screen.
 func New(root Screen, opts ShellOptions) *Shell {
 	bus := opts.Bus
@@ -95,6 +98,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		{ID: ActionJobs, Title: "Jobs"},
 		{ID: ActionLibrary, Title: "Go to Library"},
 		{ID: ActionDownloads, Title: "Go to Downloads"},
+		{ID: ActionLibraryUpdates, Title: "Library: Check for updates"},
 		{ID: ActionNexusLogin, Title: "Nexus: Log in…"},
 		{ID: ActionNexusLogout, Title: "Nexus: Log out"},
 		{ID: ActionAbout, Title: "About Apocrypha…"},
@@ -256,6 +260,8 @@ func (s *Shell) do(action string) tea.Cmd {
 		return func() tea.Msg { return NavigateMsg{ID: "library"} }
 	case ActionDownloads:
 		return func() tea.Msg { return NavigateMsg{ID: "downloads"} }
+	case ActionLibraryUpdates:
+		return func() tea.Msg { return LibraryUpdatesMsg{} }
 	case ActionNexusLogin:
 		return func() tea.Msg { return LoginIntentMsg{Intent: LoginOpen} }
 	case ActionNexusLogout:

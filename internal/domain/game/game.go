@@ -17,6 +17,8 @@
 // unrecognized installs instead of hiding them.
 package game
 
+import "strings"
+
 // Store identifies a digital storefront (spec: GameStore — Analysis 04 §2).
 // Only Steam is in scope for v0.1; GOG/EGS are explicitly out (D10, Plan 02 §6).
 type Store string
@@ -66,6 +68,9 @@ type Game struct {
 	// PrimaryFile is the launch target inside the game directory
 	// (spec: GetPrimaryFile — SkyrimSE.cs:73-86, Fallout4.cs:107).
 	PrimaryFile string
+	// NexusDomain is the site's human-friendly game id used in nxm:// links
+	// and REST paths (e.g. "nomanssky"). Empty = not on Nexus.
+	NexusDomain string
 	// InstallTargets are the declarative folder targets the generic
 	// pattern-match installer consumes (spec: Sdk/Games/InstallFolderTarget.cs
 	// + Games.Generic/Installers/GenericPatternMatchInstaller.cs). Empty means
@@ -152,8 +157,9 @@ type Installation struct {
 var registry = []Game{
 	{
 		ID:             "CreationEngine.SkyrimSE", // spec: SkyrimSE.cs:30
-		DisplayName:    "Skyrim Special Edition",  // spec: SkyrimSE.cs:31
-		NexusGameID:    1704,                      // spec: SkyrimSE.cs:32
+		NexusDomain:    "skyrimspecialedition",
+		DisplayName:    "Skyrim Special Edition", // spec: SkyrimSE.cs:31
+		NexusGameID:    1704,                     // spec: SkyrimSE.cs:32
 		Module:         ModuleBethesda,
 		SteamAppIDs:    []int{489830}, // spec: SkyrimSE.cs:36
 		PrimaryFile:    "SkyrimSE.exe",
@@ -161,8 +167,9 @@ var registry = []Game{
 	},
 	{
 		ID:             "CreationEngine.Fallout4", // spec: Fallout4.cs:30
-		DisplayName:    "Fallout 4",               // spec: Fallout4.cs:31
-		NexusGameID:    1151,                      // spec: Fallout4.cs:32
+		NexusDomain:    "fallout4",
+		DisplayName:    "Fallout 4", // spec: Fallout4.cs:31
+		NexusGameID:    1151,        // spec: Fallout4.cs:32
 		Module:         ModuleBethesda,
 		SteamAppIDs:    []int{377160},  // spec: Fallout4.cs:36
 		PrimaryFile:    "Fallout4.exe", // spec: Fallout4.cs:107
@@ -175,6 +182,7 @@ var registry = []Game{
 		// Cyberpunk support was still "in development" at fork time
 		// (nexus-mods.github.io/NexusMods.App/users/games/Cyberpunk2077).
 		ID:          "RedEngine.Cyberpunk2077",
+		NexusDomain: "cyberpunk2077",
 		DisplayName: "Cyberpunk 2077",
 		NexusGameID: 3333, // verified: nexusmods.com/games/cyberpunk2077 tile
 		Module:      ModuleGeneric,
@@ -193,6 +201,7 @@ var registry = []Game{
 		// folders are DEPRECATED traps that silently load nothing —
 		// nexusmods.com/nomanssky/articles/120).
 		ID:          "HelloGames.NoMansSky",
+		NexusDomain: "nomanssky",
 		DisplayName: "No Man's Sky",
 		NexusGameID: 1634, // verified: nexusmods.com/games/nomanssky tile
 		Module:      ModuleGeneric,
@@ -215,6 +224,7 @@ var registry = []Game{
 		// its launcher has basic built-in mod ordering; owner accepted it
 		// as a partial exception to the no-built-in-manager criterion).
 		ID:          "TaleWorlds.Bannerlord",
+		NexusDomain: "mountandblade2bannerlord",
 		DisplayName: "Mount & Blade II: Bannerlord",
 		NexusGameID: 3174, // verified: nexusmods.com/games/mountandblade2bannerlord tile
 		Module:      ModuleGeneric,
@@ -228,6 +238,7 @@ var registry = []Game{
 		// data-driven BepInEx pipeline covers it, incl. ror2mm:// handoff.
 		// Native Linux build exists; detection annotates TargetOS per app.
 		ID:          "Unity.Subnautica",
+		NexusDomain: "subnautica",
 		DisplayName: "Subnautica",
 		NexusGameID: 1155, // verified: nexusmods.com/games/subnautica tile
 		Module:      ModuleBepInEx,
@@ -299,6 +310,17 @@ func BySteamAppID(appID int) *Game {
 			if id == appID {
 				return &registry[i]
 			}
+		}
+	}
+	return nil
+}
+
+// ByNexusDomain resolves a registry definition by the site game domain used
+// in nxm:// links/REST paths, or nil when unknown.
+func ByNexusDomain(domain string) *Game {
+	for i := range registry {
+		if strings.EqualFold(registry[i].NexusDomain, domain) {
+			return &registry[i]
 		}
 	}
 	return nil

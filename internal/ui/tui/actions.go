@@ -15,6 +15,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/platform/linux"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
+	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 )
@@ -62,6 +63,10 @@ type Actions interface {
 	NexusOpenURL(ctx context.Context, url string) error
 	// NexusCopyURL copies the authorize URL to the clipboard.
 	NexusCopyURL(ctx context.Context, text string) (string, error)
+	// StartNXMModDownload resolves and queues an NXM mod download.
+	StartNXMModDownload(ctx context.Context, u nexusprotocol.URL) (string, error)
+	// RefreshLibraryUpdates refreshes Nexus update badges.
+	RefreshLibraryUpdates(ctx context.Context) (string, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -271,6 +276,18 @@ func (a serviceActions) NexusCopyURL(ctx context.Context, text string) (string, 
 		}
 	}
 	return "", fmt.Errorf("no clipboard tool found (wl-copy/xclip/xsel) — the URL is in ctrl+L")
+}
+
+func (a serviceActions) StartNXMModDownload(ctx context.Context, u nexusprotocol.URL) (string, error) {
+	return a.svc.StartNXMModDownload(ctx, u)
+}
+
+func (a serviceActions) RefreshLibraryUpdates(ctx context.Context) (string, error) {
+	n, err := a.svc.RefreshLibraryUpdates(ctx)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("✓ library updates checked — %d item(s) have updates", n), nil
 }
 
 func (a serviceActions) Launch(ctx context.Context, installationID, loadoutID int64) (string, error) {

@@ -22,6 +22,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/installer"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusclient "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/client"
+	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
@@ -554,6 +555,161 @@ func (s *Services) InstallLibraryItem(ctx context.Context, loadoutID, itemID int
 	defer unlock()
 
 	return installer.Install(ctx, s.Loadouts, loadoutID, item, root, installer.ChainForGame(g))
+}
+
+// StartNXMModDownload implements the 3.6 NXM mod flow: login + dedupe +
+// managed-game checks, resolve the free/premium link, then run one resumable
+// download job whose completion ingests the file into the library with its
+// Nexus source metadata. It returns as soon as the job is queued.
+func (s *Services) StartNXMModDownload(ctx context.Context, u nexusprotocol.URL) (string, error) {
+	if u.Kind != nexusprotocol.KindMod {
+		return "", fmt.Errorf("nexus: not a mod link")
+	}
+	st, err := s.NexusAuth.Status(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !st.LoggedIn && !st.APIKeySet {
+		return "", nexusauth.ErrNotLoggedIn
+	}
+	modID, fileID := int64(u.ModID), int64(u.FileID)
+	if existing, ok, err := s.Library.FindNexus(ctx, u.Game, modID, fileID); err != nil {
+		return "", err
+	} else if ok {
+		return "· Already in library: " + existing.Name, nil
+	}
+
+	// Managed-game requirement (HandleModUrl.GetManagedGameFor): a mod link
+	// is only actionable when its Nexus domain resolves to a managed
+	// installation with at least one loadout.
+	installs, err := s.Games.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	found := false
+	for _, rec := range installs {
+		g := game.ByGameID(rec.GameID)
+		if g == nil || !strings.EqualFold(g.NexusDomain, u.Game) {
+			continue
+		}
+		los, err := s.Loadouts.ListVisible(ctx, rec.ID)
+		if err == nil && len(los) > 0 {
+			found = true
+			break
+		}
+	}
+	if !found {
+		g := game.ByNexusDomain(u.Game)
+		name := u.Game
+		if g != nil {
+			name = g.DisplayName
+		}
+		return "", fmt.Errorf("%s is not managed — add it in Games first", name)
+	}
+
+	links, _, err := s.NexusAPI.ResolveDownloadLinks(ctx, u.Game, u.ModID, u.FileID, u.Key, u.ExpiresAt)
+	if err != nil {
+		if errors.Is(err, nexusclient.ErrPremiumRequired) {
+			return "", fmt.Errorf("this account has no direct download entitlement — use “Mod Manager Download” on the Nexus file page (free NXM lane)")
+		}
+		return "", err
+	}
+	rawURL, err := nexusclient.FirstDownloadURL(links)
+	if err != nil {
+		return "", err
+	}
+
+	// Metadata is a cache nicety; a failed lookup must not block the transfer.
+	mod, _ := s.NexusCache.GetOrAddMod(ctx, s.NexusAPI, u.Game, u.ModID, 24*time.Hour)
+	file, _ := s.NexusCache.GetOrAddFile(ctx, s.NexusAPI, u.Game, u.ModID, u.FileID, 24*time.Hour)
+	name := mod.Name
+	if name == "" {
+		name = fmt.Sprintf("%s mod %d", u.Game, u.ModID)
+	}
+	version := file.Version
+	if version == "" {
+		version = file.ModVersion
+	}
+	if version == "" {
+		version = mod.Version
+	}
+	pageURL := fmt.Sprintf("https://www.nexusmods.com/%s/mods/%d", u.Game, u.ModID)
+	expected := file.SizeInBytes
+	if expected == 0 && file.SizeKB > 0 {
+		expected = file.SizeKB * 1024
+	}
+	dest := filepath.Join(s.app.Config.Paths.StateDir, "downloads", u.Game,
+		fmt.Sprintf("%d-%d.part", u.ModID, u.FileID))
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		return "", fmt.Errorf("nexus: download dir: %w", err)
+	}
+
+	h := s.Downloads.Start(download.Request{
+		URL: rawURL, Destination: dest, Name: name, Game: u.Game,
+		PageURL: pageURL, ExpectedSize: expected, CleanupOnFailure: true,
+		After: func(ctx context.Context, path string) error {
+			defer func() { _ = os.Remove(path) }()
+			// A second link may have completed while this one downloaded.
+			if existing, ok, err := s.Library.FindNexus(ctx, u.Game, modID, fileID); err != nil {
+				return err
+			} else if ok {
+				_ = existing
+				return nil
+			}
+			_, err := s.Library.AddFromPath(ctx, path, library.AddOptions{
+				Name: name, Version: version, Source: library.SourceNexus,
+				SourceGame: u.Game, SourceModID: modID, SourceFileID: fileID,
+				SourcePageURL: pageURL, SourceUpdatedAt: mod.UpdatedTimestamp,
+				OriginalPath: pageURL,
+			})
+			return err
+		},
+	})
+	return fmt.Sprintf("⇣ Downloading %s (job %s)", name, h.ID()), nil
+}
+
+// RefreshLibraryUpdates compares Nexus library items against updated.json
+// once per game domain and refreshes the update badges (the PerFeedCacheUpdater
+// semantic, kept deliberately simple: a month feed covers the common cases).
+func (s *Services) RefreshLibraryUpdates(ctx context.Context) (int, error) {
+	st, err := s.NexusAuth.Status(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !st.LoggedIn && !st.APIKeySet {
+		return 0, nexusauth.ErrNotLoggedIn
+	}
+	items, err := s.Library.List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	byDomain := map[string][]library.Item{}
+	for _, it := range items {
+		if it.Source == library.SourceNexus && it.SourceGame != "" {
+			byDomain[it.SourceGame] = append(byDomain[it.SourceGame], it)
+		}
+	}
+	available := 0
+	for domain, list := range byDomain {
+		resp, err := s.NexusAPI.ModUpdates(ctx, domain, nexusclient.PastMonth)
+		if err != nil {
+			return available, fmt.Errorf("nexus: update feed %s: %w", domain, err)
+		}
+		latest := make(map[int64]int64, len(resp.Data))
+		for _, u := range resp.Data {
+			latest[int64(u.ModID)] = u.LatestModActivity
+		}
+		for _, it := range list {
+			ts := latest[it.SourceModID]
+			if err := s.Library.SetUpdateAvailable(ctx, it.ID, ts); err != nil {
+				return available, err
+			}
+			if ts > 0 && it.SourceUpdatedAt > 0 && it.SourceUpdatedAt < ts {
+				available++
+			}
+		}
+	}
+	return available, nil
 }
 
 // LibraryDeleteReport summarizes DeleteLibraryItems.

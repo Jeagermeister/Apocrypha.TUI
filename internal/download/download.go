@@ -38,6 +38,12 @@ type Request struct {
 	PageURL     string
 	// ExpectedSize is an optional source hint used before HEAD.
 	ExpectedSize int64
+	// After runs after a successful transfer (e.g. ingest to the library).
+	// It runs inside the same job, so progress/cancellation still apply.
+	After func(ctx context.Context, path string) error
+	// CleanupOnFailure removes the destination and sidecar when the transfer
+	// or After fails.
+	CleanupOnFailure bool
 }
 
 // Result describes a completed transfer.

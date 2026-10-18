@@ -55,14 +55,15 @@ type DetectedGame struct {
 
 // LibraryItemSummary is one content-library row (backlog 2.5).
 type LibraryItemSummary struct {
-	ID          int64
-	Name        string
-	Version     string
-	Source      string
-	Size        int64
-	IsArchive   bool
-	InstalledIn int      // distinct loadouts
-	Usages      []string // "Loadout (Game)" for the delete warning
+	ID              int64
+	Name            string
+	Version         string
+	Source          string
+	Size            int64
+	IsArchive       bool
+	InstalledIn     int      // distinct loadouts
+	UpdateAvailable bool     // Nexus update badge (3.6)
+	Usages          []string // "Loadout (Game)" for the delete warning
 }
 
 // NexusAuthSummary is the token-free Nexus session state the shell/status

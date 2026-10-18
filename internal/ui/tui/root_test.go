@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
+	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 )
@@ -161,6 +162,7 @@ type fakeActions struct {
 	nexusLogout   bool
 	nexusOpened   string
 	nexusCopied   string
+	nexusDownload nexusprotocol.URL
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -264,6 +266,15 @@ func (f *fakeActions) NexusOpenURL(_ context.Context, url string) error {
 func (f *fakeActions) NexusCopyURL(_ context.Context, text string) (string, error) {
 	f.nexusCopied = text
 	return "copied", nil
+}
+
+func (f *fakeActions) StartNXMModDownload(_ context.Context, u nexusprotocol.URL) (string, error) {
+	f.nexusDownload = u
+	return "⇣ Downloading test mod", nil
+}
+
+func (f *fakeActions) RefreshLibraryUpdates(context.Context) (string, error) {
+	return "✓ library updates checked", nil
 }
 
 func TestRootManageGame(t *testing.T) {
@@ -791,6 +802,56 @@ func TestRootProtocolOAuthWrongState(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(r.View().Content), "no login is pending") {
 		t.Fatalf("missing mismatch warning:\n%s", ansi.Strip(r.View().Content))
+	}
+}
+
+func TestRootModProtocolStartsDownload(t *testing.T) {
+	snap := testSnap()
+	snap.NexusAuth = screens.NexusAuthSummary{APIKeySet: true}
+	fake := &fakeActions{snap: snap}
+	r := New(snap, Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	cmd := r.routeProtocol("nxm://skyrimspecialedition/mods/123/files/456?key=k&expires=9999999999")
+	if cmd == nil {
+		t.Fatal("mod link did not queue a download")
+	}
+	r.Update(cmd())
+	if fake.nexusDownload.ModID != 123 || fake.nexusDownload.FileID != 456 {
+		t.Fatalf("download = %+v", fake.nexusDownload)
+	}
+}
+
+func TestRootModProtocolWithoutAuthQueuesLogin(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.routeProtocol("nxm://skyrimspecialedition/mods/123/files/456?key=k&expires=9999999999")
+	if !r.Shell().OverlayActive() {
+		t.Fatal("mod link without auth did not open login")
+	}
+	if r.pendingNXMMod == nil || r.pendingNXMMod.ModID != 123 {
+		t.Fatalf("pending = %+v", r.pendingNXMMod)
+	}
+	// A successful login continues the queued download.
+	_, cmd := r.Update(loginResultMsg{text: "✓ Logged in"})
+	if cmd == nil {
+		t.Fatal("login result did not continue the pending download")
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			if c == nil {
+				continue
+			}
+			if m := c(); m != nil {
+				r.Update(m)
+			}
+		}
+	} else if msg != nil {
+		r.Update(msg)
+	}
+	if fake.nexusDownload.ModID != 123 || fake.nexusDownload.FileID != 456 {
+		t.Fatalf("pending download = %+v", fake.nexusDownload)
 	}
 }
 
