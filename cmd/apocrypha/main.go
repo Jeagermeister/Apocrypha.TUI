@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -66,9 +67,18 @@ func runRoot(cmd *cobra.Command, args []string) error {
 		// single-instance socket (spec: Analysis 05 §6, Plan 02 §5).
 		return fmt.Errorf("protocol links are not handled yet (Phase 3): %s", args[0])
 	}
-	// The Bubble Tea shell arrives in Phase 2 (Work/02-Plan/03-Roadmap-and-Phases.md).
+	// No args on a terminal → the interactive shell (D16). Scripts/CI (no TTY)
+	// get the banner so the no-args form stays script-safe. The dump env is the
+	// headless frame-capture escape hatch.
+	if tuiAvailable() || os.Getenv("APOCRYPHA_TUI_DUMP") != "" {
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		return runTUI(ctx)
+	}
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "apocrypha %s — Phase 1 headless-core build.\n", version)
-	fmt.Fprintln(out, "The interactive TUI arrives in Phase 2; use `apocrypha status` to verify the datastore boots.")
+	fmt.Fprintf(out, "apocrypha %s — no TTY; the interactive TUI needs a terminal.\n", version)
+	fmt.Fprintln(out, "Use `apocrypha --help` for commands, or `apocrypha status` to verify the datastore.")
 	return nil
 }

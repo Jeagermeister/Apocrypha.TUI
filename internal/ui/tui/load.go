@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Apocrypha.TUI contributors
+
+package tui
+
+import (
+	"context"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+)
+
+// LoadSnapshot reads the managed installations (with loadout summaries) and the
+// store-detected installations. Read-only; failures degrade to empty sections so
+// the screens show guidance instead of a broken frame. (Async refresh lands with
+// the jobs bridge, 2.3.)
+func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
+	var snap screens.Snapshot
+
+	if managed, err := svc.Games.List(ctx); err == nil {
+		for _, rec := range managed {
+			g := screens.ManagedGame{ID: rec.ID, Name: rec.Name, Path: rec.Path, StoreID: rec.StoreID}
+			if los, err := svc.Loadouts.ListVisible(ctx, rec.ID); err == nil {
+				g.Loadouts = len(los)
+				if activeID, ok, _ := svc.Manager.ActiveLoadout(ctx, rec.ID); ok {
+					for _, lo := range los {
+						if lo.ID == activeID {
+							g.Active = lo.Name
+							break
+						}
+					}
+				}
+			}
+			snap.Managed = append(snap.Managed, g)
+		}
+	}
+
+	if installs, err := detect.MustDetect(); err == nil {
+		for _, in := range installs {
+			d := screens.DetectedGame{
+				Name:      in.Name,
+				StoreID:   in.StoreID,
+				TargetOS:  string(in.TargetOS),
+				Path:      in.Path,
+				Supported: in.Game != nil,
+			}
+			for _, m := range snap.Managed {
+				if m.StoreID == d.StoreID && m.Path == d.Path {
+					d.Managed = true
+					break
+				}
+			}
+			snap.Detected = append(snap.Detected, d)
+		}
+	}
+
+	return snap
+}
