@@ -18,6 +18,7 @@ import (
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
+	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/games"
@@ -407,13 +408,14 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return r, r.waitForJobEvent()
 	case protocolMsg:
-		if len(m.args) > 0 {
-			r.shell.Bus().Publish(shell.Event{
-				Kind: "protocol", Level: shell.LevelInfo,
-				Text: "link received: " + strings.Join(m.args, " ") + " (NXM handling lands in Phase 3)",
-			})
+		var cmds []tea.Cmd
+		for _, raw := range m.args {
+			if cmd := r.routeProtocol(raw); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
 		}
-		return r, r.waitForProtocol()
+		cmds = append(cmds, r.waitForProtocol())
+		return r, tea.Batch(cmds...)
 	}
 
 	model, cmd := r.shell.Update(msg)
@@ -617,6 +619,40 @@ func (r *Root) onLoginIntent(m shell.LoginIntentMsg) tea.Cmd {
 		return r.runAction(jobSpec{kind: "ui", label: "Nexus logout"}, func(ctx context.Context) (string, error) {
 			return r.actions.NexusLogout(ctx)
 		})
+	}
+	return nil
+}
+
+// routeProtocol parses and dispatches one nxm:// link. OAuth callbacks feed
+// the pending login flow's exact ValidateCallback/Login path; mod/collection
+// links are acknowledged until the 3.4 download client lands.
+func (r *Root) routeProtocol(raw string) tea.Cmd {
+	u, err := nexusprotocol.Parse(raw)
+	if err != nil {
+		r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelWarn,
+			Text: "! unsupported link: " + err.Error()})
+		return nil
+	}
+	switch u.Kind {
+	case nexusprotocol.KindOAuth:
+		if r.loginFlow.State == "" || r.loginFlow.State != u.State || !r.shell.OverlayActive() {
+			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelWarn,
+				Text: "OAuth callback received but no login is pending — start Nexus login again"})
+			return nil
+		}
+		return r.onLoginIntent(shell.LoginIntentMsg{Intent: shell.LoginSubmitCallback, Value: raw})
+	case nexusprotocol.KindProtocolTest:
+		r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelSuccess,
+			Text: "✓ nxm:// protocol registration works (" + u.TestID + ")"})
+	case nexusprotocol.KindMod:
+		r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelInfo,
+			Text: fmt.Sprintf("Nexus mod link: %s mod %d file %d — downloads land in 3.4", u.Game, u.ModID, u.FileID)})
+	case nexusprotocol.KindCollection:
+		r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelInfo,
+			Text: fmt.Sprintf("Nexus collection link: %s %s r%d — collections land in Phase 4", u.Game, u.Slug, u.Revision)})
+	case nexusprotocol.KindGogAuth:
+		r.shell.Bus().Publish(shell.Event{Kind: "protocol", Level: shell.LevelWarn,
+			Text: "GOG authentication is not supported yet"})
 	}
 	return nil
 }

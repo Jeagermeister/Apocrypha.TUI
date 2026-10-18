@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -14,7 +15,7 @@ func TestAssociateNxm(t *testing.T) {
 	old := associateRunner
 	defer func() { associateRunner = old }()
 	var gotScheme, gotDesktop string
-	associateRunner = func(scheme, desktop string) error {
+	associateRunner = func(_ context.Context, scheme, desktop string) error {
 		gotScheme, gotDesktop = scheme, desktop
 		return nil
 	}
@@ -38,7 +39,7 @@ func TestAssociateRor2mmCustomDesktop(t *testing.T) {
 	old := associateRunner
 	defer func() { associateRunner = old }()
 	var gotScheme, gotDesktop string
-	associateRunner = func(scheme, desktop string) error {
+	associateRunner = func(_ context.Context, scheme, desktop string) error {
 		gotScheme, gotDesktop = scheme, desktop
 		return nil
 	}
@@ -57,7 +58,7 @@ func TestAssociateRor2mmCustomDesktop(t *testing.T) {
 func TestAssociateFailureIsWrapped(t *testing.T) {
 	old := associateRunner
 	defer func() { associateRunner = old }()
-	associateRunner = func(_, _ string) error { return errors.New("no desktop environment") }
+	associateRunner = func(context.Context, string, string) error { return errors.New("no desktop environment") }
 	_, err := runVerb(t, "associate-nxm")
 	if err == nil || !strings.Contains(err.Error(), "is \"apocrypha.desktop\" installed") {
 		t.Fatalf("error = %v", err)
