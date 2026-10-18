@@ -37,6 +37,13 @@ type actionResultMsg struct {
 	reload bool
 }
 
+// diffResultMsg carries the pending-change preview into a TextOverlay.
+type diffResultMsg struct {
+	title string
+	lines []string
+	err   error
+}
+
 type pendingKind int
 
 const (
@@ -132,6 +139,21 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, r.runAction(func(ctx context.Context) (string, error) {
 			return r.actions.Apply(ctx, m.LoadoutID)
 		})
+	case screens.DiffLoadoutMsg:
+		return r, r.diff(m.LoadoutID)
+	case screens.LaunchGameMsg:
+		return r, r.runAction(func(ctx context.Context) (string, error) {
+			return r.actions.Launch(ctx, m.InstallationID, m.LoadoutID)
+		})
+	case diffResultMsg:
+		if m.err != nil {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "diff", Level: shell.LevelError, Text: "! diff failed: " + m.err.Error(),
+			})
+			return r, nil
+		}
+		r.shell.OpenOverlay(shell.NewTextOverlay(m.title, m.lines))
+		return r, nil
 	case actionResultMsg:
 		if m.reload {
 			r.reload()
@@ -209,6 +231,33 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 
 // reload re-reads the world into the shared snapshot; screens render from it on
 // the next frame.
+// diff runs the pending-change preview off the UI goroutine.
+func (r *Root) diff(loadoutID int64) tea.Cmd {
+	if r.actions == nil {
+		return nil
+	}
+	title := "Pending changes"
+	if lo, ok := r.loadoutByID(loadoutID); ok {
+		title = "Pending changes — " + lo.Name
+	}
+	return func() tea.Msg {
+		lines, err := r.actions.Diff(r.ctx, loadoutID)
+		return diffResultMsg{title: title, lines: lines, err: err}
+	}
+}
+
+// loadoutByID finds a loadout summary across managed games.
+func (r *Root) loadoutByID(id int64) (screens.LoadoutSummary, bool) {
+	for _, g := range r.snap.Managed {
+		for _, lo := range g.LoadoutList {
+			if lo.ID == id {
+				return lo, true
+			}
+		}
+	}
+	return screens.LoadoutSummary{}, false
+}
+
 func (r *Root) reload() {
 	if r.actions == nil {
 		return

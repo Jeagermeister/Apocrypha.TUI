@@ -59,6 +59,14 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		}
 	case "a":
 		return s, func() tea.Msg { return screens.ApplyLoadoutMsg{LoadoutID: s.loadoutID} }
+	case "d":
+		return s, func() tea.Msg { return screens.DiffLoadoutMsg{LoadoutID: s.loadoutID} }
+	case "l":
+		if lo, ok := s.loadout(); ok {
+			return s, func() tea.Msg {
+				return screens.LaunchGameMsg{InstallationID: lo.InstallationID, LoadoutID: s.loadoutID}
+			}
+		}
 	}
 	return s, nil
 }
@@ -83,7 +91,7 @@ func (s *Screen) Summary() string {
 			enabled++
 		}
 	}
-	return fmt.Sprintf("%d items · %d enabled", len(lo.Items), enabled)
+	return fmt.Sprintf("%d items · %d enabled · %d pending", len(lo.Items), enabled, lo.Pending)
 }
 
 // Hints implements shell.Screen.
@@ -91,6 +99,8 @@ func (s *Screen) Hints() []shell.Hint {
 	return []shell.Hint{
 		{Key: "space", Action: "toggle"},
 		{Key: "a", Action: "apply"},
+		{Key: "d", Action: "diff"},
+		{Key: "l", Action: "launch"},
 		{Key: "esc", Action: "back"},
 	}
 }
@@ -114,7 +124,7 @@ func (s *Screen) Body(width, height int) string {
 		return shell.PadFrame(lines, width, height)
 	}
 
-	s.vis = height - 6 // title, blank, header + blank, footer
+	s.vis = height - 7 // title, blank, header + blank, status, footer
 	if s.vis < 1 {
 		s.vis = 1
 	}
@@ -137,7 +147,16 @@ func (s *Screen) Body(width, height int) string {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", "  space toggle · a apply · esc back")
+	status := "  not applied"
+	if lo.Active {
+		status = fmt.Sprintf("  applied rev %d", lo.AppliedRev)
+	}
+	if lo.Pending > 0 {
+		status += fmt.Sprintf("  ·  ⚠ %d pending change(s)", lo.Pending)
+	} else {
+		status += "  ·  ✓ no pending changes"
+	}
+	lines = append(lines, "", status, "  space toggle · a apply · d diff · l launch · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 

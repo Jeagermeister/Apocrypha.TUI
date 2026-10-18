@@ -19,12 +19,15 @@ type ItemSummary struct {
 
 // LoadoutSummary is one loadout of a managed game.
 type LoadoutSummary struct {
-	ID          int64
-	Name        string
-	ShortName   string
-	Active      bool
-	LastApplied time.Time
-	Items       []ItemSummary
+	ID             int64
+	InstallationID int64
+	Name           string
+	ShortName      string
+	Active         bool
+	LastApplied    time.Time
+	AppliedRev     int64
+	Pending        int
+	Items          []ItemSummary
 }
 
 // ManagedGame is one managed installation plus its loadout summary.
@@ -89,6 +92,15 @@ type ToggleItemMsg struct {
 
 // ApplyLoadoutMsg applies a loadout (the full sync cycle).
 type ApplyLoadoutMsg struct{ LoadoutID int64 }
+
+// DiffLoadoutMsg asks for the pending-change preview of a loadout.
+type DiffLoadoutMsg struct{ LoadoutID int64 }
+
+// LaunchGameMsg runs the play cycle (apply → launch → post-run ingest).
+type LaunchGameMsg struct {
+	InstallationID int64
+	LoadoutID      int64
+}
 
 // UnmanageGameMsg opens the unmanage confirm for a managed installation.
 type UnmanageGameMsg struct {
