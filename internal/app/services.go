@@ -19,6 +19,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/installer"
+	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
@@ -36,6 +37,7 @@ type Services struct {
 	Games     *game.Repo
 	Loadouts  *loadout.Store
 	Library   *library.Store
+	NexusAuth *nexusauth.Manager
 	Manager   *loadout.Manager
 	DiskState *diskstate.Store
 	SyncState *syncstate.Store
@@ -87,6 +89,7 @@ func NewServices(a *App) (*Services, error) {
 		Games:     game.NewRepo(a.DB.SQL()),
 		Loadouts:  loadout.NewStore(a.DB.SQL(), a.Journal),
 		Library:   lib,
+		NexusAuth: nexusauth.NewManager(nexusauth.NewStore(a.DB.SQL()), nexusauth.DefaultConfig()),
 		DiskState: diskstate.New(a.DB.SQL()),
 		SyncState: syncstate.New(a.DB.SQL()),
 		Launch:    launchFunc(),
