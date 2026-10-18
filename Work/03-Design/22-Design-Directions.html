@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Apocrypha Design Directions</title>
+<style>
+:root{color-scheme:dark;}
+*{box-sizing:border-box}
+body{margin:0;background:#08090b;color:#d7dbe0;font-family:"JetBrains Mono","Cascadia Code",ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.45}
+main{max-width:1280px;margin:0 auto;padding:32px 24px 80px}
+h1{font-size:22px;letter-spacing:.08em;margin:0 0 6px;color:#fff}
+.lede{color:#8d949e;max-width:900px;margin:0 0 28px}
+.lede b{color:#c9ffef}
+.direction{background:var(--canvas);border:1px solid var(--border);border-radius:14px;padding:22px;margin:26px 0;box-shadow:0 10px 30px #0006}
+.direction header .tag{color:var(--accent);font-weight:700;letter-spacing:.12em;font-size:15px;text-transform:uppercase}
+.direction header p{margin:8px 0;color:var(--text);max-width:1000px}
+.notes{display:flex;gap:28px;flex-wrap:wrap;color:var(--dim);font-size:12px}
+.notes b{color:var(--heading)}
+.palette{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:18px 0}
+.sw{display:flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:6px 8px;font-size:10.5px;overflow:hidden}
+.sw i{width:16px;height:16px;border-radius:4px;flex:0 0 auto;border:1px solid #ffffff22}
+.sw span{color:var(--dim);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sw code{color:var(--text);font-size:9.5px}
+.samples{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:800px){.samples{grid-template-columns:1fr}}
+.sample{background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:10px 12px}
+.eyebrow{color:var(--dim);font-size:10px;letter-spacing:.14em}
+.sample .h{color:var(--heading);font-weight:700;font-size:15px;margin:6px 0 2px;letter-spacing:.04em}
+.sample .body{color:var(--text);font-size:12px}
+.sample .dim{color:var(--dim)}
+.hintline{color:var(--dim);font-size:11px;margin-top:6px}
+.border-sample{margin:6px 0 0;color:var(--border);font-size:12px}
+h4{color:var(--dim);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;margin:20px 0 8px}
+.frame{margin:0;padding:12px;background:var(--canvas);border:1px solid var(--border);border-radius:9px;overflow:auto;color:var(--text);font-size:11.5px;line-height:1.28;white-space:pre}
+.frame .title{color:var(--heading);font-weight:700}
+.frame .rule{color:var(--faint)}
+.frame .border{color:var(--border)}
+.frame .sel{background:var(--selbg);color:var(--selfg);font-weight:600}
+.frame .status{color:var(--accent)}
+.frame .hint{color:var(--dim)}
+footer{color:#6c737c;font-size:12px;margin-top:28px}
+</style></head><body><main>
+<h1>Apocrypha.TUI — three visual directions</h1>
+<p class="lede">Same information architecture and keymap; three different visual languages. Mockups are 118×30 and deliberately literal about borders, casing and color. Palette chips are the intended semantic tokens. Review for <b>mood, hierarchy, density and scale</b>; implementation follows the chosen direction.</p>
+
+<section class="direction" style="--canvas:#0B0F14;--panel:#121A22;--raised:#17232D;--border:#2A3A48;--focus:#34D1BF;--text:#D7E2EA;--heading:#F1F7FA;--dim:#7C8B99;--faint:#4E5D6A;--accent:#34D1BF;--alt:#5AA9FF;--ok:#5BD68A;--warn:#F2B84B;--err:#FF6B6B;--selbg:#1E4B49;--selfg:#E9FFFB;">
+  <header>
+    <div class="tag">A — Control Room</div>
+    <p>Precise instrument panel. Graphite surfaces, teal focus, amber warnings, thin rounded borders, dense but calm.</p>
+    <div class="notes"><span><b>Best at:</b> Dense data, keyboard-first users, low visual fatigue.</span><span><b>Risk:</b> Can feel generic if the type hierarchy is timid.</span></div>
+  </header>
+  <div class="palette"><div class="sw"><i style="background:#0B0F14"></i><span>canvas</span><code>#0B0F14</code></div><div class="sw"><i style="background:#121A22"></i><span>panel</span><code>#121A22</code></div><div class="sw"><i style="background:#2A3A48"></i><span>border</span><code>#2A3A48</code></div><div class="sw"><i style="background:#D7E2EA"></i><span>text</span><code>#D7E2EA</code></div><div class="sw"><i style="background:#7C8B99"></i><span>dim</span><code>#7C8B99</code></div><div class="sw"><i style="background:#34D1BF"></i><span>accent</span><code>#34D1BF</code></div><div class="sw"><i style="background:#5AA9FF"></i><span>link</span><code>#5AA9FF</code></div><div class="sw"><i style="background:#5BD68A"></i><span>ok</span><code>#5BD68A</code></div><div class="sw"><i style="background:#F2B84B"></i><span>warn</span><code>#F2B84B</code></div><div class="sw"><i style="background:#FF6B6B"></i><span>err</span><code>#FF6B6B</code></div></div>
+  <div class="samples">
+    <div class="sample"><div class="eyebrow">TYPE SAMPLE</div><div class="h">MANAGED GAMES</div><div class="body">Better Rewards <span class="dim">· 7.06 · 18 KB · nexus</span></div><div class="hintline">enter install · u update · / filter</div></div>
+    <div class="sample"><div class="eyebrow">BORDER LANGUAGE</div><pre class="border-sample">╭─ PANEL ──────────────────╮
+│ selected row             │
+╰──────────────────────────╯</pre></div>
+  </div>
+  <h4>Home</h4><pre class="frame"><span class="title">Apocrypha                                    OPERATIONS                         3 games · 24 items</span>
+<span class="rule">──────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+<span class="border">╭─ NAVIGATION ──────────────╮ ╭─ TODAY ──────────────────────────────────────────────────────────────╮</span>
+<span class="sel">│ ▸ HOME                    │ │  MANAGED GAMES 3     LIBRARY 24     DOWNLOADS 0 active            │</span>
+│   GAMES                   │ │                                                                      │
+│   LIBRARY                 │ │  JUMP BACK IN                                                        │
+<span class="sel">│   DOWNLOADS               │ │  ▸ No Man&#x27;s Sky                      Loadout A · applied 2m ago      │</span>
+│                           │ │    Skyrim Special Edition            Vanilla+ · applied 3d ago       │
+│ GAMES                     │ │                                                                      │
+│   No Man&#x27;s Sky          ● │ │  RECENT ACTIVITY                                                     │
+│     Loadout A           ✓ │ │  14:32  Better Rewards installed               NMS                   │
+│   Skyrim SE             ● │ │  14:29  Loadout A applied                      NMS                   │
+│     Vanilla+            ✓ │ │  14:21  Nexus session refreshed                                      │
+│                           │ │                                                                      │
+│ SYSTEM                    │ │                                                                      │
+│   SETTINGS                │ │                                                                      │
+<span class="border">╰───────────────────────────╯ ╰──────────────────────────────────────────────────────────────────────╯</span>
+<span class="status"> ⇣ idle │ ⚡ Jaeger (premium)                               rl 176/200 · standard · control room</span>
+<span class="hint"> enter open · g games · l library · d downloads                         F1 help · ctrl+P palette · q quit</span></pre><h4>Library</h4><pre class="frame"><span class="title">Apocrypha   LIBRARY                                                                  24 items · 3 games</span>
+<span class="rule">──────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+<span class="border">╭─ NAVIGATION ──────────────╮ ╭─ LIBRARY ─────────────────────────────────────────────────────────────╮</span>
+<span class="sel">│ ▸ HOME                    │ │ FILTER all · GAME No Man&#x27;s Sky · INSTALLED all                        │</span>
+│   GAMES                   │ │                                                                      │
+│   LIBRARY                 │ │ NAME                              VERSION   SIZE    SOURCE   INSTALLED │
+<span class="sel">│   DOWNLOADS               │ │ ▸ Better Rewards                  7.06      18 KB   nexus    1 loadout │</span>
+│                           │ │   JJs Better Ships                5.4       7 KB    nexus    1 loadout │
+│ GAMES                     │ │   Unlockable Expedition Techs     7.01      6 KB    nexus    1 loadout │
+│   No Man&#x27;s Sky          ● │ │   Faster Scanning v7.0            7.0       25 KB   nexus    —         │
+│     Loadout A           ✓ │ │                                                                      │
+│   Skyrim SE             ● │ │                                                                      │
+│     Vanilla+            ✓ │ │                                                                      │
+│                           │ │                                                                      │
+│ SYSTEM                    │ │                                                                      │
+<span class="border">│   SETTINGS                │ ╰──────────────────────────────────────────────────────────────────────╯</span>
+<span class="border">╰───────────────────────────╯ ╭─ DETAIL ─────────────────────────────────────────────────────────────╮</span>
+                              │ Better Rewards · 7.06 · 18 KB · nexus                                 │
+                              │ Loose EXML/MBIN · 3 files · update available ↑                        │
+                              │ [ Install ]   [ Update ]   [ Delete ]                                 │
+<span class="border">                              ╰──────────────────────────────────────────────────────────────────────╯</span>
+<span class="status"> ⇣ idle │ ⚡ Jaeger (premium)                               rl 176/200 · standard · control room</span>
+<span class="hint"> enter install · u update · a add · delete delete · / filter             F1 help · ctrl+P palette · q quit</span></pre>
+</section>
+<section class="direction" style="--canvas:#120C1A;--panel:#1D1329;--raised:#2A1A3B;--border:#5B3B8C;--focus:#FF4FD8;--text:#F1E9FF;--heading:#FFFFFF;--dim:#A896C2;--faint:#6E5A88;--accent:#FF4FD8;--alt:#5EF2FF;--ok:#B6FF5C;--warn:#FFB347;--err:#FF5C7A;--selbg:#4A1F5C;--selfg:#FFFFFF;">
+  <header>
+    <div class="tag">B — Mod Console</div>
+    <p>Bold arcade cabinet. Double-line chrome, violet/magenta/cyan/lime, label chips, cards, persistent account strip.</p>
+    <div class="notes"><span><b>Best at:</b> Personality, first-run delight, strong grouping.</span><span><b>Risk:</b> Color noise/accessibility; needs a reduced-chrome narrow fallback.</span></div>
+  </header>
+  <div class="palette"><div class="sw"><i style="background:#120C1A"></i><span>canvas</span><code>#120C1A</code></div><div class="sw"><i style="background:#1D1329"></i><span>panel</span><code>#1D1329</code></div><div class="sw"><i style="background:#5B3B8C"></i><span>border</span><code>#5B3B8C</code></div><div class="sw"><i style="background:#F1E9FF"></i><span>text</span><code>#F1E9FF</code></div><div class="sw"><i style="background:#A896C2"></i><span>dim</span><code>#A896C2</code></div><div class="sw"><i style="background:#FF4FD8"></i><span>accent</span><code>#FF4FD8</code></div><div class="sw"><i style="background:#5EF2FF"></i><span>link</span><code>#5EF2FF</code></div><div class="sw"><i style="background:#B6FF5C"></i><span>ok</span><code>#B6FF5C</code></div><div class="sw"><i style="background:#FFB347"></i><span>warn</span><code>#FFB347</code></div><div class="sw"><i style="background:#FF5C7A"></i><span>err</span><code>#FF5C7A</code></div></div>
+  <div class="samples">
+    <div class="sample"><div class="eyebrow">TYPE SAMPLE</div><div class="h">MANAGED GAMES</div><div class="body">Better Rewards <span class="dim">· 7.06 · 18 KB · nexus</span></div><div class="hintline">enter install · u update · / filter</div></div>
+    <div class="sample"><div class="eyebrow">BORDER LANGUAGE</div><pre class="border-sample">╭─ PANEL ──────────────────╮
+│ selected row             │
+╰──────────────────────────╯</pre></div>
+  </div>
+  <h4>Home</h4><pre class="frame"><span class="border">╔══════════════════════════════════════════════════════════════════════════════════════════════════╗</span>
+<span class="title">║ APOCRYPPHA  //  MOD CONSOLE                                                   3 GAMES · 24 ITEMS ║</span>
+╠══════════════════════════════════════════════════════════════════════════════════════════════════╣
+║  HOME    GAMES    LIBRARY    DOWNLOADS                                      [ NEXUS: PREMIUM ]   ║
+╠══════════════════════════════════════════════════════════════════════════════════════════════════╣
+<span class="border">║  ┏━ MANAGED GAMES ━━━━━━━━━┓ ┏━ LIBRARY ━━━━━━━━━━━━━━┓ ┏━ TRANSFERS ━━━━━━━━━━━━━━━━━┓        ║</span>
+║  ┃ 3 ACTIVE                ┃ ┃ 24 ITEMS                ┃ ┃ 0 ACTIVE · 0 PAUSED         ┃        ║
+║  ┃ No Man&#x27;s Sky       ●    ┃ ┃ 3 INSTALLED             ┃ ┃ ░░░░░░░░░░░░  0%            ┃        ║
+║  ┃ Skyrim SE          ●    ┃ ┃ 2 UPDATES               ┃ ┃                             ┃        ║
+<span class="border">║  ┗━━━━━━━━━━━━━━━━━━━━━━━━━┛ ┗━━━━━━━━━━━━━━━━━━━━━━━━━┛ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛        ║</span>
+║                                                                                                  ║
+║  ▰ JUMP BACK IN                                                                                  ║
+║    No Man&#x27;s Sky        LOADOUT A       APPLIED 2M AGO       [ LAUNCH ]                            ║
+║    Skyrim SE           VANILLA+        APPLIED 3D AGO       [ LAUNCH ]                            ║
+║                                                                                                  ║
+║  ▰ ACTIVITY  //  Better Rewards installed · 14:32 · No Man&#x27;s Sky                                 ║
+║                                                                                                  ║
+<span class="border">╚══════════════════════════════════════════════════════════════════════════════════════════════════╝</span>
+<span class="status"> 1 ACTIVE │ ⚡ JAEGER (PREMIUM)                              RL 176/200 · STANDARD · MOD CONSOLE</span>
+<span class="hint"> ENTER OPEN · G GAMES · L LIBRARY · D DOWNLOADS                  F1 HELP · CTRL+P PALETTE · Q QUIT</span></pre><h4>Library</h4><pre class="frame"><span class="border">╔══════════════════════════════════════════════════════════════════════════════════════════════════╗</span>
+║ LIBRARY  //  MODS                                                             24 ITEMS · 3 GAMES ║
+╠══════════════════════════════════════════════════════════════════════════════════════════════════╣
+║  GAME: ALL      INSTALLED: ALL      SORT: GAME                                  / SEARCH          ║
+╠══════════════════════════════════════════════════════════════════════════════════════════════════╣
+<span class="sel">║  ▌NAME                              VERSION    SIZE    SOURCE     INSTALLED                       ║</span>
+<span class="sel">║  ▌Better Rewards                    7.06       18 KB   NEXUS      1 LOADOUT                       ║</span>
+║   JJs Better Ships                  5.4        7 KB    NEXUS      1 LOADOUT                       ║
+║   Unlockable Expedition Techs       7.01       6 KB    NEXUS      1 LOADOUT                       ║
+║   Faster Scanning v7.0              7.0        25 KB   NEXUS      —                               ║
+║                                                                                                  ║
+<span class="border">║  ┏━ SELECTED ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓   ║</span>
+║  ┃ BETTER REWARDS  //  7.06  //  18 KB  //  NEXUS                                            ┃   ║
+║  ┃ Loose EXML/MBIN tree · 3 files · update available ↑                                       ┃   ║
+║  ┃ [ INSTALL ]   [ UPDATE ]   [ DELETE ]                                                     ┃   ║
+<span class="border">║  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛   ║</span>
+<span class="border">╚══════════════════════════════════════════════════════════════════════════════════════════════════╝</span>
+<span class="status"> 1 ACTIVE │ ⚡ JAEGER (PREMIUM)                              RL 176/200 · STANDARD · MOD CONSOLE</span>
+<span class="hint"> ENTER INSTALL · U UPDATE · A ADD · DELETE DELETE · / FILTER          F1 HELP · CTRL+P PALETTE · Q QUIT</span></pre>
+</section>
+<section class="direction" style="--canvas:#14130F;--panel:#1D1B15;--raised:#262319;--border:#4A4433;--focus:#D9A441;--text:#E9E1CF;--heading:#FFF8E8;--dim:#9A907A;--faint:#66604F;--accent:#D9A441;--alt:#7FB4C9;--ok:#9BC47A;--warn:#E0A35A;--err:#D97A6C;--selbg:#3A3322;--selfg:#FFF3D0;">
+  <header>
+    <div class="tag">C — Editorial Terminal</div>
+    <p>Calm editorial layout. Warm charcoal and cream, rust/sky/olive, hairline rules, inset panels, master–detail.</p>
+    <div class="notes"><span><b>Best at:</b> Long-session readability, a distinctive non-generic feel.</span><span><b>Risk:</b> Lower density; needs careful space use at 80×24.</span></div>
+  </header>
+  <div class="palette"><div class="sw"><i style="background:#14130F"></i><span>canvas</span><code>#14130F</code></div><div class="sw"><i style="background:#1D1B15"></i><span>panel</span><code>#1D1B15</code></div><div class="sw"><i style="background:#4A4433"></i><span>border</span><code>#4A4433</code></div><div class="sw"><i style="background:#E9E1CF"></i><span>text</span><code>#E9E1CF</code></div><div class="sw"><i style="background:#9A907A"></i><span>dim</span><code>#9A907A</code></div><div class="sw"><i style="background:#D9A441"></i><span>accent</span><code>#D9A441</code></div><div class="sw"><i style="background:#7FB4C9"></i><span>link</span><code>#7FB4C9</code></div><div class="sw"><i style="background:#9BC47A"></i><span>ok</span><code>#9BC47A</code></div><div class="sw"><i style="background:#E0A35A"></i><span>warn</span><code>#E0A35A</code></div><div class="sw"><i style="background:#D97A6C"></i><span>err</span><code>#D97A6C</code></div></div>
+  <div class="samples">
+    <div class="sample"><div class="eyebrow">TYPE SAMPLE</div><div class="h">MANAGED GAMES</div><div class="body">Better Rewards <span class="dim">· 7.06 · 18 KB · nexus</span></div><div class="hintline">enter install · u update · / filter</div></div>
+    <div class="sample"><div class="eyebrow">BORDER LANGUAGE</div><pre class="border-sample">╭─ PANEL ──────────────────╮
+│ selected row             │
+╰──────────────────────────╯</pre></div>
+  </div>
+  <h4>Home</h4><pre class="frame"><span class="title">Apocrypha                                Home                                   3 games · 24 items</span>
+<span class="rule">──────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+  Good afternoon.
+
+  YOUR GAMES
+<span class="rule">  ────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+  No Man&#x27;s Sky                                               Loadout A · applied 2 minutes ago
+  Skyrim Special Edition                                     Vanilla+ · applied 3 days ago
+
+  RECENTLY
+<span class="rule">  ────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+  Better Rewards                        installed into Loadout A                          14:32
+  Loadout A                             applied                                           14:29
+  Nexus session                         refreshed                                         14:21
+
+<span class="border">  ┌─ AT A GLANCE ──────────────────────────────────────────────────────────────────────────────────┐</span>
+  │  Library 24 items     Downloads idle     Managed 3 games     Nexus Jaeger (premium)          │
+<span class="border">  └────────────────────────────────────────────────────────────────────────────────────────────────┘</span>
+
+<span class="hint">  enter open · g games · l library · d downloads                    F1 help · ctrl+P palette · q quit</span></pre><h4>Library</h4><pre class="frame"><span class="title">Apocrypha   Library                                                         24 items · 3 games</span>
+<span class="rule">──────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+<span class="border">  ┌─ Filters ──────────────────────────────────────────────────────────────────────────────────────┐</span>
+  │  game  all          installed  all          sort  name                                          │
+<span class="border">  └────────────────────────────────────────────────────────────────────────────────────────────────┘</span>
+
+  NAME                                  VERSION    SIZE     SOURCE     INSTALLED
+<span class="rule">  ────────────────────────────────────────────────────────────────────────────────────────────────────</span>
+<span class="sel">  ▸ Better Rewards                      7.06       18 KB    nexus      Loadout A</span>
+    JJs Better Ships                    5.4        7 KB     nexus      Loadout A
+    Unlockable Expedition Techs         7.01       6 KB     nexus      Loadout A
+    Faster Scanning v7.0                7.0        25 KB    nexus      —
+
+  ── Selected ────────────────────────────────────────────────────────────────────────────────────────
+  Better Rewards · 7.06 · 18 KB · nexus
+  Loose EXML/MBIN tree · 3 files · update available ↑
+<span class="border">  ┌─ Actions ──────────────────────────────────────────────────────────────────────────────────────┐</span>
+  │  [ Install ]      [ Update ]      [ Delete ]                                                   │
+<span class="border">  └────────────────────────────────────────────────────────────────────────────────────────────────┘</span>
+<span class="hint">  enter install · u update · a add · delete delete · / filter        F1 help · ctrl+P palette · q quit</span></pre>
+</section>
+<footer>Generated from <code>Work/03-Design/22-Design-Directions.md</code> · design gate 2.8.0 · owner sign-off required before implementation.</footer>
+</main></body></html>

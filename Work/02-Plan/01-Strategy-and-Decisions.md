@@ -312,3 +312,8 @@ architecture; no color-only state; `NO_COLOR`/16-color fallbacks; goldens at
 80×24, 118×30, 140×32. Land after the live beta blockers (free-account lane,
 FOMOD wizard, P1-5) and before the v1.0 packaging/hardening pass; it is large
 enough for its own multi-PR series.
+
+**2.8.0 delivered 2026-10-18:** three directions with palette tokens, casing,
+border language, Home/Library mockups at 118×30 and a colored HTML preview:
+A **Control Room**, B **Mod Console**, C **Editorial Terminal**. Owner choice
+gates implementation.
