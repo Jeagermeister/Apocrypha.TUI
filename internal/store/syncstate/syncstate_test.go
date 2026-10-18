@@ -127,10 +127,11 @@ func TestClearSwitchMarker(t *testing.T) {
 }
 
 func TestRollbackAppliedAfter(t *testing.T) {
-	// the revert companion: rows written by reverted revisions disappear so
-	// the next sync re-evaluates those files from scratch (Services.
-	// RevertLoadout semantics — C# rewinds the LastSynced marker datom and
-	// the prev side follows)
+	// The revert companion, pinned: CommitSync re-stamps EVERY row with the
+	// commit revision, so reverting to any past revision drops the whole
+	// applied snapshot (wipe-and-reconverge, documented on
+	// RollbackAppliedAfter; Services.RevertJournal). The next scan+apply
+	// rebuilds it; nothing is deleted from disk by the rollback itself.
 	ctx := context.Background()
 	d := openDB(t)
 	s := New(d.SQL())

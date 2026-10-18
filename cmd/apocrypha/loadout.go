@@ -19,8 +19,9 @@ import (
 )
 
 // newLoadoutCmd builds the `loadout` noun (D16): list, create, clone,
-// delete, sync, switch, reset, revert, revisions, diff — the headless
-// surface that doubles as the G1 harness.
+// delete, sync, switch, reset, revisions, diff — the headless surface that
+// doubles as the G1 harness. Revert is a GLOBAL journal operation and lives
+// under `journal revert` (D23), not here.
 func newLoadoutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "loadout",
@@ -29,7 +30,7 @@ func newLoadoutCmd() *cobra.Command {
 	cmd.AddCommand(
 		newLoadoutListCmd(), newLoadoutCreateCmd(), newLoadoutCloneCmd(),
 		newLoadoutDeleteCmd(), newLoadoutSyncCmd(), newLoadoutSwitchCmd(),
-		newLoadoutResetCmd(), newLoadoutRevertCmd(), newLoadoutRevisionsCmd(),
+		newLoadoutResetCmd(), newLoadoutRevisionsCmd(),
 		newLoadoutDiffCmd(), newLoadoutAddFileCmd(),
 	)
 	return cmd
@@ -287,46 +288,6 @@ func newLoadoutResetCmd() *cobra.Command {
 		}),
 	}
 	cmd.Flags().StringVar(&gameRef, "game", "", "installation id or steam appid (required)")
-	return cmd
-}
-
-func newLoadoutRevertCmd() *cobra.Command {
-	var gameRef string
-	var noSync bool
-	cmd := &cobra.Command{
-		Use:   "revert <loadout> <revision>",
-		Short: "Inverse-apply the journal back to a revision, then re-sync",
-		Args:  cobra.ExactArgs(2),
-		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
-			l, err := resolveLoadout(ctx, svc, gameRef, args[0])
-			if err != nil {
-				return err
-			}
-			toRev, err := strconv.ParseInt(args[1], 10, 64)
-			if err != nil {
-				return fmt.Errorf("revision must be a number: %w", err)
-			}
-			newRev, rep, err := svc.RevertLoadout(ctx, l.ID, toRev, noSync)
-			if err != nil {
-				return err
-			}
-			if jsonOutput {
-				payload := map[string]any{"reverted_to": toRev, "revision": newRev}
-				if rep != nil {
-					rj := reportToJSON(rep)
-					payload["sync"] = rj
-				}
-				return renderJSON(out, payload)
-			}
-			fmt.Fprintf(out, "reverted to revision %d (new revision %d)\n", toRev, newRev)
-			if rep != nil {
-				renderReportText(out, rep)
-			}
-			return nil
-		}),
-	}
-	cmd.Flags().StringVar(&gameRef, "game", "", "installation id or steam appid (required for name refs)")
-	cmd.Flags().BoolVar(&noSync, "no-sync", false, "revert the journal only; do not re-apply")
 	return cmd
 }
 

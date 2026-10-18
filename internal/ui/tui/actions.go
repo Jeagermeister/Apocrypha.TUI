@@ -50,8 +50,9 @@ func (a serviceActions) Snapshot(ctx context.Context) screens.Snapshot {
 	return LoadSnapshot(ctx, a.svc)
 }
 
-// Manage mirrors `apocrypha game manage --no-sync`: promote the installation,
-// then create the initial loadout (the initial sync is an explicit action).
+// Manage mirrors `apocrypha game manage`: promote the installation and create
+// + apply the initial loadout (the Manager's initial-sync rule, which adopts
+// the game-folder baseline). TUI and CLI now have one post-condition.
 func (a serviceActions) Manage(ctx context.Context, storeID string) (int64, string, error) {
 	installs, err := detect.MustDetect()
 	if err != nil {
@@ -68,7 +69,7 @@ func (a serviceActions) Manage(ctx context.Context, storeID string) (int64, stri
 		if err != nil {
 			return 0, "", err
 		}
-		if _, err := a.svc.Loadouts.Create(ctx, id, ""); err != nil {
+		if _, err := a.svc.Manager.CreateLoadout(ctx, id, ""); err != nil {
 			return id, in.Name, err
 		}
 		return id, in.Name, nil

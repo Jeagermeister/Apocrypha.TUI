@@ -145,3 +145,15 @@ The shipped slice fired the apply immediately; doc 18 specifies `Cancel · Show 
 
 ### D22 — G1 launch evidence must show a real tracked session *(2026-10-17, review P1-6)*
 `launch --json` gains `launch_wait_ms` (wall time in the launch call); the G1 live step now requires `>= 60000`. The three committed G1 sessions recorded 30.6 s / 19.1 s / ~5 s launch steps (back-to-back within three minutes), which cannot be real play sessions; the launch half of the keystone claim is therefore **not** verified until the gate is re-run with the new assertion. The sync half (44 assertions/session) stands. `abandon()` now logs an untracked launch instead of failing silently. Reaper PID / `tracked` in the JSON remains a follow-up.
+
+### D23 — Revert is a GLOBAL journal verb, with explicit confirmation *(2026-10-17, owner decision)*
+The journal is one linear history; a per-loadout revert silently rewound every other loadout. Owner chose: **global semantics + an explicit surface**. `loadout revert` is removed; `apocrypha journal revert <rev>` performs the global inverse-apply, rolls back applied-state snapshots for every managed installation, and **never touches the disk**. It refuses without `--yes`, whose help text states that ALL loadouts are rewound. Callers converge with `loadout sync` / `loadout reset`. G1's revert step now uses the new verb.
+
+### D24 — Manage auto-adopts the baseline in both frontends *(2026-10-17, owner decision)*
+The TUI used to create the first loadout without syncing while the CLI auto-synced (adopting the game-folder baseline). Both now use `loadout.Manager.CreateLoadout` (initial-sync rule): `enter`/`m` on a detected game opens the doc-02 Manage dialog, and confirming indexes the folder and applies the initial loadout. One post-condition, one first-run experience.
+
+### D25 — Doc-18 dialogs implemented; letter-key map blessed *(2026-10-17, owner decision)*
+Implemented the doc-18 dialog set: Manage confirm (default Manage, path + "Creates an initial loadout and indexes the game folder."), apply confirm (Cancel · Show diff · Apply), unmanage confirm, and the empty-name warn ("Loadout name empty — nothing created"). `x` on the Game screen is now **unmanage** per docs 03/18; delete-loadout moved to `delete`/`D`. The letter-first map is recorded as **D-UI-15** in the design log, with F2/F9/F10 retained as additive aliases. Both the dialogs and the amendment, per owner.
+
+### D26 — Applied rollback is wipe-and-reconverge *(2026-10-17, owner decision)*
+`CommitSync` re-stamps every applied row with the current revision, so a revert to any past revision drops the whole applied snapshot. Owner chose to **document and pin** this rather than make it surgical for v0.1: the doc comment on `RollbackAppliedAfter` states the semantics and `TestRollbackAppliedAfter` asserts the full wipe (n == 2) and the empty post-rollback state. Nothing is deleted from disk by the rollback; the next scan+apply re-converges.

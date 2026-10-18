@@ -259,12 +259,8 @@ func (s *Shell) finishDialog() {
 	}
 	r := s.dialog.Result()
 	s.dialogResult = &r
-	level := LevelInfo
-	if r.Cancelled {
-		level = LevelWarn
-	}
-	// "dialog" events are UI bookkeeping, not user-facing toasts.
-	s.bus.Publish(Event{Kind: "dialog", Level: level, Text: "dialog " + r.ButtonID})
+	// Dialog results are consumed by the root; they are bookkeeping, not
+	// user-facing bus events (publishing them toasted "! dialog cancel").
 	s.dialog = nil
 }
 

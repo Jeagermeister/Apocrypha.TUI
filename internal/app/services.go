@@ -684,44 +684,35 @@ func (s *Services) ShouldSync(ctx context.Context, loadoutID int64) (bool, error
 	return ex.ShouldSynchronize(ctx, req)
 }
 
-// RevertLoadout inverse-applies the journal back to toRev and (unless
-// skipSync) re-syncs the loadout so the disk follows the reverted model
-// (Plan 02 §2: "revert = inverse-apply journal range + sync").
+// RevertJournal inverse-applies the GLOBAL journal back to toRev (all
+// loadouts, all installations); it never re-syncs the disk itself.
+// The per-loadout surface was a lie: the journal is one linear history.
 //
-// Beyond the journal, the applied-state snapshot rows written by reverted
-// revisions are dropped (RollbackAppliedAfter): without that, the sync
-// after reverting an ingest would see the file as applied-but-unwanted and
-// DELETE it, while C# (whose LastSynced marker is itself a reverted datom)
-// re-ingests it. Markers are not rewound (no history) — documented
-// approximation; the post-revert sync converges the state.
-func (s *Services) RevertLoadout(ctx context.Context, loadoutID, toRev int64, skipSync bool) (int64, *executor.Report, error) {
-	// A revert rewinds the whole journal, so it must be exclusive against
-	// other reverts and against operations on the addressed installation.
+// Applied-state snapshots written by reverted revisions are dropped
+// (RollbackAppliedAfter); markers are not rewound (no history), so the
+// caller re-syncs each loadout/reset each installation to converge. The CLI
+// exposes this as `journal revert <rev> --yes`, making the global scope
+// explicit; it takes the sync gate as a writer so no apply is in flight.
+func (s *Services) RevertJournal(ctx context.Context, toRev int64) (int64, []int64, error) {
 	s.revertMu.Lock()
 	defer s.revertMu.Unlock()
-	s.syncGate.RLock()
-	defer s.syncGate.RUnlock()
+	s.syncGate.Lock()
+	defer s.syncGate.Unlock()
 
-	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
-	if err != nil {
-		return 0, nil, err
-	}
-	if ok {
-		unlock := s.lockInstallation(l.InstallationID)
-		defer unlock()
-	}
 	newRev, err := s.app.Journal.Revert(ctx, toRev)
 	if err != nil {
 		return 0, nil, err
 	}
-	if ok {
-		if _, err := s.SyncState.RollbackAppliedAfter(ctx, l.InstallationID, toRev); err != nil {
-			return newRev, nil, err
+	insts, err := s.Games.List(ctx)
+	if err != nil {
+		return newRev, nil, err
+	}
+	ids := make([]int64, 0, len(insts))
+	for _, inst := range insts {
+		if _, err := s.SyncState.RollbackAppliedAfter(ctx, inst.ID, toRev); err != nil {
+			return newRev, ids, err
 		}
+		ids = append(ids, inst.ID)
 	}
-	if skipSync || !ok {
-		return newRev, nil, nil
-	}
-	rep, err := s.syncLoadout(ctx, l)
-	return newRev, rep, err
+	return newRev, ids, nil
 }

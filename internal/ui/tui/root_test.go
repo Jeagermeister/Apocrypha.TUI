@@ -223,6 +223,10 @@ func TestRootManageGame(t *testing.T) {
 	}
 
 	feed(r, tea.KeyPressMsg{Text: "m", Code: 'm'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("m did not open the Manage dialog")
+	}
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // default button = Manage
 	if !fake.managed {
 		t.Fatal("Manage was not called")
 	}
@@ -277,10 +281,10 @@ func TestRootDeleteLoadoutConfirm(t *testing.T) {
 	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
 	r.Update(screens.OpenGameMsg{InstallationID: 1})
 
-	// esc = cancel → nothing deleted.
-	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	// delete (doc 03/18: `x` here is unmanage, so delete uses the Delete key).
+	feed(r, tea.KeyPressMsg{Code: tea.KeyDelete})
 	if !r.Shell().DialogActive() {
-		t.Fatal("x did not open the delete confirm")
+		t.Fatal("delete did not open the delete confirm")
 	}
 	feed(r, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if fake.deleted {
@@ -288,11 +292,57 @@ func TestRootDeleteLoadoutConfirm(t *testing.T) {
 	}
 
 	// confirm: default is Cancel; move to Delete and enter.
-	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyDelete})
 	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !fake.deleted {
 		t.Fatal("delete was not executed")
+	}
+}
+
+// TestRootGameScreenXUnmanages — doc 03/18 reserve `x` on the Game screen for
+// unmanage; delete-loadout moved to the Delete key.
+func TestRootGameScreenXUnmanages(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.Update(screens.OpenGameMsg{InstallationID: 1})
+
+	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("x did not open the unmanage confirm")
+	}
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !fake.unmanaged {
+		t.Fatal("unmanage was not executed")
+	}
+	if fake.deleted {
+		t.Fatal("x deleted a loadout")
+	}
+}
+
+// TestRootEmptyLoadoutNameCreatesNothing — doc 18:30.
+func TestRootEmptyLoadoutNameCreatesNothing(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, screens.OpenGameMsg{InstallationID: 1})
+
+	feed(r, tea.KeyPressMsg{Text: "n", Code: 'n'})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // blur the empty input
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // confirm Create
+	if fake.created != "" {
+		t.Fatalf("empty name created %q", fake.created)
+	}
+	// Drain the queued bus event (the real event loop's waitForEvent does this).
+	if cmd := r.Init(); cmd != nil {
+		if msg := cmd(); msg != nil {
+			r.Update(msg)
+		}
+	}
+	if !strings.Contains(ansi.Strip(r.View().Content), "name empty") {
+		t.Fatalf("empty-name warn toast not shown:\n%s", ansi.Strip(r.View().Content))
 	}
 }
 

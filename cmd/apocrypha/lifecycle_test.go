@@ -164,19 +164,27 @@ func TestCLILifecycle(t *testing.T) {
 	// undo the loadout creation itself — journal.Revert inverse-applies
 	// everything after the target)
 	ingestRev := rep.Revision
-	out, err = runVerb(t, "loadout", "revert", "1", strconv.FormatInt(ingestRev-1, 10), "--no-sync", "--json")
+	// The global verb refuses without the explicit confirmation (D23).
+	if _, err := runVerb(t, "journal", "revert", strconv.FormatInt(ingestRev-1, 10), "--json"); err == nil {
+		t.Fatal("journal revert without --yes must be refused")
+	}
+	out, err = runVerb(t, "journal", "revert", strconv.FormatInt(ingestRev-1, 10), "--yes", "--json")
 	if err != nil {
 		t.Fatalf("revert: %v\n%s", err, out)
 	}
 	var reverted struct {
-		RevertedTo int64 `json:"reverted_to"`
-		Revision   int64 `json:"revision"`
+		RevertedTo    int64   `json:"reverted_to"`
+		Revision      int64   `json:"revision"`
+		Installations []int64 `json:"installations"`
 	}
 	if err := json.Unmarshal([]byte(out), &reverted); err != nil {
 		t.Fatalf("revert JSON: %v\n%s", err, out)
 	}
 	if reverted.Revision <= ingestRev {
 		t.Errorf("revert revision %d must be new (> %d)", reverted.Revision, ingestRev)
+	}
+	if len(reverted.Installations) != 1 {
+		t.Errorf("revert installations = %v, want the one managed installation", reverted.Installations)
 	}
 	// the revert removed the Overrides entities → the file on disk is
 	// external again → sync re-ingests it (proves revert hit the DB state)

@@ -270,8 +270,9 @@ run loadout add-file "$LOADOUT_A" "G1Probe/revert_probe.txt" "$REV_SRC" --json |
 run loadout sync "$LOADOUT_A" --json || die "sync after revert-probe install failed"
 jassert "swap back to A extracted both probes (B→A version + new file)" \
   "d['extracted'] == 2 and d['ingested'] == 0"
-run loadout revert "$LOADOUT_A" "$R_BEFORE" --no-sync --json || die "revert failed"
+run journal revert "$R_BEFORE" --yes --json || die "revert failed"
 jassert "revert committed a new revision" "d['revision'] > ${R_BEFORE}"
+jassert "revert is explicit about its global scope (installations reported)" "len(d.get('installations', [])) >= 1"
 run loadout sync "$LOADOUT_A" --json || die "re-sync after revert failed"
 jassert "the reverted install's file is now EXTERNAL → re-ingested (model rewound, data preserved)" \
   "d['ingested'] == 1"

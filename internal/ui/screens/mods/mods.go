@@ -57,11 +57,11 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 				}
 			}
 		}
-	case "a":
+	case "a", "f9":
 		return s, func() tea.Msg { return screens.ApplyLoadoutMsg{LoadoutID: s.loadoutID} }
 	case "d":
 		return s, func() tea.Msg { return screens.DiffLoadoutMsg{LoadoutID: s.loadoutID} }
-	case "l":
+	case "l", "f10":
 		if lo, ok := s.loadout(); ok {
 			return s, func() tea.Msg {
 				return screens.LaunchGameMsg{InstallationID: lo.InstallationID, LoadoutID: s.loadoutID}

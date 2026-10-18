@@ -47,19 +47,34 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		s.selectRow(0)
 	case "end", "G":
 		s.selectRow(len(s.snap.Detected) - 1)
-	case "m":
-		if d, ok := s.selected(); ok && !d.Managed && d.Supported {
-			return s, func() tea.Msg { return screens.ManageGameMsg{StoreID: d.StoreID} }
+	case "m", "enter":
+		d, ok := s.selected()
+		if !ok {
+			return s, nil
 		}
-	case "enter":
-		if d, ok := s.selected(); ok && d.Managed {
-			return s, func() tea.Msg { return screens.OpenGameMsg{InstallationID: d.ID} }
+		if d.Managed {
+			if key.String() == "enter" {
+				return s, func() tea.Msg { return screens.OpenGameMsg{InstallationID: d.ID} }
+			}
+			return s, func() tea.Msg { return screens.WarnMsg{Text: d.Name + " is already managed"} }
+		}
+		// doc 02: detected-only enter/m opens the Manage dialog (the root
+		// confirms before indexing the folder).
+		return s, func() tea.Msg {
+			return screens.ManageGameMsg{
+				StoreID: d.StoreID, Name: d.Name, Path: d.Path, Supported: d.Supported,
+			}
 		}
 	case "x":
-		if d, ok := s.selected(); ok && d.Managed {
-			return s, func() tea.Msg {
-				return screens.UnmanageGameMsg{InstallationID: d.ID, Name: d.Name}
-			}
+		d, ok := s.selected()
+		if !ok {
+			return s, nil
+		}
+		if !d.Managed {
+			return s, func() tea.Msg { return screens.WarnMsg{Text: d.Name + " is not managed"} }
+		}
+		return s, func() tea.Msg {
+			return screens.UnmanageGameMsg{InstallationID: d.ID, Name: d.Name}
 		}
 	}
 	return s, nil

@@ -55,20 +55,39 @@ green on this branch.
 
 New tests: concurrent sync serialization, delete-active integration, reset
 without baseline, GC fresh-blob grace, override retraction, ctrl+C through a
-dialog, busy guard, error reload, async About, palette windowing.
+dialog, busy guard, error reload, async About, palette windowing, the global
+revert confirmation/installation report, the Manage dialog, `x`-unmanage on
+the Game screen, and the empty-name warn.
 
-## Deferred — needs an owner decision
+Follow-up owner decisions on the same branch: **P1-2** global `journal revert`
++ `--yes` (D23), **P2-4** wipe-and-reconverge documented + pinned (D26),
+**P2-8** TUI/CLI manage auto-adopt (D24), **P2-19** doc-18 dialogs implemented
+and the letter-key map blessed as D-UI-15 (D25). The G1 dry pass now reports
+**43/43** (the revert step asserts the global scope).
+
+## Owner decisions applied (2026-10-17)
+
+- **P1-2 — revert scope:** owner chose **global verb + explicit confirmation**.
+  `loadout revert` is removed; `journal revert <rev>` rewinds ALL loadouts and
+  requires `--yes` (D23). Disk is untouched until each loadout is synced/reset.
+- **P2-4 — applied rollback:** **document + pin** the wipe-and-reconverge
+  behavior (D26). `RollbackAppliedAfter`'s doc now says so, and the existing
+  test asserts the full wipe (`n == 2`) and the empty post-rollback state.
+- **P2-8 — manage semantics:** TUI and CLI both auto-adopt the baseline via
+  `Manager.CreateLoadout` (D24); the doc-02 Manage dialog fronts it.
+- **P2-19 — doc-18 dialogs:** implemented manage/apply/unmanage confirms,
+  empty-name warn, `x` = unmanage on the Game screen, and record a
+  **D-UI-15** design-log amendment blessing the letter-key map (D25). F2/F9/F10
+  remain additive aliases.
+
+## Deferred (no owner decision needed yet)
 
 | Finding | Question / recommendation |
 |---|---|
-| **P1-2** revert is global | **Scoped per-loadout** (C# `UndoService` fidelity; more journal work) vs **global with an explicit `journal revert` surface + confirmation**. Current command name implies per-loadout and should not stay as-is. Recommendation: scoped undo set, with global revert kept as an advanced verb. |
 | **P1-5 (live)** Proton probe | The code now scans maps, but the claim needs one live check with a Proton game running. Add the env-gated lane from test gap #8. Recommendation: run it on NMS during the G1 launch re-run. |
 | **P1-6 (re-run)** G1 launch evidence | The committed sessions' launch steps were 30.6 s / 19.1 s / ~5 s back-to-back — not real play sessions. Re-run G1 with the new `launch_wait_ms ≥ 60s` assertion and re-issue all three artifacts (or mark the launch half unverified). Recommendation: re-run after the next slice. |
-| **P2-4** applied-snapshot rollback | Keep the current wipe-and-reconverge (documented) or stop re-stamping untouched rows so rollback is surgical. Recommendation: document + scenario-test the current semantics for v0.1; revisit with the hashdb. |
-| **P2-8** TUI vs CLI manage | TUI manage creates the loadout without syncing; CLI auto-syncs/adopts the baseline. Recommendation: use the Manager path in both (auto-adopt), so the first run is consistent. |
 | **P2-10** palette completeness | Help/Messages/Jobs/About now appear. Screen commands and the D-UI-3 status segments are still missing; needs the doc-16 command registry. Recommendation: one registry shared by palette, hints, and keymap sheet. |
 | **P2-17** CJK/columns | `%-30.30s` counts runes; needs one cell-aware row formatter. Recommendation: do it with the Library screen, where real mod names arrive. |
-| **P2-19 (rest)** wireframe deviations | Game-screen `x` = delete loadout vs doc-18 unmanage; empty name creates a default; manage dialog missing; letter keys vs F2/F9/F10. Recommendation: implement the doc-18 dialogs where cheap, and record a design-log amendment for the letter-key map. |
 | **P2-20** G1 provenance | Gate should refuse a `dev`/dirty/≠HEAD binary and record its sha256. The Makefile now detects untracked dirt; the gate change is still open. |
 | **P2-23** G1 failure cleanup | `die` leaves `G1Probe`/managed state in the real game folder. Recommendation: best-effort `loadout reset` + `game unmanage --keep-files` on exit. |
 | **P3-1** symlinked game roots | `indexer.WalkDir` does not follow a symlinked root; `EvalSymlinks` on detected paths. |
@@ -91,10 +110,14 @@ dialog, busy guard, error reload, async About, palette windowing.
 - **`make lint`** now fails when golangci-lint is absent. That is intentional
   (the old fallback both lied and swallowed failures); CI installs it.
 
-## Next slice (after owner decisions)
+## Next slice
 
-1. Scoped revert (or the global-verb rename + confirmation) + test gap #5.
-2. G1 re-run with launch tracking; Proton exe-in-use lane.
-3. Apply/manage doc-18 dialogs + design-log amendment for letter keys.
-4. Command registry (palette/hints/keymap) + status segments.
-5. Then 2.3 jobs bridge, 2.5 Library v1, 2.6 flock/socket, 2.7 packaging.
+1. **G1 live re-run** with `launch_wait_ms ≥ 60s`; Proton exe-in-use lane
+   (test gap #8) during the same run.
+2. Command registry (palette/hints/keymap) + D-UI-3 status segments.
+3. Remaining P2s: CJK columns, gate provenance, G1 failure cleanup, toast
+   expiry, palette command completeness.
+4. Then 2.3 jobs bridge, 2.5 Library v1, 2.6 flock/socket, 2.7 packaging.
+
+Resolved 2026-10-17: global revert verb (D23), manage auto-adopt (D24),
+doc-18 dialogs + keymap amendment (D25), applied-rollback doc/test (D26).

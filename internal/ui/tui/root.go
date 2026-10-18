@@ -57,6 +57,7 @@ const (
 	pendingDeleteLoadout
 	pendingUnmanage
 	pendingApply
+	pendingManage
 )
 
 // Root is the top-level tea.Model: it owns the shell, the shared snapshot, and
@@ -67,8 +68,9 @@ type Root struct {
 	actions Actions
 	ctx     context.Context
 
-	pending   pendingKind
-	pendingID int64
+	pending        pendingKind
+	pendingID      int64
+	pendingStoreID string
 
 	// busy serializes mutating actions: a second `a`/`l` while one is in
 	// flight is ignored with a toast instead of starting a second sync over
@@ -107,13 +109,28 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		r.shell.Push(game.New(r.snap, m.InstallationID))
 		return r, nil
 	case screens.ManageGameMsg:
-		return r, r.runAction(func(ctx context.Context) (string, error) {
-			_, name, err := r.actions.Manage(ctx, m.StoreID)
-			if err != nil {
-				return "", err
-			}
-			return "✓ Managed " + name, nil
+		if !m.Supported {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelWarn, Text: m.Name + " is not supported yet",
+			})
+			return r, nil
+		}
+		r.pending, r.pendingStoreID = pendingManage, m.StoreID
+		r.shell.OpenDialog(shell.Spec{
+			Title: "Manage " + m.Name + "?",
+			Body: []string{
+				"Creates an initial loadout and indexes the game folder.",
+				m.Path,
+			},
+			Buttons: []shell.Button{
+				{ID: "cancel", Label: "Cancel"},
+				{ID: "manage", Label: "Manage", Default: true},
+			},
 		})
+		return r, nil
+	case screens.WarnMsg:
+		r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: shell.LevelWarn, Text: m.Text})
+		return r, nil
 	case screens.CreateLoadoutMsg:
 		r.pending, r.pendingID = pendingCreateLoadout, m.InstallationID
 		r.shell.OpenDialog(nameDialog("New loadout", "Create", "create"))
@@ -254,14 +271,29 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 	switch kind {
 	case pendingCreateLoadout:
 		if res.ButtonID == "create" {
+			name := strings.TrimSpace(res.Input)
+			if name == "" {
+				// doc 18: empty name → close, warn, create nothing.
+				r.shell.Bus().Publish(shell.Event{
+					Kind: "ui", Level: shell.LevelWarn, Text: "Loadout name empty — nothing created",
+				})
+				return nil
+			}
 			return r.runAction(func(ctx context.Context) (string, error) {
-				return r.actions.CreateLoadout(ctx, id, res.Input)
+				return r.actions.CreateLoadout(ctx, id, name)
 			})
 		}
 	case pendingCloneLoadout:
 		if res.ButtonID == "clone" {
+			name := strings.TrimSpace(res.Input)
+			if name == "" {
+				r.shell.Bus().Publish(shell.Event{
+					Kind: "ui", Level: shell.LevelWarn, Text: "Loadout name empty — nothing created",
+				})
+				return nil
+			}
 			return r.runAction(func(ctx context.Context) (string, error) {
-				return r.actions.CloneLoadout(ctx, id, res.Input)
+				return r.actions.CloneLoadout(ctx, id, name)
 			})
 		}
 	case pendingDeleteLoadout:
@@ -283,6 +315,21 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 		case "apply":
 			return r.runAction(func(ctx context.Context) (string, error) {
 				return r.actions.Apply(ctx, id)
+			})
+		}
+	case pendingManage:
+		if res.ButtonID == "manage" {
+			storeID := r.pendingStoreID
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelInfo,
+				Text: "managing … the first sync may take a while",
+			})
+			return r.runAction(func(ctx context.Context) (string, error) {
+				_, name, err := r.actions.Manage(ctx, storeID)
+				if err != nil {
+					return "", err
+				}
+				return "✓ Managed " + name + " — initial loadout applied", nil
 			})
 		}
 	}
@@ -346,7 +393,7 @@ func (r *Root) screen(id string) (shell.Screen, bool) {
 func nameDialog(title, actionLabel, actionID string) shell.Spec {
 	return shell.Spec{
 		Title: title,
-		Body:  []string{"Leave the name empty to use the default."},
+		Body:  []string{"A fresh loadout starts empty; install mods from the Library afterwards."},
 		Input: &shell.InputField{Label: "Name"},
 		Buttons: []shell.Button{
 			{ID: "cancel", Label: "Cancel"},
