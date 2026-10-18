@@ -37,7 +37,10 @@ func launchFixture(t *testing.T) (*Services, string, int64) {
 	}
 	t.Cleanup(func() { _ = a.Close() })
 
-	svc := NewServices(a)
+	svc, err := NewServices(a)
+	if err != nil {
+		t.Fatalf("NewServices: %v", err)
+	}
 	gameDir := filepath.Join(root, "game")
 	if err := os.MkdirAll(gameDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -257,7 +260,10 @@ func TestDryRunEnvSeam(t *testing.T) {
 	ctx := context.Background()
 	svc, _, instID := launchFixture(t)
 	t.Setenv(EnvLaunchDryRun, "1")
-	svcDry := NewServices(svc.app) // picks up the env seam
+	svcDry, err := NewServices(svc.app) // picks up the env seam
+	if err != nil {
+		t.Fatalf("NewServices dry: %v", err)
+	}
 	l, _ := svcDry.Loadouts.Create(ctx, instID, "")
 	rep, err := svcDry.LaunchInstallation(ctx, instID, l.ID, nil)
 	if err != nil {

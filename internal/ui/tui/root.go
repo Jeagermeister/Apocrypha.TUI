@@ -20,6 +20,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/games"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/home"
+	libraryui "github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/mods"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 )
@@ -86,6 +87,9 @@ const (
 	pendingUnmanage
 	pendingApply
 	pendingManage
+	pendingAddLibrary
+	pendingInstallLibrary
+	pendingDeleteLibrary
 )
 
 // Root is the top-level tea.Model: it owns the shell, the shared snapshot, and
@@ -96,9 +100,15 @@ type Root struct {
 	actions Actions
 	ctx     context.Context
 
-	pending        pendingKind
-	pendingID      int64
-	pendingStoreID string
+	pending          pendingKind
+	pendingID        int64
+	pendingLoadoutID int64
+	pendingStoreID   string
+	pendingName      string
+
+	// lastLoadoutID is the user's most recently opened loadout — the
+	// library screen's install context (wireframe 06's "loadout context").
+	lastLoadoutID int64
 
 	// busy serializes mutating actions: a second `a`/`l` while one is in
 	// flight is ignored with a toast instead of starting a second sync over
@@ -207,7 +217,64 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			"Unmanage", "unmanage"))
 		return r, nil
 	case screens.OpenLoadoutMsg:
+		r.lastLoadoutID = m.LoadoutID
 		r.shell.Push(mods.New(r.snap, m.LoadoutID))
+		return r, nil
+	case screens.AddLibraryItemMsg:
+		r.pending = pendingAddLibrary
+		r.shell.OpenDialog(shell.Spec{
+			Title: "Add library item",
+			Body: []string{
+				"Paste the path to a mod archive or loose file.",
+				"Archives are detected by content; nested archives are expanded.",
+			},
+			Input: &shell.InputField{Label: "Path"},
+			Buttons: []shell.Button{
+				{ID: "cancel", Label: "Cancel"},
+				{ID: "add", Label: "Add", Default: true},
+			},
+		})
+		return r, nil
+	case screens.InstallLibraryItemMsg:
+		l, ok := r.installTarget()
+		if !ok {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelWarn,
+				Text: "No loadout context — open a loadout first",
+			})
+			return r, nil
+		}
+		r.pending, r.pendingID = pendingInstallLibrary, m.ItemID
+		r.pendingLoadoutID, r.pendingName = l.ID, m.Name
+		r.shell.OpenDialog(shell.Spec{
+			Title: "Install " + m.Name + "?",
+			Body: []string{
+				fmt.Sprintf("Install into %q?", l.Name),
+				"The mod is added to the loadout; apply it from the Mods screen when ready.",
+			},
+			Buttons: []shell.Button{
+				{ID: "cancel", Label: "Cancel", Default: true},
+				{ID: "install", Label: "Install"},
+			},
+		})
+		return r, nil
+	case screens.DeleteLibraryItemMsg:
+		body := []string{fmt.Sprintf("Delete %q?", m.Name)}
+		if m.InstalledIn > 0 {
+			body = append(body, fmt.Sprintf("It is used by %d loadout(s); those linked items are removed first.", m.InstalledIn))
+			for _, u := range m.Usages {
+				body = append(body, "  · "+u)
+			}
+		} else {
+			body = append(body, "It is not installed in any loadout.")
+		}
+		body = append(body, "CAS blobs are reclaimed by garbage collection.")
+		r.pending, r.pendingID, r.pendingName = pendingDeleteLibrary, m.ItemID, m.Name
+		r.shell.OpenDialog(shell.Spec{
+			Title:   "Delete library item?",
+			Body:    body,
+			Buttons: []shell.Button{{ID: "cancel", Label: "Cancel", Default: true}, {ID: "delete", Label: "Delete", Danger: true}},
+		})
 		return r, nil
 	case screens.ToggleItemMsg:
 		verb := "Enabled"
@@ -538,6 +605,34 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 				return r.actions.Apply(ctx, id)
 			})
 		}
+	case pendingAddLibrary:
+		if res.ButtonID == "add" {
+			path := strings.TrimSpace(res.Input)
+			if path == "" {
+				r.shell.Bus().Publish(shell.Event{
+					Kind: "ui", Level: shell.LevelWarn, Text: "Path empty — nothing added",
+				})
+				return nil
+			}
+			return r.runAction(jobSpec{kind: "install", label: "Add library item", pausable: true}, func(ctx context.Context) (string, error) {
+				return r.actions.AddLibraryFile(ctx, path)
+			})
+		}
+	case pendingInstallLibrary:
+		if res.ButtonID == "install" {
+			loadoutID := r.pendingLoadoutID
+			name := r.pendingName
+			return r.runAction(jobSpec{kind: "install", label: "Install " + name}, func(ctx context.Context) (string, error) {
+				return r.actions.InstallLibraryItem(ctx, loadoutID, id)
+			})
+		}
+	case pendingDeleteLibrary:
+		if res.ButtonID == "delete" {
+			name := r.pendingName
+			return r.runAction(jobSpec{kind: "install", label: "Delete " + name}, func(ctx context.Context) (string, error) {
+				return r.actions.DeleteLibraryItems(ctx, []int64{id})
+			})
+		}
 	case pendingManage:
 		if res.ButtonID == "manage" {
 			storeID := r.pendingStoreID
@@ -586,6 +681,31 @@ func (r *Root) loadoutByID(id int64) (screens.LoadoutSummary, bool) {
 	return screens.LoadoutSummary{}, false
 }
 
+// installTarget resolves the library screen's install context: the most
+// recently opened loadout, else the first active loadout, else the first
+// loadout. The wireframe's "No loadout context" toast remains for an empty
+// world.
+func (r *Root) installTarget() (screens.LoadoutSummary, bool) {
+	if r.lastLoadoutID != 0 {
+		if l, ok := r.loadoutByID(r.lastLoadoutID); ok {
+			return l, true
+		}
+	}
+	for _, g := range r.snap.Managed {
+		for _, l := range g.LoadoutList {
+			if l.Active {
+				return l, true
+			}
+		}
+	}
+	for _, g := range r.snap.Managed {
+		if len(g.LoadoutList) > 0 {
+			return g.LoadoutList[0], true
+		}
+	}
+	return screens.LoadoutSummary{}, false
+}
+
 // reloadCmd re-reads the world off the event loop. LoadSnapshot runs a
 // per-loadout disk diff, so doing it inline froze the UI on every toggle
 // (P1-9).
@@ -607,6 +727,8 @@ func (r *Root) screen(id string) (shell.Screen, bool) {
 		return home.New(r.snap), true
 	case "games":
 		return games.New(r.snap), true
+	case "library":
+		return libraryui.New(r.snap), true
 	}
 	return nil, false
 }

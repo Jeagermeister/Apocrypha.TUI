@@ -35,7 +35,10 @@ func runTUI(ctx context.Context, inst *instance.Instance, initial []string) erro
 	if err := game.NewRepo(a.DB.SQL()).SeedGames(ctx); err != nil {
 		return err
 	}
-	svc := app.NewServices(a)
+	svc, err := app.NewServices(a)
+	if err != nil {
+		return err
+	}
 	actions := tui.NewActions(svc)
 	snap := actions.Snapshot(ctx)
 

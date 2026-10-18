@@ -66,6 +66,34 @@ type Game struct {
 	// PrimaryFile is the launch target inside the game directory
 	// (spec: GetPrimaryFile — SkyrimSE.cs:73-86, Fallout4.cs:107).
 	PrimaryFile string
+	// InstallTargets are the declarative folder targets the generic
+	// pattern-match installer consumes (spec: Sdk/Games/InstallFolderTarget.cs
+	// + Games.Generic/Installers/GenericPatternMatchInstaller.cs). Empty means
+	// the game needs a game-specific installer that has not landed yet; the
+	// install chain then reports "no installer supports this item".
+	InstallTargets []InstallTarget
+}
+
+// InstallTarget is the Go form of the C# InstallFolderTarget: where simple
+// archives land and how their folder/file names are recognized.
+type InstallTarget struct {
+	// Destination is the game-root-relative destination folder
+	// (DestinationGamePath).
+	Destination string
+	// KnownSourceFolderNames are archive folder paths that map directly to
+	// Destination (e.g. "Data", "GAMEDATA/MODS"). Matching is by normalized
+	// path suffix so a wrapper folder around the mod still resolves.
+	KnownSourceFolderNames []string
+	// Names are first-level subfolder names under Destination used to
+	// recognize a mod root (e.g. "Textures", "Meshes").
+	Names []string
+	// KnownValidFileExtensions are file extensions that identify a direct
+	// child of Destination (e.g. ".esp", ".pak").
+	KnownValidFileExtensions []string
+	// SubPathsToDiscard are target-relative paths dropped on install.
+	SubPathsToDiscard []string
+	// FileExtensionsToDiscard are extensions dropped on install.
+	FileExtensionsToDiscard []string
 }
 
 // Installation is one detected install of a game on disk (GameLocatorResult
@@ -123,20 +151,22 @@ type Installation struct {
 // missing file ⇒ not in use).
 var registry = []Game{
 	{
-		ID:          "CreationEngine.SkyrimSE", // spec: SkyrimSE.cs:30
-		DisplayName: "Skyrim Special Edition",  // spec: SkyrimSE.cs:31
-		NexusGameID: 1704,                      // spec: SkyrimSE.cs:32
-		Module:      ModuleBethesda,
-		SteamAppIDs: []int{489830}, // spec: SkyrimSE.cs:36
-		PrimaryFile: "SkyrimSE.exe",
+		ID:             "CreationEngine.SkyrimSE", // spec: SkyrimSE.cs:30
+		DisplayName:    "Skyrim Special Edition",  // spec: SkyrimSE.cs:31
+		NexusGameID:    1704,                      // spec: SkyrimSE.cs:32
+		Module:         ModuleBethesda,
+		SteamAppIDs:    []int{489830}, // spec: SkyrimSE.cs:36
+		PrimaryFile:    "SkyrimSE.exe",
+		InstallTargets: []InstallTarget{bethesdaDataTarget()},
 	},
 	{
-		ID:          "CreationEngine.Fallout4", // spec: Fallout4.cs:30
-		DisplayName: "Fallout 4",               // spec: Fallout4.cs:31
-		NexusGameID: 1151,                      // spec: Fallout4.cs:32
-		Module:      ModuleBethesda,
-		SteamAppIDs: []int{377160},  // spec: Fallout4.cs:36
-		PrimaryFile: "Fallout4.exe", // spec: Fallout4.cs:107
+		ID:             "CreationEngine.Fallout4", // spec: Fallout4.cs:30
+		DisplayName:    "Fallout 4",               // spec: Fallout4.cs:31
+		NexusGameID:    1151,                      // spec: Fallout4.cs:32
+		Module:         ModuleBethesda,
+		SteamAppIDs:    []int{377160},  // spec: Fallout4.cs:36
+		PrimaryFile:    "Fallout4.exe", // spec: Fallout4.cs:107
+		InstallTargets: []InstallTarget{bethesdaDataTarget()},
 	},
 	{
 		// D17: REDengine 4. Future module work: REDmod load-order variety
@@ -150,6 +180,11 @@ var registry = []Game{
 		Module:      ModuleGeneric,
 		SteamAppIDs: []int{1091500},
 		PrimaryFile: "bin/x64/Cyberpunk2077.exe", // verify against install (D17 note)
+		InstallTargets: []InstallTarget{{
+			Destination:              "archive/pc/mod",
+			KnownSourceFolderNames:   []string{"archive/pc/mod"},
+			KnownValidFileExtensions: []string{".archive"},
+		}},
 	},
 	{
 		// D17: Hello Games proprietary engine. Future module work: the
@@ -163,6 +198,14 @@ var registry = []Game{
 		Module:      ModuleGeneric,
 		SteamAppIDs: []int{275850},
 		PrimaryFile: "Binaries/NMS.exe", // exe lives in Binaries/ (verify per D17 note)
+		// NMS post-5.50 loose-file convention: only GAMEDATA/MODS is live; the
+		// root MODS/ and GAMEDATA/PCBANKS/MODS/ folders are deprecated traps
+		// (nexusmods.com/nomanssky/articles/120).
+		InstallTargets: []InstallTarget{{
+			Destination:              "GAMEDATA/MODS",
+			KnownSourceFolderNames:   []string{"GAMEDATA/MODS", "MODS"},
+			KnownValidFileExtensions: []string{".pak"},
+		}},
 	},
 	{
 		// D17: TaleWorlds native engine, .NET-based; BLSE extends modding.
@@ -190,7 +233,32 @@ var registry = []Game{
 		Module:      ModuleBepInEx,
 		SteamAppIDs: []int{264710},
 		PrimaryFile: "Subnautica.exe", // verify per D17 note
+		// BepInEx plugins; the BepInEx pack itself and r2modman routing land
+		// with the data-driven BepInEx module (Phase 3).
+		InstallTargets: []InstallTarget{{
+			Destination:              "BepInEx/plugins",
+			KnownSourceFolderNames:   []string{"BepInEx/plugins", "plugins"},
+			KnownValidFileExtensions: []string{".dll"},
+		}},
 	},
+}
+
+// bethesdaDataTarget is the CreationEngine "Data" target shared by Skyrim SE
+// and Fallout 4. The C# modules install FOMOD first and then a StopPattern
+// installer; wave 1 has no FOMOD engine yet, so the generic target covers
+// archives already rooted at Data/ or at a known Data subfolder.
+func bethesdaDataTarget() InstallTarget {
+	return InstallTarget{
+		Destination:            "Data",
+		KnownSourceFolderNames: []string{"Data"},
+		Names: []string{
+			"Textures", "Meshes", "Interface", "Sound", "Scripts", "Shaders",
+			"SKSE", "Seq", "Music", "Video", "Vis", "LODSettings", "MCM",
+			"CalienteTools", "Tools", "Source", "Strings", "Programs", "Materials",
+		},
+		KnownValidFileExtensions: []string{".esp", ".esm", ".esl", ".bsa", ".ba2", ".ini"},
+		SubPathsToDiscard:        []string{"fomod", "Fomod", "__MACOSX"},
+	}
 }
 
 // Registry returns the supported-game definitions (copy-safe: callers must not
@@ -200,11 +268,23 @@ func Registry() []Game {
 	out := make([]Game, len(registry))
 	copy(out, registry)
 	for i := range out {
-		// deep-copy the mutable slice field so callers cannot alias into the
+		// deep-copy the mutable slice fields so callers cannot alias into the
 		// package-level registry
 		ids := make([]int, len(out[i].SteamAppIDs))
 		copy(ids, out[i].SteamAppIDs)
 		out[i].SteamAppIDs = ids
+		targets := make([]InstallTarget, len(out[i].InstallTargets))
+		for j, t := range out[i].InstallTargets {
+			targets[j] = InstallTarget{
+				Destination:              t.Destination,
+				KnownSourceFolderNames:   append([]string(nil), t.KnownSourceFolderNames...),
+				Names:                    append([]string(nil), t.Names...),
+				KnownValidFileExtensions: append([]string(nil), t.KnownValidFileExtensions...),
+				SubPathsToDiscard:        append([]string(nil), t.SubPathsToDiscard...),
+				FileExtensionsToDiscard:  append([]string(nil), t.FileExtensionsToDiscard...),
+			}
+		}
+		out[i].InstallTargets = targets
 	}
 	return out
 }

@@ -346,8 +346,24 @@ func (s *Store) ReleaseRef(ctx context.Context, h Hash, kind, refID string) (boo
 // bulk UnManage retraction of GameBackedUpFile pins (LoadoutManager.cs
 // :355-364). Returns the number of rows removed.
 func (s *Store) ReleaseAllRefs(ctx context.Context, kind, refID string) (int64, error) {
-	res, err := s.db.ExecContext(ctx,
-		`DELETE FROM cas_refs WHERE kind = ? AND ref_id = ?`, kind, refID)
+	return s.ReleaseAllRefsTx(ctx, nil, kind, refID)
+}
+
+// ReleaseAllRefsTx is ReleaseAllRefs inside a caller-owned transaction, so a
+// library delete can drop its rows and pins atomically (same discipline as
+// AddRefTx).
+func (s *Store) ReleaseAllRefsTx(ctx context.Context, tx *sql.Tx, kind, refID string) (int64, error) {
+	var (
+		res sql.Result
+		err error
+	)
+	if tx != nil {
+		res, err = tx.ExecContext(ctx,
+			`DELETE FROM cas_refs WHERE kind = ? AND ref_id = ?`, kind, refID)
+	} else {
+		res, err = s.db.ExecContext(ctx,
+			`DELETE FROM cas_refs WHERE kind = ? AND ref_id = ?`, kind, refID)
+	}
 	if err != nil {
 		return 0, fmt.Errorf("cas: release all refs: %w", err)
 	}

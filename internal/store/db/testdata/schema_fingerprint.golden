@@ -16,6 +16,10 @@ index items_group (on items): CREATE INDEX items_group ON items (group_id)
 index items_loadout (on items): CREATE INDEX items_loadout ON items (loadout_id)
 table journal (on journal): CREATE TABLE journal ( revision_id INTEGER NOT NULL REFERENCES revisions(id), seq INTEGER NOT NULL, op TEXT NOT NULL CHECK (op IN ('put', 'del')), entity TEXT NOT NULL, entity_id TEXT NOT NULL, before_json TEXT, -- NULL ⇒ did not exist before after_json TEXT, -- NULL ⇒ does not exist after PRIMARY KEY (revision_id, seq) )
 index journal_entity (on journal): CREATE INDEX journal_entity ON journal (entity, entity_id)
+table library_files (on library_files): CREATE TABLE library_files ( id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES library_items(id) ON DELETE CASCADE, parent_id INTEGER REFERENCES library_files(id) ON DELETE CASCADE, -- NULL = top file path TEXT NOT NULL, -- slash-relative from the item root sha256 TEXT NOT NULL, size INTEGER NOT NULL, is_archive INTEGER NOT NULL DEFAULT 0, UNIQUE (item_id, path) )
+index library_files_item (on library_files): CREATE INDEX library_files_item ON library_files (item_id)
+index library_files_parent (on library_files): CREATE INDEX library_files_parent ON library_files (parent_id)
+table library_items (on library_items): CREATE TABLE library_items ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, version TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'local', -- local | nexus | thunderstore | modio original_path TEXT NOT NULL DEFAULT '', -- source path for local adds sha256 TEXT NOT NULL, -- top-level blob (D6 lowercase hex) size INTEGER NOT NULL, is_archive INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL -- RFC 3339 UTC )
 table loadouts (on loadouts): CREATE TABLE loadouts ( id INTEGER PRIMARY KEY AUTOINCREMENT, installation_id INTEGER NOT NULL REFERENCES installations(id), name TEXT NOT NULL, short_name TEXT NOT NULL DEFAULT '-', -- Loadout.cs:28 default "-" kind TEXT NOT NULL DEFAULT 'default', locator_json TEXT NOT NULL DEFAULT '[]', game_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, -- RFC 3339 UTC last_applied_at TEXT NOT NULL DEFAULT '' -- '' = never applied (Loadout.cs:64-68 optional) )
 index loadouts_installation (on loadouts): CREATE INDEX loadouts_installation ON loadouts (installation_id)
 table revisions (on revisions): CREATE TABLE revisions ( id INTEGER PRIMARY KEY, label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL -- RFC 3339 UTC )
@@ -28,6 +32,7 @@ index sqlite_autoindex_game_files_1 (on game_files):
 index sqlite_autoindex_games_1 (on games): 
 index sqlite_autoindex_installations_1 (on installations): 
 index sqlite_autoindex_journal_1 (on journal): 
+index sqlite_autoindex_library_files_1 (on library_files): 
 index sqlite_autoindex_schema_migrations_1 (on schema_migrations): 
 index sqlite_autoindex_sort_orders_1 (on sort_orders): 
 table sqlite_sequence (on sqlite_sequence): CREATE TABLE sqlite_sequence(name,seq)

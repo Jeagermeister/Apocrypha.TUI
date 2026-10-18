@@ -73,7 +73,10 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 
 	// managed state (Phase 1.6): installations, their loadouts and sync
 	// markers
-	svc := app.NewServices(a)
+	svc, err := app.NewServices(a)
+	if err != nil {
+		return err
+	}
 	insts, err := svc.Games.List(ctx)
 	if err != nil {
 		return err

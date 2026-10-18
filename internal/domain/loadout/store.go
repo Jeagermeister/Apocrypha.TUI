@@ -42,6 +42,13 @@ func NewStore(db *sql.DB, j *journal.Journal) *Store {
 // renderers); mutations must go through Store methods.
 func (s *Store) DB() *sql.DB { return s.db }
 
+// Revise runs fn inside one journal revision. It is the composition seam for
+// installer chains, which need several Store Tx helpers under one revision
+// with savepoints (installer.Install).
+func (s *Store) Revise(ctx context.Context, label string, fn func(*journal.Tx) error) (int64, error) {
+	return s.j.Revise(ctx, label, fn)
+}
+
 // nextID allocates the next entity id inside a revision. It respects BOTH
 // the live rows and sqlite_sequence (AUTOINCREMENT high-water mark) so ids
 // are never reused by new entities — journal history binds images to ids,
