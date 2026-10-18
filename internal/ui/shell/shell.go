@@ -51,6 +51,10 @@ type Shell struct {
 
 	theme *theme.Theme
 
+	// sidebar is the ctrl+B override; it starts enabled for shapes A/C and
+	// off for shape B, then toggles independently of the configured shape.
+	sidebar bool
+
 	build       BuildInfo
 	checkUpdate func() (string, error)
 	openJobs    func() Overlay
@@ -90,6 +94,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		jobCount:    opts.JobCount,
 		width:       80,
 		height:      24,
+		sidebar:     th.Shape != theme.ShapeB,
 	}
 	applyScreenTheme(root, th)
 	// The global command surface is always reachable from the palette
@@ -309,7 +314,10 @@ func (s *Shell) do(action string) tea.Cmd {
 	case ActionPalette:
 		s.overlay.Open(NewPalette(s.commands))
 	case ActionSidebar:
-		// reserved for the D-UI-5 shape-C sidebar (2.4)
+		s.sidebar = !s.sidebar
+		if s.sidebar && s.width < 110 {
+			s.bus.Publish(Event{Kind: "ui", Level: LevelWarn, Text: "sidebar needs at least 110 columns"})
+		}
 	case ActionAbout:
 		s.overlay.Open(NewAbout(s.build, s.checkUpdate))
 	case ActionLibrary:
@@ -431,17 +439,17 @@ func (s *Shell) Frame() string {
 // shapes A/C gain a 24-column navigation panel at ≥110 cols and collapse below
 // that width. The rail is visual navigation; the keymap remains authoritative.
 func (s *Shell) layoutBody(w, h int) string {
-	if s.theme.Shape == theme.ShapeB || w < 110 || w-26 < 60 {
+	if !s.sidebar || w < 110 || w-26 < 60 {
 		return s.bodyRegion(w, h)
 	}
 	railW := 24
 	contentW := w - railW - 2
-	rail := s.sidebar(railW, h)
+	rail := s.sidebarView(railW, h)
 	content := s.bodyRegion(contentW, h)
 	return joinColumns(rail, content, railW, 2)
 }
 
-func (s *Shell) sidebar(width, height int) string {
+func (s *Shell) sidebarView(width, height int) string {
 	th := s.theme
 	inner := width - 4
 	if inner < 8 {

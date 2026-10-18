@@ -380,7 +380,8 @@ func containsFold(list []string, want string) bool {
 // ChainOptions configures optional installers. Fomod is nil unless the caller
 // has a CAS-backed config reader and wants FOMOD support in the chain.
 type ChainOptions struct {
-	Fomod *Fomod
+	Fomod   *Fomod
+	BepInEx *BepInExLoader
 }
 
 // ChainForGame builds the installer chain from the registry targets. FOMOD is
@@ -391,8 +392,13 @@ func ChainForGame(g *game.Game, opts ...ChainOptions) []Installer {
 		return nil
 	}
 	var chain []Installer
-	if len(opts) > 0 && opts[0].Fomod != nil {
-		chain = append(chain, opts[0].Fomod)
+	if len(opts) > 0 {
+		if opts[0].Fomod != nil {
+			chain = append(chain, opts[0].Fomod)
+		}
+		if opts[0].BepInEx != nil {
+			chain = append(chain, opts[0].BepInEx)
+		}
 	}
 	return append(chain, &Generic{Targets: g.InstallTargets})
 }

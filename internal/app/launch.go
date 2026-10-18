@@ -35,6 +35,9 @@ type LaunchReport struct {
 	AppID          int
 	PreSync        *executor.Report
 	PostSync       *executor.Report
+	// Notes are non-fatal launch preparation messages (e.g. enabling the
+	// BepInEx winhttp override in a Proton prefix).
+	Notes []string
 	// LaunchWait is the wall time spent in the launch call. It is the G1
 	// gate's evidence that the run actually blocked on a game session
 	// instead of returning after a transient Steam helper (P1-6).
@@ -58,7 +61,7 @@ type LaunchReport struct {
 // loadout the launch refuses (there is nothing to apply and no context to
 // ingest into).
 func (s *Services) LaunchInstallation(ctx context.Context, installationID, loadoutID int64, args []string) (*LaunchReport, error) {
-	inst, _, err := s.installationGame(ctx, installationID)
+	inst, g, err := s.installationGame(ctx, installationID)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +94,17 @@ func (s *Services) LaunchInstallation(ctx context.Context, installationID, loado
 	rep.PreSync, err = s.SyncLoadout(ctx, loadoutID)
 	if err != nil {
 		return rep, fmt.Errorf("app: launch: pre-run sync: %w", err)
+	}
+	// BepInEx's winhttp proxy is a local DLL; Wine/Proton only prefers it with
+	// an explicit override. Set it in the game's prefix before the launch.
+	if g != nil && g.Module == game.ModuleBepInEx && inst.ProtonPrefix != "" {
+		changed, overrideErr := linux.EnsureWinhttpOverride(inst.ProtonPrefix)
+		switch {
+		case overrideErr != nil:
+			rep.Notes = append(rep.Notes, "BepInEx winhttp override not set: "+overrideErr.Error())
+		case changed:
+			rep.Notes = append(rep.Notes, "enabled winhttp DLL override for BepInEx")
+		}
 	}
 	start := time.Now()
 	if err := s.Launch(ctx, appID, args); err != nil {

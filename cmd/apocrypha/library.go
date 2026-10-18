@@ -27,7 +27,7 @@ func newLibraryCmd() *cobra.Command {
 	}
 	cmd.AddCommand(
 		newLibraryAddCmd(), newLibraryListCmd(), newLibraryShowCmd(),
-		newLibraryInstallCmd(), newLibraryDeleteCmd(), newLibraryUpdatesCmd(), newLibraryUpdateCmd(),
+		newLibraryInstallCmd(), newLibraryReinstallCmd(), newLibraryDeleteCmd(), newLibraryUpdatesCmd(), newLibraryUpdateCmd(),
 	)
 	return cmd
 }
@@ -251,6 +251,58 @@ func newLibraryInstallCmd() *cobra.Command {
 	cmd.Flags().StringVar(&loadoutRef, "loadout", "", "loadout id or name (required)")
 	cmd.Flags().StringVar(&gameRef, "game", "", "installation id or steam appid (required for name refs)")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply (sync) the loadout after installing")
+	return cmd
+}
+
+func newLibraryReinstallCmd() *cobra.Command {
+	var gameRef, loadoutRef string
+	var apply bool
+	cmd := &cobra.Command{
+		Use:   "reinstall <item-id> --loadout <loadout>",
+		Short: "Replace an item's existing install group with a fresh install",
+		Long: "Removes the item's linked group(s) in one loadout, then runs the installer\n" +
+			"chain again. Useful after an installer-routing fix (for example a BepInEx\n" +
+			"loader pack that must live at the game root).",
+		Args: cobra.ExactArgs(1),
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
+			id, err := parseID(args[0])
+			if err != nil {
+				return err
+			}
+			if loadoutRef == "" {
+				return fmt.Errorf("reinstall needs --loadout <id|name> (with --game for name refs)")
+			}
+			l, err := resolveLoadout(ctx, svc, gameRef, loadoutRef)
+			if err != nil {
+				return err
+			}
+			res, err := svc.ReinstallLibraryItem(ctx, l.ID, id)
+			if err != nil {
+				return err
+			}
+			text := fmt.Sprintf("reinstalled library item %d into loadout %d (group %d, installer %s)",
+				id, l.ID, res.GroupID, res.Installer)
+			if apply {
+				rep, err := svc.SyncLoadout(ctx, l.ID)
+				if err != nil {
+					return err
+				}
+				text += fmt.Sprintf("; applied — %d extracted, %d deleted, %d ingested, %d backed up",
+					rep.Extracted, rep.Deleted, rep.Ingested, rep.BackedUp)
+			}
+			if jsonOutput {
+				return renderJSON(out, map[string]any{
+					"item_id": id, "loadout_id": l.ID, "group_id": res.GroupID,
+					"installer": res.Installer, "applied": apply,
+				})
+			}
+			fmt.Fprintln(out, text)
+			return nil
+		}),
+	}
+	cmd.Flags().StringVar(&loadoutRef, "loadout", "", "loadout id or name (required)")
+	cmd.Flags().StringVar(&gameRef, "game", "", "installation id or steam appid (required for name refs)")
+	cmd.Flags().BoolVar(&apply, "apply", false, "apply (sync) the loadout after reinstalling")
 	return cmd
 }
 

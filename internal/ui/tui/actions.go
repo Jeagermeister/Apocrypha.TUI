@@ -326,5 +326,9 @@ func (a serviceActions) Launch(ctx context.Context, installationID, loadoutID in
 	if rep.PostSync != nil {
 		ingested = rep.PostSync.Ingested
 	}
-	return fmt.Sprintf("✓ Game exited — %d file(s) ingested after play", ingested), nil
+	text := fmt.Sprintf("✓ Game exited — %d file(s) ingested after play", ingested)
+	if len(rep.Notes) > 0 {
+		text += " · " + rep.Notes[0]
+	}
+	return text, nil
 }

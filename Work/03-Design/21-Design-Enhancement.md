@@ -120,7 +120,8 @@
 - [x] **2.8.4 Shape-C sidebar** and responsive rules. **DONE 2026-10-18:** with
   `layout_shape = "C"` (or `A`) the shell renders a 24-column `NAVIGATION` rail
   at ≥110 columns, highlights the active screen, and insets the content; it
-  collapses automatically below 110. Shape B stays edge-to-edge.
+  collapses automatically below 110. Shape B starts edge-to-edge; **ctrl+B**
+  toggles the rail on any shape at ≥110 columns (with a warning below it).
 - [x] **2.8.5 Accessibility/fallback + golden frames + docs**. **DONE
   2026-10-18:** `NO_COLOR` suppresses color/paint while borders, CAPS, glyphs and
   reverse selection remain; auto-detection selects truecolor, ANSI-256, ANSI-16
