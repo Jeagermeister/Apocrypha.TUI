@@ -53,3 +53,21 @@ type OpenGameMsg struct{ InstallationID int64 }
 
 // ManageGameMsg promotes a detected installation and creates its first loadout.
 type ManageGameMsg struct{ StoreID string }
+
+// CreateLoadoutMsg opens the new-loadout dialog for an installation.
+type CreateLoadoutMsg struct{ InstallationID int64 }
+
+// CloneLoadoutMsg opens the clone dialog for a loadout.
+type CloneLoadoutMsg struct{ LoadoutID int64 }
+
+// DeleteLoadoutMsg opens the delete confirm for a loadout.
+type DeleteLoadoutMsg struct {
+	LoadoutID int64
+	Name      string
+}
+
+// UnmanageGameMsg opens the unmanage confirm for a managed installation.
+type UnmanageGameMsg struct {
+	InstallationID int64
+	Name           string
+}

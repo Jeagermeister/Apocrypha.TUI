@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 )
@@ -21,6 +22,14 @@ type Actions interface {
 	Snapshot(ctx context.Context) screens.Snapshot
 	// Manage promotes a detected installation and creates its first loadout.
 	Manage(ctx context.Context, storeID string) (installationID int64, name string, err error)
+	// CreateLoadout creates a loadout on an installation (empty name = default).
+	CreateLoadout(ctx context.Context, installationID int64, name string) (string, error)
+	// CloneLoadout clones a loadout (empty name = default).
+	CloneLoadout(ctx context.Context, loadoutID int64, name string) (string, error)
+	// DeleteLoadout deletes a loadout, deactivating it first when applied.
+	DeleteLoadout(ctx context.Context, loadoutID int64) (string, error)
+	// Unmanage stops managing an installation, leaving the game folder alone.
+	Unmanage(ctx context.Context, installationID int64) (string, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -56,4 +65,43 @@ func (a serviceActions) Manage(ctx context.Context, storeID string) (int64, stri
 		return id, in.Name, nil
 	}
 	return 0, "", fmt.Errorf("no detected installation with store id %s", storeID)
+}
+
+func (a serviceActions) CreateLoadout(ctx context.Context, installationID int64, name string) (string, error) {
+	l, err := a.svc.Loadouts.Create(ctx, installationID, name)
+	if err != nil {
+		return "", err
+	}
+	return "✓ Created loadout " + l.Name, nil
+}
+
+func (a serviceActions) CloneLoadout(ctx context.Context, loadoutID int64, name string) (string, error) {
+	l, err := a.svc.Loadouts.Clone(ctx, loadoutID, name)
+	if err != nil {
+		return "", err
+	}
+	return "✓ Cloned to " + l.Name, nil
+}
+
+func (a serviceActions) DeleteLoadout(ctx context.Context, loadoutID int64) (string, error) {
+	name := fmt.Sprintf("loadout %d", loadoutID)
+	if l, ok, err := a.svc.Loadouts.Get(ctx, loadoutID); err == nil && ok {
+		name = l.Name
+	}
+	if err := a.svc.Manager.DeleteLoadout(ctx, loadoutID, loadout.GcDoNotRun, true); err != nil {
+		return "", err
+	}
+	return "✓ Deleted loadout " + name, nil
+}
+
+func (a serviceActions) Unmanage(ctx context.Context, installationID int64) (string, error) {
+	name := fmt.Sprintf("installation %d", installationID)
+	if rec, ok, err := a.svc.Games.Get(ctx, installationID); err == nil && ok {
+		name = rec.Name
+	}
+	// cleanGameFolder=false is the design's contract: game files are NOT touched.
+	if err := a.svc.Manager.Unmanage(ctx, installationID, loadout.GcDoNotRun, false); err != nil {
+		return "", err
+	}
+	return "✓ Unmanaged " + name, nil
 }

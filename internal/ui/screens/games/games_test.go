@@ -79,3 +79,21 @@ func TestGamesCursorManageAndOpen(t *testing.T) {
 		t.Fatalf("enter produced %#v, want OpenGameMsg{7}", msg)
 	}
 }
+
+func TestGamesUnmanageIntent(t *testing.T) {
+	snap := screens.Snapshot{
+		Managed: []screens.ManagedGame{{ID: 7, Name: "Subnautica", StoreID: "264710", Path: "/x"}},
+		Detected: []screens.DetectedGame{{
+			Name: "Subnautica", StoreID: "264710", Path: "/x", Supported: true, Managed: true, ID: 7,
+		}},
+	}
+	s := New(&snap)
+	s.Body(120, 20)
+	_, cmd := s.Update(tea.KeyPressMsg{Text: "x", Code: 'x'})
+	if cmd == nil {
+		t.Fatal("x returned no command")
+	}
+	if msg, ok := cmd().(screens.UnmanageGameMsg); !ok || msg.InstallationID != 7 {
+		t.Fatalf("x produced %#v, want UnmanageGameMsg{7}", cmd())
+	}
+}

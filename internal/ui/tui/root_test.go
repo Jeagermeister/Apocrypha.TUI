@@ -30,6 +30,22 @@ func testSnap() screens.Snapshot {
 	}
 }
 
+// feed drives the model like the Bubble Tea loop: Update(msg) → cmd() → Update…
+// until no command remains. It stops on nil messages (never executes the shell's
+// blocking bus-wait, which only `Init` returns).
+func feed(r *Root, msg tea.Msg) {
+	for i := 0; i < 8; i++ {
+		_, cmd := r.Update(msg)
+		if cmd == nil {
+			return
+		}
+		msg = cmd()
+		if msg == nil {
+			return
+		}
+	}
+}
+
 func sized(t *testing.T) *Root {
 	t.Helper()
 	r := New(testSnap(), Options{Build: shell.BuildInfo{Version: "1.0.0"}})
@@ -123,8 +139,11 @@ func TestRootHelpAndAbout(t *testing.T) {
 
 // fakeActions is the test double for the root's domain surface.
 type fakeActions struct {
-	snap    screens.Snapshot
-	managed bool
+	snap      screens.Snapshot
+	managed   bool
+	unmanaged bool
+	deleted   bool
+	created   string
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -144,6 +163,25 @@ func (f *fakeActions) Manage(_ context.Context, storeID string) (int64, string, 
 	return 2, "Bannerlord", nil
 }
 
+func (f *fakeActions) CreateLoadout(_ context.Context, _ int64, name string) (string, error) {
+	f.created = name
+	return "✓ Created loadout " + name, nil
+}
+
+func (f *fakeActions) CloneLoadout(context.Context, int64, string) (string, error) {
+	return "✓ Cloned", nil
+}
+
+func (f *fakeActions) DeleteLoadout(context.Context, int64) (string, error) {
+	f.deleted = true
+	return "✓ Deleted", nil
+}
+
+func (f *fakeActions) Unmanage(context.Context, int64) (string, error) {
+	f.unmanaged = true
+	return "✓ Unmanaged", nil
+}
+
 func TestRootManageGame(t *testing.T) {
 	snap := screens.Snapshot{Detected: []screens.DetectedGame{
 		{Name: "Bannerlord", StoreID: "261550", Path: "/y", Supported: true},
@@ -152,19 +190,12 @@ func TestRootManageGame(t *testing.T) {
 	r := New(snap, Options{Actions: fake})
 	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
 
-	_, cmd := r.Update(tea.KeyPressMsg{Text: "g", Code: 'g'})
-	if cmd != nil {
-		r.Update(cmd())
-	}
+	feed(r, tea.KeyPressMsg{Text: "g", Code: 'g'})
 	if got := r.Shell().Stack().Top().Title(); got != "Games" {
 		t.Fatalf("top = %q, want Games", got)
 	}
 
-	_, cmd = r.Update(tea.KeyPressMsg{Text: "m", Code: 'm'})
-	if cmd == nil {
-		t.Fatal("m returned no command")
-	}
-	r.Update(cmd())
+	feed(r, tea.KeyPressMsg{Text: "m", Code: 'm'})
 	if !fake.managed {
 		t.Fatal("Manage was not called")
 	}
@@ -190,5 +221,67 @@ func TestRootOpenGame(t *testing.T) {
 	r.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := r.Shell().Stack().Top().Title(); got != "Home" {
 		t.Fatalf("after esc top = %q, want Home", got)
+	}
+}
+
+func TestRootCreateLoadoutDialog(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.Update(screens.OpenGameMsg{InstallationID: 1}) // Game screen
+
+	feed(r, tea.KeyPressMsg{Text: "n", Code: 'n'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("n did not open the new-loadout dialog")
+	}
+	for _, ch := range "Speedrun" {
+		r.Update(tea.KeyPressMsg{Text: string(ch), Code: ch})
+	}
+	r.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // blur the input
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})  // confirm Create
+	if fake.created != "Speedrun" {
+		t.Fatalf("created name = %q, want Speedrun", fake.created)
+	}
+}
+
+func TestRootDeleteLoadoutConfirm(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.Update(screens.OpenGameMsg{InstallationID: 1})
+
+	// esc = cancel → nothing deleted.
+	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("x did not open the delete confirm")
+	}
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if fake.deleted {
+		t.Fatal("esc deleted the loadout")
+	}
+
+	// confirm: default is Cancel; move to Delete and enter.
+	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !fake.deleted {
+		t.Fatal("delete was not executed")
+	}
+}
+
+func TestRootUnmanageConfirm(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, tea.KeyPressMsg{Text: "g", Code: 'g'})
+
+	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("x did not open the unmanage confirm")
+	}
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !fake.unmanaged {
+		t.Fatal("unmanage was not executed")
 	}
 }
