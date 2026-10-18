@@ -315,5 +315,17 @@ enough for its own multi-PR series.
 
 **2.8.0 delivered 2026-10-18:** three directions with palette tokens, casing,
 border language, Home/Library mockups at 118×30 and a colored HTML preview:
-A **Control Room**, B **Mod Console**, C **Editorial Terminal**. Owner choice
-gates implementation.
+A **Control Room**, B **Mod Console**, C **Editorial Terminal**. **Owner selected
+B — Mod Console** (2026-10-18). Implementation proceeds from B's
+violet/magenta/cyan/lime palette, double-line shell, cards/top tabs and label
+chips, with the reduced-chrome fallback for narrow widths/`NO_COLOR`.
+
+
+### D40 — Design direction B (Mod Console) selected *(2026-10-18)*
+
+Owner reviewed the three 2.8.0 directions and chose **B — Mod Console**: the
+violet/magenta/cyan/lime palette, double-line shell, card dashboard, top tab
+strip, UPPERCASE heading/label chips, and accent-bar selection. Implement from
+this direction in 2.8.1 onward; carry B's documented reduced-chrome fallback for
+narrow widths and `NO_COLOR`/16-color terminals. The other directions remain in
+the design doc as reference, not commitments.

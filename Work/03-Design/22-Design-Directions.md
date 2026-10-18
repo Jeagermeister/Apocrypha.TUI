@@ -1,5 +1,9 @@
 # 22 — Design Directions (v2)
 
+> **SELECTED 2026-10-18: Direction B — Mod Console.** Owner review after lunch
+> chose B. Implementation proceeds from B's palette/type/border/layout system
+> (with the narrow-width low-chrome fallback noted below).
+>
 > **Purpose:** pick the visual language before implementation (backlog 2.8.0).
 > Three directions, all compliant with the 80×24 minimum, D-UI-4 frame contract,
 > D-UI-13 responsive rules, `NO_COLOR`/16-color fallback, and the existing keymap.
