@@ -62,5 +62,9 @@ func printBuildInfo(w io.Writer, b buildInfo) {
 	if b.Prefix != "" {
 		fmt.Fprintf(w, "  prefix:   %s\n", b.Prefix)
 	}
-	fmt.Fprintln(w, "  update:   apocrypha update --check")
+	if b.Source != "" {
+		fmt.Fprintln(w, "  update:   apocrypha update --check")
+	} else {
+		fmt.Fprintln(w, "  update:   packaged release (download-based self-update lands in 7.5)")
+	}
 }

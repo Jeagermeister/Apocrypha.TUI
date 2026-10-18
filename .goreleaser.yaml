@@ -1,0 +1,128 @@
+# GoReleaser v2 release pipeline (backlog 2.7).
+#
+# Produces, for linux/amd64 + linux/arm64:
+#   * tar.gz archives (binary, launcher, desktop entry, hicolor icons, install.sh)
+#   * sha256 checksums
+#   * .deb, .rpm and Arch Linux packages with the same desktop integration
+#
+# Install the tooling used here with:
+#   GOBIN=$HOME/.local/bin go install github.com/goreleaser/goreleaser/v2@v2.18.3
+# Validate with:  make release-check
+# Snapshot with:  make snapshot
+# Tagged release: git tag -a v0.1.0 && git push origin v0.1.0 && make release
+#
+# Release builds intentionally embed an empty sourceDir/installPrefix:
+# `apocrypha update` refuses to git-pull without a checkout, and `version`
+# reports "(release build)" instead of a misleading path. The download-based
+# self-updater lands in 7.5.
+version: 2
+
+project_name: apocrypha
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: apocrypha
+    main: ./cmd/apocrypha
+    binary: apocrypha
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Version }}
+      - -X main.sourceDir=
+      - -X main.installPrefix=
+
+archives:
+  - id: apocrypha
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - NOTICE.md
+      - README.md
+      # install.sh turns the extracted archive into a ~/.local install
+      # (PREFIX=/usr for a system-wide one); the layout mirrors a .deb.
+      - src: scripts/install-release.sh
+        dst: install.sh
+        info:
+          mode: 0755
+      - src: scripts/apocrypha-launch.sh
+        dst: apocrypha-launch
+        info:
+          mode: 0755
+      - src: assets/applications/apocrypha.desktop
+        dst: share/applications/apocrypha.desktop
+      - src: assets/icons/hicolor
+        dst: share/icons/hicolor
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+nfpms:
+  - id: apocrypha
+    package_name: apocrypha
+    vendor: Apocrypha.TUI contributors
+    homepage: https://github.com/Jeagermeister/Apocrypha.TUI
+    maintainer: Jeagermeister <Jeagermeister@users.noreply.github.com>
+    description: |-
+      Terminal-native mod manager for Linux: git-like loadouts with revisions,
+      diff and revert, a 3-way-merge synchronizer, content-addressed storage,
+      and Nexus Mods / Thunderstore / mod.io integration with Proton-aware
+      launching.
+    license: GPL-3.0-only
+    mtime: "{{ .CommitDate }}"
+    section: games
+    priority: optional
+    formats:
+      - deb
+      - rpm
+      - archlinux
+    bindir: /usr/bin
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/apocrypha/LICENSE
+      - src: NOTICE.md
+        dst: /usr/share/doc/apocrypha/NOTICE.md
+      - src: README.md
+        dst: /usr/share/doc/apocrypha/README.md
+      - src: assets/applications/apocrypha.desktop
+        dst: /usr/share/applications/apocrypha.desktop
+      - src: scripts/apocrypha-launch.sh
+        dst: /usr/bin/apocrypha-launch
+        file_info:
+          mode: 0755
+      - src: assets/icons/hicolor
+        dst: /usr/share/icons/hicolor
+        type: tree
+    scripts:
+      postinstall: packaging/postinstall.sh
+      postremove: packaging/postremove.sh
+    overrides:
+      deb:
+        dependencies: []
+      rpm:
+        dependencies: []
+
+changelog:
+  disable: true
+
+release:
+  draft: true
+  replace_existing_draft: true
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+dist: dist

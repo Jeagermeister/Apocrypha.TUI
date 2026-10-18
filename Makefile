@@ -19,7 +19,7 @@ LDFLAGS := -X main.version=$(VERSION) \
 	-X 'main.sourceDir=$(CURDIR)' \
 	-X 'main.installPrefix=$(PREFIX)'
 
-.PHONY: all build install uninstall update test race vet fmt fmt-check lint tidy cover clean g1
+.PHONY: all build install uninstall update test race vet fmt fmt-check lint tidy cover clean g1 release-check snapshot release
 
 all: build
 
@@ -49,7 +49,7 @@ install: build
 			"$(ICONDIR)/$${s}x$${s}@2/apps/apocrypha.png"; \
 	done
 	install -d "$(APPDIR)"
-	@sed -e 's|^Exec=.*|Exec=$(BINDIR)/apocrypha-launch|' \
+	@sed -e 's|^Exec=.*|Exec=$(BINDIR)/apocrypha-launch %u|' \
 		-e 's|^TryExec=.*|TryExec=$(BINDIR)/$(BINARY)|' \
 		"assets/applications/apocrypha.desktop" > "$(APPDIR)/apocrypha.desktop"
 	@update-desktop-database "$(APPDIR)" >/dev/null 2>&1 || true
@@ -92,6 +92,20 @@ fmt:
 fmt-check:
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
+# Release tooling (2.7). GoReleaser is intentionally not a go.mod dependency;
+# install the pinned tool separately:
+#   GOBIN=$HOME/.local/bin go install github.com/goreleaser/goreleaser/v2@v2.18.3
+GORELEASER ?= goreleaser
+
+release-check:
+	$(GORELEASER) check
+
+snapshot:
+	$(GORELEASER) release --snapshot --clean
+
+release:
+	$(GORELEASER) release --clean
+
 lint:
 	@if command -v golangci-lint >/dev/null 2>&1; then \
 		golangci-lint run --timeout 5m ./...; \
@@ -108,4 +122,4 @@ cover:
 	$(GO) tool cover -func=coverage.out | tail -1
 
 clean:
-	rm -rf bin coverage.out test-results.json
+	rm -rf bin dist coverage.out test-results.json
