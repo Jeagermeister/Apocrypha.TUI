@@ -12,6 +12,13 @@
 #
 # The session is recorded to docs/g1-session-<ts>-<appid>.md as it runs.
 #
+# Evidence integrity (P2-20/P2-22): the gate always rebuilds unless
+# APOCRYPHA_BIN is set, refuses a `dev` or non-HEAD binary, refuses a
+# tracked-dirty tree (G1_ALLOW_DIRTY=1 stamps it as dirty instead), and
+# records the binary sha256 + full commit + provenance in the session header.
+# On failure it best-effort resets/unmanages the test installation and removes
+# the G1Probe directory (P2-23).
+#
 # Usage:
 #   make build && ./scripts/g1-walkthrough.sh              # Subnautica (default)
 #   G1_APPID=275850 ./scripts/g1-walkthrough.sh            # No Man's Sky
@@ -26,7 +33,9 @@
 #   G1_MIN_FILES    minimum indexed files for a "real game" (default 1000)
 #   G1_MIN_BYTES    OR minimum indexed bytes (default 500 MB) — pak-heavy games
 #                   (No Man's Sky: 33 GB in 145 .pak files) trip a files-only test
-#   APOCRYPHA_BIN   binary to exercise                (default bin/apocrypha)
+#   G1_ALLOW_DIRTY  1 = allow a tracked-dirty tree (the session is stamped
+#                   "dirty (allowed)" — never use this for a keystone artifact)
+#   APOCRYPHA_BIN   binary to exercise (skips the rebuild; still version-checked)
 #
 # Requirements: bash, python3, coreutils (GNU stat/date), Steam RUNNING for
 # the launch step (xdg-open hands steam://run to the client; the reaper wait
@@ -52,7 +61,6 @@ BIN="${APOCRYPHA_BIN:-bin/apocrypha}"
 SESSION="docs/g1-session-$(date +%Y%m%d-%H%M%S)-${APPID}.md"
 mkdir -p docs
 TMP="$(mktemp -d /tmp/opencode/g1-XXXXXX 2>/dev/null || mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
 
 # isolated XDG — but NOT XDG_RUNTIME_DIR: steam:// handoff needs the real
 # session bus/xdg-open.
@@ -67,6 +75,31 @@ LAUNCH_RAN=0
 
 log()  { printf '%s\n' "$*" | tee -a "$SESSION"; }
 note() { printf '%s\n' "$*" | tee -a "$SESSION" >&2; }
+
+# Failure cleanup (P2-23): a mid-gate failure must not leave the owner's real
+# game folder modified or the installation managed. Best-effort and quiet.
+GATE_MANAGED=0
+GATE_UNMANAGED=0
+GATE_PROBE_DIR=""
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  rm -rf "$TMP"
+  if [ "$rc" -eq 0 ]; then
+    return 0
+  fi
+  if [ -n "${GATE_PROBE_DIR:-}" ]; then
+    rm -rf "$GATE_PROBE_DIR"
+  fi
+  if [ "$GATE_MANAGED" = 1 ] && [ "$GATE_UNMANAGED" = 0 ] && [ -x "$BIN" ]; then
+    note ""
+    note "cleanup: gate failed — resetting/unmanaging the test installation"
+    "$BIN" loadout reset --game "$APPID" --json >/dev/null 2>&1 || true
+    "$BIN" game unmanage "$APPID" --keep-files --json >/dev/null 2>&1 || true
+    note "cleanup: G1Probe removed and the installation unmanaged (if it was still managed)"
+  fi
+}
+trap cleanup EXIT
 
 step() {
   STEP=$((STEP + 1)); STEP_NAME="$*"; STEP_START=$(date +%s%3N)
@@ -127,25 +160,60 @@ fassert() {
 steam_root_args() { if [ -n "$STEAM_ROOT" ]; then printf '%s' "--steam-root $STEAM_ROOT"; fi; }
 
 # ---------------------------------------------------------------------------
-# header
+# header — provenance gate (P2-20/P2-22)
 # ---------------------------------------------------------------------------
-if [ ! -x "$BIN" ]; then
+# Always rebuild a dev binary (a stale bin/ must not stamp the artifact);
+# APOCRYPHA_BIN opts out of the build but is still version-checked below.
+if [ -z "${APOCRYPHA_BIN:-}" ]; then
   note "building $BIN ..."
   make build >/dev/null || { note "make build failed"; exit 1; }
 fi
 [ -x "$BIN" ] || { note "binary $BIN not found — run 'make build'"; exit 1; }
+
+HEAD_SHORT=$(git rev-parse --short HEAD 2>/dev/null || echo '?')
+HEAD_FULL=$(git rev-parse HEAD 2>/dev/null || echo '?')
+TRACKED_DIRTY=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')
+UNTRACKED=$(git status --porcelain 2>/dev/null | grep -c '^??' || true)
+BIN_VERSION=$("$BIN" version --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)
+BIN_SHA=$(sha256sum "$BIN" | cut -d' ' -f1)
+
+PROVENANCE="clean"
+if [ "$TRACKED_DIRTY" != "0" ]; then
+  if [ "${G1_ALLOW_DIRTY:-0}" = "1" ]; then
+    PROVENANCE="DIRTY (allowed: ${TRACKED_DIRTY} tracked)"
+  else
+    PROVENANCE="DIRTY (blocked: ${TRACKED_DIRTY} tracked)"
+  fi
+elif [ "$UNTRACKED" != "0" ]; then
+  PROVENANCE="clean tracked, ${UNTRACKED} untracked"
+fi
 
 log "# G1 gate session — $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
 log ""
 log "| | |"
 log "| --- | --- |"
 log "| appid | ${APPID} |"
-log "| binary | ${BIN} ($("$BIN" --version 2>/dev/null || echo 'version?')) |"
-log "| commit | $(git rev-parse --short HEAD 2>/dev/null || echo '?') $(git status --porcelain 2>/dev/null | wc -l | grep -q '^0$' && echo '(clean)' || echo '(dirty tree!)') |"
-log "| host | $(uname -srmo), $(nproc) cores |"
+log "| version | ${BIN_VERSION} |"
+log "| binary | ${BIN} (sha256 ${BIN_SHA}) |"
+log "| commit | ${HEAD_FULL} (${HEAD_SHORT}) |"
+log "| provenance | ${PROVENANCE} |"
+log "| host | $(uname -srmo), $(nproc) logical CPUs |"
 log "| data root | ${DATA_ROOT} (isolated XDG — wiped for this run) |"
 log "| launch step | $([ "$SKIP_LAUNCH" = 1 ] && echo 'SKIPPED (dry pass)' || echo 'live (interactive)') |"
 
+if [ "$HEAD_SHORT" = "?" ]; then
+  die "not a git checkout — the gate needs a versioned build"
+fi
+if [ -z "$BIN_VERSION" ] || [ "$BIN_VERSION" = "dev" ]; then
+  die "binary is not version-stamped (${BIN_VERSION:-empty}) — rebuild with 'make build'"
+fi
+case "$BIN_VERSION" in
+  *"$HEAD_SHORT"*) ;;
+  *) die "binary ${BIN_VERSION} does not contain HEAD ${HEAD_SHORT} — rebuild (or fix APOCRYPHA_BIN)" ;;
+esac
+if [ "$TRACKED_DIRTY" != "0" ] && [ "${G1_ALLOW_DIRTY:-0}" != "1" ]; then
+  die "tracked tree is dirty (${TRACKED_DIRTY} file(s)) — commit/stash before a keystone run (G1_ALLOW_DIRTY=1 records it as dirty instead)"
+fi
 rm -rf "$DATA_ROOT"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
@@ -160,6 +228,7 @@ jassert "appid ${APPID} detected" "any(r['store_id'] == '${APPID}' for r in d)"
 jassert "annotated SUPPORTED by the registry (D17)" \
   "next(r for r in d if r['store_id'] == '${APPID}')['supported']"
 GAME_PATH=$(jget "next(r['path'] for r in d if r['store_id'] == '${APPID}')")
+GATE_PROBE_DIR="$GAME_PATH/G1Probe"
 PRIMARY_FILE=$(jget "next(r['primary_file'] for r in d if r['store_id'] == '${APPID}')")
 GAME_MODULE=$(jget "next(r['module'] for r in d if r['store_id'] == '${APPID}')")
 GAME_OS=$(jget "next(r['target_os'] for r in d if r['store_id'] == '${APPID}')")
@@ -174,7 +243,8 @@ BIG_FILE=$(find "$GAME_PATH" -type f -size +50M -print -quit 2>/dev/null)
 [ -n "$BIG_FILE" ] || BIG_FILE=$(find "$GAME_PATH" -type f -print -quit 2>/dev/null)
 [ -n "$BIG_FILE" ] || die "no files found under ${GAME_PATH}"
 BIG_MTIME=$(stat -c %Y "$BIG_FILE")
-log "- mtime invariant file: \`${BIG_FILE#${GAME_PATH}/}\` (mtime ${BIG_MTIME} — must survive the whole gate unchanged)"
+BIG_SHA=$(sha256sum "$BIG_FILE" | cut -d' ' -f1)
+log "- invariant file: \`${BIG_FILE#${GAME_PATH}/}\` (mtime ${BIG_MTIME}, sha256 ${BIG_SHA} — both must survive the whole gate unchanged)"
 
 # ---------------------------------------------------------------------------
 step "game manage — promote detection, create first loadout (no sync yet)"
@@ -184,6 +254,7 @@ jassert "installation registered" "d['installation_id'] > 0"
 jassert "first loadout created (short name A)" "d['loadout_id'] > 0 and d['short_name'] == 'A'"
 INSTALL_ID=$(jget "d['installation_id']")
 LOADOUT_A=$(jget "d['loadout_id']")
+GATE_MANAGED=1
 
 # ---------------------------------------------------------------------------
 step "first sync — baseline adoption of the REAL game folder (1.7b)"
@@ -224,7 +295,7 @@ run loadout sync "$LOADOUT_A" --json || die "steady sync failed"
 jassert "quiet steady state (all counters zero)" \
   "d['extracted'] == 0 and d['ingested'] == 0 and d['deleted'] == 0 and d['backed_up'] == 0"
 run loadout diff "$LOADOUT_A" --json || die "diff failed"
-jassert "diff projects no changes" "all(e['change'] == 'None' for e in d)"
+jassert "diff projects no changes" "len(d) > 0 and all(e['change'] == 'None' for e in d)"
 
 # ---------------------------------------------------------------------------
 step "external change — a file appears in the game folder → ingested, not clobbered"
@@ -297,7 +368,8 @@ else
   jassert "launch payload present (not an empty/renamed JSON shape)" "len(d) > 0"
   jassert "pre-run apply report present" "d['pre_sync'] is not None"
   jassert "post-run ingest report present (run cycle completed)" "d['post_sync'] is not None"
-  jassert "no launch error" "d.get('launch_error', '') == ''"
+  jassert "no launch error" "'launch_error' not in d or d['launch_error'] == ''"
+  jassert "launch JSON exposes the wait-time contract" "'launch_wait_ms' in d"
   # A transient Steam helper can satisfy a bare reaper wait; a real play
   # session cannot end in seconds. Require at least a minute of tracked wait
   # so the keystone evidence cannot be forged by a short-lived process (P1-6).
@@ -322,13 +394,14 @@ MTIME_NOW=$(stat -c %Y "$BIG_FILE")
 [ "$MTIME_NOW" = "$BIG_MTIME" ] && ok "vanilla mtime still unchanged after reset" \
   || die "reset rewrote a vanilla file"
 run loadout list --game "$APPID" --json || die "list after reset failed"
-jassert "no loadout is active after reset (marker retracted)" "all(not r['active'] for r in d)"
+jassert "no loadout is active after reset (marker retracted)" "len(d) >= 1 and all(not r['active'] for r in d)"
 
 # ---------------------------------------------------------------------------
 step "unmanage — teardown: loadouts deleted, pins released, GC, identity row dropped"
 # ---------------------------------------------------------------------------
 run game unmanage "$APPID" --keep-files --gc --json || die "unmanage failed"
 jassert "unmanaged installation ${INSTALL_ID}" "d['unmanaged'] == ${INSTALL_ID}"
+GATE_UNMANAGED=1
 run loadout list --json || die "list after unmanage failed"
 jassert "no loadouts remain" "len(d) == 0"
 run status --json || die "status failed"
@@ -337,12 +410,16 @@ jassert "GC reclaimed every blob (roots gone with the loadouts)" "d['cas_blobs']
 fassert "game folder intact (--keep-files): PrimaryFile present" test -f "$GAME_PATH/$PRIMARY_FILE"
 
 # ---------------------------------------------------------------------------
-step "final invariants — the game folder is byte-identical to pre-gate"
+step "final invariants — the invariant game file is content-identical to pre-gate"
 # ---------------------------------------------------------------------------
 MTIME_NOW=$(stat -c %Y "$BIG_FILE")
 [ "$MTIME_NOW" = "$BIG_MTIME" ] \
   && ok "THE mtime invariant: a vanilla game file survived the entire gate untouched" \
   || die "vanilla file mtime changed (${BIG_MTIME} → ${MTIME_NOW})"
+BIG_SHA_NOW=$(sha256sum "$BIG_FILE" | cut -d' ' -f1)
+[ "$BIG_SHA_NOW" = "$BIG_SHA" ] \
+  && ok "THE content invariant: sha256 unchanged through the entire gate" \
+  || die "vanilla file content changed (${BIG_SHA} → ${BIG_SHA_NOW})"
 run game list --json $SR_ARGS || die "final game list failed"
 jassert "the game is still detected (unmanaged but visible)" \
   "any(r['store_id'] == '${APPID}' for r in d)"
