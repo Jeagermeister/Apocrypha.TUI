@@ -76,6 +76,7 @@
 - [ ] 3.6 NXM mod download flow: dedupe check, managed-game requirement, temp dest → ingest → library (spec: `NxmIpcProtocolHandler.HandleModUrl :152-208`); Library v2 columns (source metadata, update badges via `updated.json` cache-diff — port `PerFeedCacheUpdater` semantics + fuzzy version match).
 - [ ] 3.7 Mod-update workflow: check-updates (cooldown 30 s), update selected/all, keep-old option, replace-linked-in-all-loadouts semantics, old-item cleanup vs read-only collections, retry-failed prompt, hide/show-updates filter (spec: Analysis 03 flow 11 + `LibraryViewModel` cites — the extracted-workflow spec).
 - [ ] **G3: browser one-click → resumable download → install → apply**
+  - **Beta acceptance test (owner, 2026-10-17): No Man's Sky from Nexus on a FREE account.** The first official beta test: browse NMS mods on nexusmods.com, click **"Mod Manager Download"**, and have the browser hand the `nxm://` link to the running TUI — no manual file juggling. **Free accounts get no direct API download link**, so this specifically exercises the **NXM-key handoff path**: xdg registration → single-instance socket → NXM URL parse → free-user download-link resolution → download → install → apply → launch NMS. Premium-only shortcuts are explicitly NOT required for this test.
 
 ## Phase 4 — FOMOD & Bethesda
 
