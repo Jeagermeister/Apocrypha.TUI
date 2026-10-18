@@ -52,9 +52,13 @@ func DefaultConfig() Config {
 	if oauth == "" {
 		oauth = "https://" + users + "." + base + "/oauth"
 	}
+	apiURL := "https://" + api + "." + base + "/v1"
+	if v := os.Getenv("NMA_NEXUS_MODS_API_URL"); v != "" {
+		apiURL = strings.TrimRight(v, "/")
+	}
 	return Config{
 		OAuthURL: strings.TrimRight(oauth, "/"),
-		APIURL:   "https://" + api + "." + base + "/v1",
+		APIURL:   apiURL,
 	}
 }
 

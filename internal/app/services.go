@@ -20,6 +20,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/installer"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
+	nexusclient "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/client"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
@@ -33,14 +34,16 @@ import (
 // the TUI presenters) consume. Nothing above internal/app constructs these
 // ad hoc (package app doc).
 type Services struct {
-	app       *App
-	Games     *game.Repo
-	Loadouts  *loadout.Store
-	Library   *library.Store
-	NexusAuth *nexusauth.Manager
-	Manager   *loadout.Manager
-	DiskState *diskstate.Store
-	SyncState *syncstate.Store
+	app        *App
+	Games      *game.Repo
+	Loadouts   *loadout.Store
+	Library    *library.Store
+	NexusAuth  *nexusauth.Manager
+	NexusAPI   *nexusclient.Client
+	NexusCache *nexusclient.Store
+	Manager    *loadout.Manager
+	DiskState  *diskstate.Store
+	SyncState  *syncstate.Store
 	// Launch runs a game and blocks until exit (1.7 seam — defaults to
 	// steam://run + reaper wait; tests inject fakes, APOCRYPHA_LAUNCH_DRY_RUN
 	// no-ops it).
@@ -84,15 +87,18 @@ func NewServices(a *App) (*Services, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app: library store: %w", err)
 	}
+	nexusAuth := nexusauth.NewManager(nexusauth.NewStore(a.DB.SQL()), nexusauth.DefaultConfig())
 	s := &Services{
-		app:       a,
-		Games:     game.NewRepo(a.DB.SQL()),
-		Loadouts:  loadout.NewStore(a.DB.SQL(), a.Journal),
-		Library:   lib,
-		NexusAuth: nexusauth.NewManager(nexusauth.NewStore(a.DB.SQL()), nexusauth.DefaultConfig()),
-		DiskState: diskstate.New(a.DB.SQL()),
-		SyncState: syncstate.New(a.DB.SQL()),
-		Launch:    launchFunc(),
+		app:        a,
+		Games:      game.NewRepo(a.DB.SQL()),
+		Loadouts:   loadout.NewStore(a.DB.SQL(), a.Journal),
+		Library:    lib,
+		NexusAuth:  nexusAuth,
+		NexusAPI:   nexusclient.New(nil, nexusAuth, nexusclient.DefaultConfig(nexusAuth.Config, Version)),
+		NexusCache: nexusclient.NewStore(a.DB.SQL()),
+		DiskState:  diskstate.New(a.DB.SQL()),
+		SyncState:  syncstate.New(a.DB.SQL()),
+		Launch:     launchFunc(),
 	}
 	s.executors = make(map[int64]*executor.Executor)
 	s.Manager = &loadout.Manager{

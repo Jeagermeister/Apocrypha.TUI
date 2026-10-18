@@ -146,6 +146,41 @@ func TestNexusLoginPasteCallback(t *testing.T) {
 	}
 }
 
+func TestNexusValidateCLI(t *testing.T) {
+	isolateXDG(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/users/validate.json" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("apikey") != "test-key" {
+			t.Errorf("apikey = %q", r.Header.Get("apikey"))
+		}
+		w.Header().Set("x-rl-hourly-limit", "200")
+		w.Header().Set("x-rl-hourly-remaining", "180")
+		w.Header().Set("x-rl-daily-limit", "20000")
+		w.Header().Set("x-rl-daily-remaining", "19000")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"user_id": 42, "name": "Jaeger", "is_premium": true, "is_supporter": false,
+		})
+	}))
+	defer srv.Close()
+	t.Setenv("NMA_NEXUS_MODS_API_URL", srv.URL)
+	t.Setenv("NEXUS_API_KEY", "test-key")
+
+	out, err := runVerb(t, "nexus", "validate", "--json")
+	if err != nil {
+		t.Fatalf("validate: %v\n%s", err, out)
+	}
+	var v nexusValidate
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatalf("JSON: %v\n%s", err, out)
+	}
+	if v.Name != "Jaeger" || !v.Premium || v.UserID != 42 || v.HourlyLeft != 180 {
+		t.Fatalf("validate = %+v", v)
+	}
+}
+
 func TestNexusAPIKeyFromEnvironment(t *testing.T) {
 	isolateXDG(t)
 	t.Setenv("NEXUS_API_KEY", "env-secret")
