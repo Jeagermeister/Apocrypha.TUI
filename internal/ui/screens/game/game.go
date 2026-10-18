@@ -57,6 +57,10 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		if lo, ok := s.selected(); ok {
 			return s, func() tea.Msg { return screens.CloneLoadoutMsg{LoadoutID: lo.ID} }
 		}
+	case "enter":
+		if lo, ok := s.selected(); ok {
+			return s, func() tea.Msg { return screens.OpenLoadoutMsg{LoadoutID: lo.ID} }
+		}
 	case "x":
 		if lo, ok := s.selected(); ok {
 			return s, func() tea.Msg { return screens.DeleteLoadoutMsg{LoadoutID: lo.ID, Name: lo.Name} }
@@ -84,6 +88,7 @@ func (s *Screen) Summary() string {
 // Hints implements shell.Screen.
 func (s *Screen) Hints() []shell.Hint {
 	return []shell.Hint{
+		{Key: "enter", Action: "open"},
 		{Key: "n", Action: "new"},
 		{Key: "c", Action: "clone"},
 		{Key: "x", Action: "delete"},
@@ -133,7 +138,7 @@ func (s *Screen) Body(width, height int) string {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", "  n new · c clone · x delete · esc back")
+	lines = append(lines, "", "  enter open · n new · c clone · x delete · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 

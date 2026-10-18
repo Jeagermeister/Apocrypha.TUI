@@ -89,3 +89,19 @@ func TestGameActions(t *testing.T) {
 		t.Fatalf("x produced %#v, want DeleteLoadoutMsg{12}", cmd())
 	}
 }
+
+func TestGameEnterOpensMods(t *testing.T) {
+	snap := screens.Snapshot{Managed: []screens.ManagedGame{{
+		ID: 1, Name: "Subnautica",
+		LoadoutList: []screens.LoadoutSummary{{ID: 11, Name: "Loadout A", ShortName: "A"}},
+	}}}
+	s := New(&snap, 1)
+	s.Body(120, 20)
+	_, cmd := s.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("enter returned no command")
+	}
+	if msg, ok := cmd().(screens.OpenLoadoutMsg); !ok || msg.LoadoutID != 11 {
+		t.Fatalf("enter produced %#v, want OpenLoadoutMsg{11}", cmd())
+	}
+}

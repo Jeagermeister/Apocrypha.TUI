@@ -30,6 +30,10 @@ type Actions interface {
 	DeleteLoadout(ctx context.Context, loadoutID int64) (string, error)
 	// Unmanage stops managing an installation, leaving the game folder alone.
 	Unmanage(ctx context.Context, installationID int64) (string, error)
+	// ToggleItem enables/disables one item.
+	ToggleItem(ctx context.Context, loadoutID, itemID int64, enabled bool) (string, error)
+	// Apply runs the loadout sync and summarizes the report.
+	Apply(ctx context.Context, loadoutID int64) (string, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -104,4 +108,30 @@ func (a serviceActions) Unmanage(ctx context.Context, installationID int64) (str
 		return "", err
 	}
 	return "✓ Unmanaged " + name, nil
+}
+
+func (a serviceActions) ToggleItem(ctx context.Context, loadoutID, itemID int64, enabled bool) (string, error) {
+	changed, skipped, err := a.svc.Loadouts.SetEnabled(ctx, loadoutID, []int64{itemID}, nil, enabled)
+	if err != nil {
+		return "", err
+	}
+	if len(skipped) > 0 {
+		return "", fmt.Errorf("item cannot be toggled here (parent disabled or collection-required)")
+	}
+	if changed == 0 {
+		return "· no change", nil
+	}
+	if enabled {
+		return "✓ Enabled item", nil
+	}
+	return "✓ Disabled item", nil
+}
+
+func (a serviceActions) Apply(ctx context.Context, loadoutID int64) (string, error) {
+	rep, err := a.svc.SyncLoadout(ctx, loadoutID)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("✓ Applied — %d extracted, %d deleted, %d ingested, %d backed up",
+		rep.Extracted, rep.Deleted, rep.Ingested, rep.BackedUp), nil
 }
