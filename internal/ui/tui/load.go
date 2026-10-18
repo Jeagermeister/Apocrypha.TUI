@@ -103,6 +103,13 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 		}
 	}
 
+	if st, err := svc.NexusAuth.Status(ctx); err == nil {
+		snap.NexusAuth = screens.NexusAuthSummary{
+			LoggedIn: st.LoggedIn, Expired: st.Expired, ExpiresAt: st.ExpiresAt,
+			APIKeySet: st.APIKeySet, APIKeyStored: st.APIKeyStored, APIKeyEnv: st.APIKeyEnv,
+		}
+	}
+
 	if installs, err := detect.MustDetect(); err == nil {
 		for _, in := range installs {
 			d := screens.DetectedGame{

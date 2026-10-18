@@ -40,15 +40,17 @@ func (k *Keymap) Lookup(key string) (string, bool) {
 // GlobalActions are the chrome-level actions the shell handles itself,
 // independent of the active screen.
 const (
-	ActionQuit     = "quit"
-	ActionHelp     = "help"
-	ActionPalette  = "palette"
-	ActionJobs     = "jobs"
-	ActionMessages = "messages"
-	ActionBack     = "back"
-	ActionSidebar  = "sidebar"
-	ActionAbout    = "about"
-	ActionLibrary  = "library"
+	ActionQuit        = "quit"
+	ActionHelp        = "help"
+	ActionPalette     = "palette"
+	ActionJobs        = "jobs"
+	ActionMessages    = "messages"
+	ActionBack        = "back"
+	ActionSidebar     = "sidebar"
+	ActionAbout       = "about"
+	ActionLibrary     = "library"
+	ActionNexusLogin  = "nexus-login"
+	ActionNexusLogout = "nexus-logout"
 )
 
 // globalKeymap is the shell's own binding table (the keys of 00-Shell-Chrome

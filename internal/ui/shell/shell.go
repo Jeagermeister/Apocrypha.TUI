@@ -94,6 +94,8 @@ func New(root Screen, opts ShellOptions) *Shell {
 		{ID: ActionMessages, Title: "Messages"},
 		{ID: ActionJobs, Title: "Jobs"},
 		{ID: ActionLibrary, Title: "Go to Library"},
+		{ID: ActionNexusLogin, Title: "Nexus: Log in…"},
+		{ID: ActionNexusLogout, Title: "Nexus: Log out"},
 		{ID: ActionAbout, Title: "About Apocrypha…"},
 	} {
 		if !hasCommand(s.commands, c.ID) {
@@ -118,6 +120,13 @@ func (s *Shell) Stack() *Stack { return s.stack }
 
 // OverlayActive reports whether a modal overlay is open (tests/status).
 func (s *Shell) OverlayActive() bool { return s.overlay.Active() }
+
+// CloseOverlay dismisses the current modal overlay.
+func (s *Shell) CloseOverlay() { s.overlay.Close() }
+
+// SetStatus replaces the status-line segments (the root updates the Nexus
+// login segment after snapshot/auth changes).
+func (s *Shell) SetStatus(segs []Segment) { s.status = segs }
 
 // CurrentOverlay returns the open overlay, or nil (tests).
 func (s *Shell) CurrentOverlay() Overlay { return s.overlay.Current() }
@@ -244,6 +253,10 @@ func (s *Shell) do(action string) tea.Cmd {
 		s.overlay.Open(NewAbout(s.build, s.checkUpdate))
 	case ActionLibrary:
 		return func() tea.Msg { return NavigateMsg{ID: "library"} }
+	case ActionNexusLogin:
+		return func() tea.Msg { return LoginIntentMsg{Intent: LoginOpen} }
+	case ActionNexusLogout:
+		return func() tea.Msg { return LoginIntentMsg{Intent: LoginLogout} }
 	}
 	return nil
 }
@@ -289,8 +302,8 @@ func (s *Shell) onEvent(e Event) {
 	if len(s.log) > 500 {
 		s.log = s.log[len(s.log)-500:]
 	}
-	if e.Kind == "dialog" {
-		return
+	if e.Kind == "dialog" || e.Kind == "log" {
+		return // log-only events never replace the toast
 	}
 	s.toast = toastText(e.Level, e.Text)
 }

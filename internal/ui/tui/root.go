@@ -12,10 +12,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
+	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/games"
@@ -38,6 +40,9 @@ type Options struct {
 	// InitialProtocol are args this process was started with (became the
 	// instance itself); delivered once after Init.
 	InitialProtocol []string
+	// AuthExpired fires when the Nexus refresh token is rejected; the root
+	// re-prompts the login overlay.
+	AuthExpired <-chan struct{}
 }
 
 // actionResultMsg is the async completion of an Actions call.
@@ -63,6 +68,23 @@ type jobEventMsg jobs.Event
 
 // protocolMsg is a protocol link handed over by the single-instance socket.
 type protocolMsg struct{ args []string }
+
+// authExpiredMsg is the session-expired signal (the auth manager callback
+// pushes into a channel; the TUI never calls into the manager from a job
+// goroutine).
+type authExpiredMsg struct{}
+
+// loginResultMsg completes one login/API-key request.
+type loginResultMsg struct {
+	text string
+	err  error
+}
+
+// loginInfoMsg is a non-auth-completing overlay action (open URL / copy).
+type loginInfoMsg struct {
+	text string
+	err  error
+}
 
 // jobMeta is the UI-side metadata that does not belong in the job package.
 type jobMeta struct {
@@ -123,6 +145,8 @@ type Root struct {
 
 	protocol        <-chan []string
 	initialProtocol []string
+	authExpired     <-chan struct{}
+	loginFlow       nexusauth.Flow
 }
 
 // New builds the root with Home as the initial screen.
@@ -139,6 +163,7 @@ func New(snap screens.Snapshot, opts Options) *Root {
 		jobMeta:         make(map[string]jobMeta),
 		protocol:        opts.Protocol,
 		initialProtocol: opts.InitialProtocol,
+		authExpired:     opts.AuthExpired,
 	}
 	r.shell = shell.New(home.New(r.snap), shell.ShellOptions{
 		Build:       opts.Build,
@@ -147,13 +172,14 @@ func New(snap screens.Snapshot, opts Options) *Root {
 			return shell.NewJobsOverlay(r.jobViews(), r.jobAction)
 		},
 		JobCount: func() int { return len(r.jobs.Jobs()) },
+		Status:   r.statusSegments(),
 	})
 	return r
 }
 
 // Init implements tea.Model.
 func (r *Root) Init() tea.Cmd {
-	return tea.Batch(r.shell.Init(), r.waitForJobEvent(), r.waitForProtocol(), r.initialProtocolCmd())
+	return tea.Batch(r.shell.Init(), r.waitForJobEvent(), r.waitForProtocol(), r.initialProtocolCmd(), r.waitForAuthExpired())
 }
 
 // Update implements tea.Model: root intents and action results first, then the
@@ -258,6 +284,35 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			},
 		})
 		return r, nil
+	case shell.LoginIntentMsg:
+		return r, r.onLoginIntent(m)
+	case authExpiredMsg:
+		r.shell.Bus().Publish(shell.Event{
+			Kind: "nexus", Level: shell.LevelWarn,
+			Text: "! Nexus session expired — log in again",
+		})
+		return r, tea.Batch(r.openLogin("session expired — log in again"), r.waitForAuthExpired())
+	case loginInfoMsg:
+		if m.err != nil {
+			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelWarn, Text: "! " + m.err.Error()})
+		} else {
+			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelInfo, Text: m.text})
+		}
+		return r, nil
+	case loginResultMsg:
+		if o, ok := r.shell.CurrentOverlay().(*shell.LoginOverlay); ok {
+			if m.err != nil {
+				o.SetError("✗ " + m.err.Error())
+			} else {
+				o.SetSuccess()
+				r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelSuccess, Text: m.text})
+			}
+		} else if m.err != nil {
+			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelError, Text: "! " + m.err.Error()})
+		} else {
+			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelSuccess, Text: m.text})
+		}
+		return r, r.reloadCmd()
 	case screens.DeleteLibraryItemMsg:
 		body := []string{fmt.Sprintf("Delete %q?", m.Name)}
 		if m.InstalledIn > 0 {
@@ -338,6 +393,7 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, nil
 	case snapshotMsg:
 		*r.snap = m.snap
+		r.shell.SetStatus(r.statusSegments())
 		return r, nil
 	case jobEventMsg:
 		ev := jobs.Event(m)
@@ -452,6 +508,117 @@ func (r *Root) waitForJobEvent() tea.Cmd {
 			return nil
 		}
 	}
+}
+
+// statusSegments builds the D-UI-3 login segment (3.2). The username/premium
+// display arrives with the API client (3.4); this slice only reports state.
+func (r *Root) statusSegments() []shell.Segment {
+	a := r.snap.NexusAuth
+	text := "⚡ not logged in"
+	switch {
+	case a.APIKeySet:
+		text = "⚡ API key"
+	case a.LoggedIn && a.Expired:
+		text = "⚡ session expired"
+	case a.LoggedIn:
+		text = "⚡ Nexus"
+	}
+	return []shell.Segment{{Prio: shell.PrioLogin, Text: text}}
+}
+
+// waitForAuthExpired re-prompts the login overlay when the manager rejects a
+// refresh token. The manager runs on a job goroutine, so the signal travels
+// through a non-blocking channel.
+func (r *Root) waitForAuthExpired() tea.Cmd {
+	if r.authExpired == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		select {
+		case <-r.authExpired:
+			return authExpiredMsg{}
+		case <-r.ctx.Done():
+			return nil
+		}
+	}
+}
+
+// openLogin starts a fresh PKCE flow and opens the overlay. errText is an
+// inline warning (e.g. session expired).
+func (r *Root) openLogin(errText string) tea.Cmd {
+	if r.actions == nil {
+		return nil
+	}
+	flow, err := r.actions.NexusLoginStart(r.ctx)
+	if err != nil {
+		r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelError, Text: "! " + err.Error()})
+		return nil
+	}
+	r.loginFlow = flow
+	a := r.snap.NexusAuth
+	o := shell.NewLoginOverlay(shell.LoginView{
+		URL: flow.AuthorizeURL, ExpiresAt: time.Now().Add(nexusauth.LoginWindow),
+		LoggedIn: a.LoggedIn, Expired: a.Expired, APIKeySet: a.APIKeySet,
+		APIKeyStored: a.APIKeyStored, APIKeyEnv: a.APIKeyEnv,
+	})
+	if errText != "" {
+		o.SetError(errText)
+	}
+	r.shell.OpenOverlay(o)
+	// Doc 17: the full authorize URL also lands in ctrl+L.
+	r.shell.Bus().Publish(shell.Event{Kind: "log", Level: shell.LevelInfo, Text: "OAuth URL: " + flow.AuthorizeURL})
+	return shell.LoginTickCmd()
+}
+
+// onLoginIntent executes one overlay request. Network calls run as tea cmds,
+// never inline on the event loop.
+func (r *Root) onLoginIntent(m shell.LoginIntentMsg) tea.Cmd {
+	if r.actions == nil {
+		return nil
+	}
+	switch m.Intent {
+	case shell.LoginOpen:
+		return r.openLogin("")
+	case shell.LoginOpenURL:
+		url := r.loginFlow.AuthorizeURL
+		return func() tea.Msg {
+			if err := r.actions.NexusOpenURL(r.ctx, url); err != nil {
+				return loginInfoMsg{err: err}
+			}
+			return loginInfoMsg{text: "opened the authorize URL in your browser"}
+		}
+	case shell.LoginCopyURL:
+		url := r.loginFlow.AuthorizeURL
+		return func() tea.Msg {
+			msg, err := r.actions.NexusCopyURL(r.ctx, url)
+			return loginInfoMsg{text: msg, err: err}
+		}
+	case shell.LoginSubmitCallback:
+		flow, value := r.loginFlow, m.Value
+		return func() tea.Msg {
+			text, err := r.actions.NexusLoginComplete(r.ctx, flow, value)
+			return loginResultMsg{text: text, err: err}
+		}
+	case shell.LoginSubmitAPIKey:
+		key := m.Value
+		return func() tea.Msg {
+			text, err := r.actions.NexusSetAPIKey(r.ctx, key)
+			return loginResultMsg{text: text, err: err}
+		}
+	case shell.LoginCancel:
+		r.shell.CloseOverlay()
+		r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelWarn, Text: "Login cancelled — 3-min window closed"})
+		return nil
+	case shell.LoginClose:
+		r.shell.CloseOverlay()
+		return r.reloadCmd()
+	case shell.LoginLogout:
+		r.shell.CloseOverlay()
+		return r.runAction(jobSpec{kind: "ui", label: "Nexus logout"}, func(ctx context.Context) (string, error) {
+			return r.actions.NexusLogout(ctx)
+		})
+	}
+	return nil
 }
 
 // initialProtocolCmd delivers the args this process started with, once.
@@ -797,6 +964,8 @@ func Dump(snap screens.Snapshot, opts Options, width, height int, screenID strin
 		}
 	case screenID == "jobs":
 		r.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
+	case screenID == "login":
+		r.Update(shell.LoginIntentMsg{Intent: shell.LoginOpen})
 	default:
 		r.Update(shell.NavigateMsg{ID: screenID})
 	}
