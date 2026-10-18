@@ -59,6 +59,15 @@ dialog, busy guard, error reload, async About, palette windowing, the global
 revert confirmation/installation report, the Manage dialog, `x`-unmanage on
 the Game screen, and the empty-name warn.
 
+Gate hardening (same branch): **P2-20** the gate now always rebuilds,
+refuses a `dev`/non-HEAD binary and a tracked-dirty tree (with an explicit
+`G1_ALLOW_DIRTY=1` override that stamps the session as dirty), and records the
+binary sha256 + full commit + provenance; **P2-23** a failed run best-effort
+resets/unmanages the test installation and removes `G1Probe`; **P3-21** the
+vacuous `all(...)` assertions and the launch-key contract are fixed; the final
+invariant is now sha256 + mtime, not just mtime. A deliberate mid-gate failure
+was exercised: no residue, zero installations/loadouts/blobs left behind.
+
 Follow-up owner decisions on the same branch: **P1-2** global `journal revert`
 + `--yes` (D23), **P2-4** wipe-and-reconverge documented + pinned (D26),
 **P2-8** TUI/CLI manage auto-adopt (D24), **P2-19** doc-18 dialogs implemented
@@ -88,8 +97,6 @@ and the letter-key map blessed as D-UI-15 (D25). The G1 dry pass now reports
 | **P1-6 (re-run)** G1 launch evidence | The committed sessions' launch steps were 30.6 s / 19.1 s / ~5 s back-to-back — not real play sessions. Re-run G1 with the new `launch_wait_ms ≥ 60s` assertion and re-issue all three artifacts (or mark the launch half unverified). Recommendation: re-run after the next slice. |
 | **P2-10** palette completeness | Help/Messages/Jobs/About now appear. Screen commands and the D-UI-3 status segments are still missing; needs the doc-16 command registry. Recommendation: one registry shared by palette, hints, and keymap sheet. |
 | **P2-17** CJK/columns | `%-30.30s` counts runes; needs one cell-aware row formatter. Recommendation: do it with the Library screen, where real mod names arrive. |
-| **P2-20** G1 provenance | Gate should refuse a `dev`/dirty/≠HEAD binary and record its sha256. The Makefile now detects untracked dirt; the gate change is still open. |
-| **P2-23** G1 failure cleanup | `die` leaves `G1Probe`/managed state in the real game folder. Recommendation: best-effort `loadout reset` + `game unmanage --keep-files` on exit. |
 | **P3-1** symlinked game roots | `indexer.WalkDir` does not follow a symlinked root; `EvalSymlinks` on detected paths. |
 | **P3-2** CAS export corruption | `Verify` exists but is not called on extract. Recommendation: verify-on-export (hashing is fast) or a scrub job. |
 | **P3-8** bus-wait goroutine leak | Add `Bus.Close()` / quit select. |
