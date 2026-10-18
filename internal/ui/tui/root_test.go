@@ -678,6 +678,27 @@ func TestRootNexusStatusSegment(t *testing.T) {
 	}
 }
 
+func TestRootDownloadsScreenAndStatus(t *testing.T) {
+	r := sized(t)
+	snap := testSnap()
+	snap.Downloads = []screens.DownloadSummary{{
+		ID: "dl-1", Name: "Ordinator", Game: "Skyrim SE",
+		FileSize: 15 << 20, Progress: 0.45, Rate: 3.2 * 1024 * 1024, Status: "running",
+	}}
+	r.Update(snapshotMsg{snap: snap})
+	content := ansi.Strip(r.View().Content)
+	if !strings.Contains(content, "⇣ 1 active") || !strings.Contains(content, "45%") {
+		t.Fatalf("missing download status segment:\n%s", content)
+	}
+	feed(r, tea.KeyPressMsg{Text: "d", Code: 'd'})
+	if got := r.Shell().Stack().Top().Title(); got != "Downloads" {
+		t.Fatalf("top = %q, want Downloads", got)
+	}
+	if !strings.Contains(ansi.Strip(r.View().Content), "Ordinator") {
+		t.Fatalf("downloads row missing")
+	}
+}
+
 func TestRootLibraryNavigationAndInstallDialog(t *testing.T) {
 	snap := testSnap()
 	snap.Library = []screens.LibraryItemSummary{{

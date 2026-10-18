@@ -49,6 +49,7 @@ const (
 	ActionSidebar     = "sidebar"
 	ActionAbout       = "about"
 	ActionLibrary     = "library"
+	ActionDownloads   = "downloads"
 	ActionNexusLogin  = "nexus-login"
 	ActionNexusLogout = "nexus-logout"
 )

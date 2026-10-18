@@ -16,10 +16,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/download"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/downloads"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/games"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/home"
@@ -44,6 +46,8 @@ type Options struct {
 	// AuthExpired fires when the Nexus refresh token is rejected; the root
 	// re-prompts the login overlay.
 	AuthExpired <-chan struct{}
+	// Downloads is the live transfer manager (3.5); nil in headless tests.
+	Downloads *download.Manager
 }
 
 // actionResultMsg is the async completion of an Actions call.
@@ -69,6 +73,9 @@ type jobEventMsg jobs.Event
 
 // protocolMsg is a protocol link handed over by the single-instance socket.
 type protocolMsg struct{ args []string }
+
+// downloadChangedMsg is a coalesced download-manager update.
+type downloadChangedMsg struct{}
 
 // authExpiredMsg is the session-expired signal (the auth manager callback
 // pushes into a channel; the TUI never calls into the manager from a job
@@ -148,6 +155,7 @@ type Root struct {
 	initialProtocol []string
 	authExpired     <-chan struct{}
 	loginFlow       nexusauth.Flow
+	downloads       *download.Manager
 }
 
 // New builds the root with Home as the initial screen.
@@ -165,6 +173,7 @@ func New(snap screens.Snapshot, opts Options) *Root {
 		protocol:        opts.Protocol,
 		initialProtocol: opts.InitialProtocol,
 		authExpired:     opts.AuthExpired,
+		downloads:       opts.Downloads,
 	}
 	r.shell = shell.New(home.New(r.snap), shell.ShellOptions{
 		Build:       opts.Build,
@@ -180,7 +189,7 @@ func New(snap screens.Snapshot, opts Options) *Root {
 
 // Init implements tea.Model.
 func (r *Root) Init() tea.Cmd {
-	return tea.Batch(r.shell.Init(), r.waitForJobEvent(), r.waitForProtocol(), r.initialProtocolCmd(), r.waitForAuthExpired())
+	return tea.Batch(r.shell.Init(), r.waitForJobEvent(), r.waitForProtocol(), r.initialProtocolCmd(), r.waitForAuthExpired(), r.waitForDownloads())
 }
 
 // Update implements tea.Model: root intents and action results first, then the
@@ -287,6 +296,27 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, nil
 	case shell.LoginIntentMsg:
 		return r, r.onLoginIntent(m)
+	case downloadChangedMsg:
+		if r.downloads != nil {
+			r.snap.Downloads = downloadSummaries(r.downloads.List())
+			r.shell.SetStatus(r.statusSegments())
+		}
+		return r, r.waitForDownloads()
+	case screens.DownloadActionMsg:
+		if r.downloads == nil {
+			return r, nil
+		}
+		switch m.Action {
+		case screens.DownloadPause:
+			r.downloads.Pause(m.ID)
+		case screens.DownloadResume:
+			r.downloads.Resume(m.ID)
+		case screens.DownloadCancel:
+			r.downloads.Cancel(m.ID)
+		}
+		r.snap.Downloads = downloadSummaries(r.downloads.List())
+		r.shell.SetStatus(r.statusSegments())
+		return r, nil
 	case authExpiredMsg:
 		r.shell.Bus().Publish(shell.Event{
 			Kind: "nexus", Level: shell.LevelWarn,
@@ -526,6 +556,30 @@ func (r *Root) statusSegments() []shell.Segment {
 		text = "⚡ Nexus"
 	}
 	segs := []shell.Segment{{Prio: shell.PrioLogin, Text: text}}
+	active, paused := 0, 0
+	var first *screens.DownloadSummary
+	for i := range r.snap.Downloads {
+		d := &r.snap.Downloads[i]
+		switch d.Status {
+		case "running":
+			active++
+			if first == nil {
+				first = d
+			}
+		case "paused":
+			paused++
+		}
+	}
+	if active+paused > 0 {
+		txt := fmt.Sprintf("⇣ %d active", active)
+		if paused > 0 {
+			txt += fmt.Sprintf(" · %d paused", paused)
+		}
+		if first != nil {
+			txt += fmt.Sprintf(" · %.0f%% · %s/s", first.Progress*100, rateText(first.Rate))
+		}
+		segs = append(segs, shell.Segment{Prio: shell.PrioLoadout, Text: txt})
+	}
 	if r := r.snap.NexusRate; r.Seen && r.HourlyRemaining >= 0 {
 		segs = append(segs, shell.Segment{
 			Prio: shell.PrioRate,
@@ -533,6 +587,22 @@ func (r *Root) statusSegments() []shell.Segment {
 		})
 	}
 	return segs
+}
+
+// waitForDownloads waits for a coalesced manager change. Quitting cancels
+// r.ctx (the manager channel is never closed).
+func (r *Root) waitForDownloads() tea.Cmd {
+	if r.downloads == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		select {
+		case <-r.downloads.Changes():
+			return downloadChangedMsg{}
+		case <-r.ctx.Done():
+			return nil
+		}
+	}
 }
 
 // waitForAuthExpired re-prompts the login overlay when the manager rejects a
@@ -939,6 +1009,8 @@ func (r *Root) screen(id string) (shell.Screen, bool) {
 		return games.New(r.snap), true
 	case "library":
 		return libraryui.New(r.snap), true
+	case "downloads":
+		return downloads.New(r.snap), true
 	}
 	return nil, false
 }
@@ -1013,4 +1085,17 @@ func Dump(snap screens.Snapshot, opts Options, width, height int, screenID strin
 		r.Update(shell.NavigateMsg{ID: screenID})
 	}
 	return r.View().Content
+}
+
+func rateText(rate float64) string {
+	if rate <= 0 {
+		return "—"
+	}
+	if rate < 1024 {
+		return fmt.Sprintf("%.0f B", rate)
+	}
+	if rate < 1024*1024 {
+		return fmt.Sprintf("%.1f KB", rate/1024)
+	}
+	return fmt.Sprintf("%.1f MB", rate/(1024*1024))
 }

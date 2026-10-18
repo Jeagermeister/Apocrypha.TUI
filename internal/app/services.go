@@ -18,6 +18,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/download"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/installer"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusclient "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/client"
@@ -41,6 +42,7 @@ type Services struct {
 	NexusAuth  *nexusauth.Manager
 	NexusAPI   *nexusclient.Client
 	NexusCache *nexusclient.Store
+	Downloads  *download.Manager
 	Manager    *loadout.Manager
 	DiskState  *diskstate.Store
 	SyncState  *syncstate.Store
@@ -96,6 +98,7 @@ func NewServices(a *App) (*Services, error) {
 		NexusAuth:  nexusAuth,
 		NexusAPI:   nexusclient.New(nil, nexusAuth, nexusclient.DefaultConfig(nexusAuth.Config, Version)),
 		NexusCache: nexusclient.NewStore(a.DB.SQL()),
+		Downloads:  download.NewManager(nil),
 		DiskState:  diskstate.New(a.DB.SQL()),
 		SyncState:  syncstate.New(a.DB.SQL()),
 		Launch:     launchFunc(),

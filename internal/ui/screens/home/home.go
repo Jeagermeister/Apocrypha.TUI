@@ -31,6 +31,8 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		return s, func() tea.Msg { return shell.NavigateMsg{ID: "games"} }
 	case "l":
 		return s, func() tea.Msg { return shell.NavigateMsg{ID: "library"} }
+	case "d":
+		return s, func() tea.Msg { return shell.NavigateMsg{ID: "downloads"} }
 	}
 	return s, nil
 }
@@ -43,7 +45,7 @@ func (s *Screen) Summary() string { return fmt.Sprintf("%d games managed", len(s
 
 // Hints implements shell.Screen.
 func (s *Screen) Hints() []shell.Hint {
-	return []shell.Hint{{Key: "g", Action: "games"}, {Key: "l", Action: "library"}, {Key: "?", Action: "help"}}
+	return []shell.Hint{{Key: "g", Action: "games"}, {Key: "l", Action: "library"}, {Key: "d", Action: "downloads"}, {Key: "?", Action: "help"}}
 }
 
 // Body implements shell.Screen.

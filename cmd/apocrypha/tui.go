@@ -39,6 +39,7 @@ func runTUI(ctx context.Context, inst *instance.Instance, initial []string) erro
 	if err != nil {
 		return err
 	}
+	defer svc.Downloads.Close()
 	// The auth manager runs on job goroutines; a non-blocking channel carries
 	// the session-expired signal to the TUI event loop (3.2).
 	authExpired := make(chan struct{}, 1)
@@ -62,6 +63,7 @@ func runTUI(ctx context.Context, inst *instance.Instance, initial []string) erro
 		Actions:     actions,
 		Context:     ctx,
 		AuthExpired: authExpired,
+		Downloads:   svc.Downloads,
 		CheckUpdate: func() (string, error) {
 			if sourceDir == "" {
 				return "", fmt.Errorf("no embedded checkout — release self-update lands in 7.5")
