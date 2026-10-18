@@ -85,6 +85,11 @@ type InstallTarget struct {
 	// Destination is the game-root-relative destination folder
 	// (DestinationGamePath).
 	Destination string
+	// WholeArchive installs the archive's full file tree under Destination,
+	// preserving every relative path (NMS 5.50+ loose MBIN/EXML mods). When
+	// set, KnownValidFileExtensions acts as an include filter; the match
+	// heuristics below are skipped.
+	WholeArchive bool
 	// KnownSourceFolderNames are archive folder paths that map directly to
 	// Destination (e.g. "Data", "GAMEDATA/MODS"). Matching is by normalized
 	// path suffix so a wrapper folder around the mod still resolves.
@@ -207,13 +212,16 @@ var registry = []Game{
 		Module:      ModuleGeneric,
 		SteamAppIDs: []int{275850},
 		PrimaryFile: "Binaries/NMS.exe", // exe lives in Binaries/ (verify per D17 note)
-		// NMS post-5.50 loose-file convention: only GAMEDATA/MODS is live; the
-		// root MODS/ and GAMEDATA/PCBANKS/MODS/ folders are deprecated traps
-		// (nexusmods.com/nomanssky/articles/120).
+		// NMS 5.50+ loads loose .MBIN/.EXML files under GAMEDATA/MODS and no
+		// longer needs .pak repacking. Only GAMEDATA/MODS is live; the root
+		// MODS/ and GAMEDATA/PCBANKS/MODS/ folders are deprecated traps.
+		// Lua/AMUMSS sources and readmes are archive material, not game files.
 		InstallTargets: []InstallTarget{{
 			Destination:              "GAMEDATA/MODS",
-			KnownSourceFolderNames:   []string{"GAMEDATA/MODS", "MODS"},
-			KnownValidFileExtensions: []string{".pak"},
+			WholeArchive:             true,
+			KnownValidFileExtensions: []string{".exml", ".mbin", ".mxml"},
+			SubPathsToDiscard:        []string{"__MACOSX"},
+			FileExtensionsToDiscard:  []string{".lua", ".txt", ".md", ".png", ".jpg", ".jpeg", ".pak"},
 		}},
 	},
 	{

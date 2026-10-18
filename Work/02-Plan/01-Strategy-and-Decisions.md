@@ -272,4 +272,20 @@ Implementing D11: the interactive TUI is the instance. `instance.Acquire` takes 
 
 **Remaining 3.7 polish.** Bulk update-all/selected, the reference's 30 s update-check cooldown, retry-failed prompt, hide/show-updates filter, read-only collection cleanup (Phase 4), and the free-account NXM update handoff. No production Nexus update run has been performed.
 
-**NMS installer note (live 2026-10-18).** The first live Nexus handoff (Better Rewards, mod 1460) downloaded and ingested correctly, but the archive contains AMUMSS `.lua`/`.EXML` **source** files, not a ready `.pak`. The NMS generic target intentionally installs `.pak` files under `GAMEDATA/MODS`; raw Lua is not deployable without AMUMSS compilation. The install chain now reports `no installer supports "…": found no matching targets (wanted .pak under GAMEDATA/MODS)` instead of a generic failure, and a completed download emits a “✓ Downloaded … — install it from the Library” toast. AMUMSS compilation remains a future game-specific installer/tool, not part of the beta handoff.
+**NMS installer note (superseded by D38).** The first live handoff (Better Rewards, mod 1460) downloaded and ingested correctly. The old `.pak`-only target was wrong for current NMS; see **D38** for the loose-file installer and the successful apply.
+
+
+### D38 — NMS 5.50+ loose-file installer (replace the obsolete .pak assumption) *(2026-10-18)*
+
+**Correction from live use.** No Man's Sky 5.50+ loads mod data as loose **`.MBIN`/`.EXML`** files under `GAMEDATA/MODS`; `.pak` repacking is largely obsolete, and mods such as Better Rewards ship an archive tree (`BetterRewardsCombined/METADATA/.../*.EXML`, `GLOBALS/*.EXML`) plus AMUMSS `.lua`/readme material. The previous NMS target (`known ext .pak`) was therefore wrong and refused real current mods.
+
+**Installer.** `InstallTarget` gained a **`WholeArchive`** mode: install the archive's full relative tree under `Destination`, with `KnownValidFileExtensions` as an include filter and the existing discard lists applied. The NMS target is now:
+- destination `GAMEDATA/MODS`
+- whole archive, include `.EXML`, `.MBIN`, `.MXML`
+- discard `__MACOSX`, `.lua`, `.txt`, `.md`, images, `.pak`
+
+This preserves `BetterRewardsCombined/...` exactly under `GAMEDATA/MODS`, matching the NMS loose-file layout. Other games' pattern-match targets are unchanged. Mods that only ship AMUMSS `.lua` sources (no EXML/MBIN) still need external AMUMSS compilation; the library keeps the original archive for that future tool.
+
+**Live verification.** Better Rewards 7.06 installed and `loadout sync 1` extracted exactly three files:
+`GAMEDATA/MODS/BetterRewardsCombined/{GLOBALS/GCGAMEPLAYGLOBALS.GLOBAL.EXML, METADATA/REALITY/TABLES/EXPEDITIONREWARDTABLE.EXML, .../REWARDTABLE.EXML}`.
+The completion toast and specific installer-refusal reason remain in place. Tests cover the NMS tree preservation/filtering.

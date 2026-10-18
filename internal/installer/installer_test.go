@@ -9,6 +9,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
@@ -28,7 +30,9 @@ type fixture struct {
 	game game.Game
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T) *fixture { return newFixtureFor(t, 489830) }
+
+func newFixtureFor(t *testing.T, appid int) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "apocrypha.db"))
@@ -50,13 +54,13 @@ func newFixture(t *testing.T) *fixture {
 	}
 	los := loadout.NewStore(d.SQL(), j)
 
-	g := game.BySteamAppID(489830)
+	g := game.BySteamAppID(appid)
 	if g == nil {
-		t.Fatal("SkyrimSE not in registry")
+		t.Fatalf("appid %d not in registry", appid)
 	}
 	repo := game.NewRepo(d.SQL())
 	instID, err := repo.Manage(ctx, game.Installation{
-		Game: g, Store: game.StoreSteam, StoreID: "489830", Name: "Skyrim SE",
+		Game: g, Store: game.StoreSteam, StoreID: strconv.Itoa(appid), Name: g.DisplayName,
 		Path: t.TempDir(), TargetOS: game.OSLinux,
 	}, g)
 	if err != nil {
@@ -282,6 +286,36 @@ func TestPathSuffixMatch(t *testing.T) {
 	}
 	if containsPathSuffix([]string{"GAMEDATA/MODS"}, "GAMEDATA/MODS2") {
 		t.Fatal("non-boundary suffix matched")
+	}
+}
+
+func TestNMSLooseFileArchivePreservesTree(t *testing.T) {
+	f := newFixtureFor(t, 275850)
+	item, root := addItem(t, f, map[string][]byte{
+		"BetterRewardsCombined/BetterRewards.lua":                        []byte("lua"),
+		"BetterRewardsCombined/METADATA/REALITY/TABLES/REWARDTABLE.EXML": []byte("exml"),
+		"BetterRewardsCombined/GLOBALS/GCGAMEPLAYGLOBALS.GLOBAL.EXML":    []byte("global"),
+		"BetterRewardsCombined/AMUMSS_v5.6.2.0w.txt":                     []byte("readme"),
+		"BetterRewardsCombined/METADATA/REALITY/TABLES/REWARDTABLE.MBIN": []byte("mbin"),
+	})
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	files := installFiles(t, f, res.GroupID)
+	for _, want := range []string{
+		"GAMEDATA/MODS/BetterRewardsCombined/METADATA/REALITY/TABLES/REWARDTABLE.EXML",
+		"GAMEDATA/MODS/BetterRewardsCombined/GLOBALS/GCGAMEPLAYGLOBALS.GLOBAL.EXML",
+		"GAMEDATA/MODS/BetterRewardsCombined/METADATA/REALITY/TABLES/REWARDTABLE.MBIN",
+	} {
+		if _, ok := files[want]; !ok {
+			t.Fatalf("missing %s in %v", want, files)
+		}
+	}
+	for path := range files {
+		if strings.HasSuffix(strings.ToLower(path), ".lua") || strings.HasSuffix(strings.ToLower(path), ".txt") {
+			t.Fatalf("non-game file installed: %s", path)
+		}
 	}
 }
 

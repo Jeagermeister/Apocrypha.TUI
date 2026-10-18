@@ -158,12 +158,26 @@ func (g *Generic) Execute(ctx context.Context, jtx *journal.Tx, item library.Ite
 		return NotSupported("found no targets to match against"), nil
 	}
 	for _, target := range g.Targets {
-		match := findMatch(root, target)
-		if match == nil {
-			continue
+		var (
+			files  []installFile
+			reason string
+		)
+		if target.WholeArchive {
+			// NMS 5.50+ loose-file tree: preserve every path under the
+			// destination; the target's extensions are an include filter.
+			files, reason = collectInstallFiles(root, target)
+			files = filterIncludes(files, target.KnownValidFileExtensions)
+		} else {
+			match := findMatch(root, target)
+			if match == nil {
+				continue
+			}
+			files, reason = collectInstallFiles(match, target)
 		}
-		files, reason := collectInstallFiles(match, target)
 		if len(files) == 0 {
+			if reason == "" {
+				reason = "matched the archive shape but found no installable files"
+			}
 			return NotSupported(reason), nil
 		}
 		var newFiles []loadout.NewFile
@@ -286,6 +300,19 @@ func collectInstallFiles(match *library.TreeNode, target game.InstallTarget) ([]
 		return nil, "matched a target but found no installable files"
 	}
 	return out, ""
+}
+
+func filterIncludes(files []installFile, exts []string) []installFile {
+	if len(exts) == 0 {
+		return files
+	}
+	out := files[:0]
+	for _, f := range files {
+		if containsFold(exts, strings.ToLower(path.Ext(f.node.Name))) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func discardedPath(rel string, discards []string) bool {
