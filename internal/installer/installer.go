@@ -160,7 +160,7 @@ func (g *Generic) Execute(ctx context.Context, jtx *journal.Tx, item library.Ite
 	if hasFomod(root) {
 		// A FOMOD archive must not fall through to whole-archive/pak-style
 		// installation: it contains multiple mutually exclusive variants.
-		return NotSupported("FOMOD installer required — this archive has a fomod/ModuleConfig.xml with selectable variants (FOMOD wizard lands in Phase 4)"), nil
+		return NotSupported("FOMOD installer required — this archive has a fomod/ModuleConfig.xml with selectable variants; open it through the FOMOD wizard"), nil
 	}
 	for _, target := range g.Targets {
 		var (
@@ -377,10 +377,22 @@ func containsFold(list []string, want string) bool {
 	return false
 }
 
-// ChainForGame builds the wave-1 installer chain from the registry targets.
-func ChainForGame(g *game.Game) []Installer {
+// ChainOptions configures optional installers. Fomod is nil unless the caller
+// has a CAS-backed config reader and wants FOMOD support in the chain.
+type ChainOptions struct {
+	Fomod *Fomod
+}
+
+// ChainForGame builds the installer chain from the registry targets. FOMOD is
+// deliberately opt-in: the TUI only enables it once the wizard has a selection
+// (or the caller explicitly requests defaults).
+func ChainForGame(g *game.Game, opts ...ChainOptions) []Installer {
 	if g == nil || len(g.InstallTargets) == 0 {
 		return nil
 	}
-	return []Installer{&Generic{Targets: g.InstallTargets}}
+	var chain []Installer
+	if len(opts) > 0 && opts[0].Fomod != nil {
+		chain = append(chain, opts[0].Fomod)
+	}
+	return append(chain, &Generic{Targets: g.InstallTargets})
 }

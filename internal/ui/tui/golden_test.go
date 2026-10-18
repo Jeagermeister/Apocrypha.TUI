@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
@@ -82,6 +83,22 @@ func renderGolden(screen string, width, height int) string {
 			{ID: "j3", Name: "Index game folder", Kind: "index", Status: "completed", Percent: 1, Total: 100, Done: 100},
 		}, nil))
 		return r.View().Content
+	case "fomod":
+		r := New(snap, goldenOptions())
+		r.Update(tea.WindowSizeMsg{Width: width, Height: height})
+		cfg := &fomodengine.Config{ModuleName: "Faster Scanning", Steps: []fomodengine.Step{{
+			Name: "Scanning Options",
+			Groups: []fomodengine.Group{{
+				Name: "Speed", Type: fomodengine.SelectExactlyOne,
+				Options: []fomodengine.Option{
+					{Name: "1 Sec.", Description: "Scan anything in 1 sec.", Type: fomodengine.TypeOptional},
+					{Name: "Instant", Description: "Scan anything instantly.", Type: fomodengine.TypeOptional},
+					{Name: "1 Sec. + No Delay", Description: "No delay between scans.", Type: fomodengine.TypeOptional},
+				},
+			}},
+		}}}
+		r.Shell().OpenOverlay(shell.NewFomodOverlay(cfg, "Faster Scanning", "Loadout A"))
+		return r.View().Content
 	default:
 		return Dump(snap, goldenOptions(), width, height, screen)
 	}
@@ -92,7 +109,7 @@ func renderGolden(screen string, width, height int) string {
 //
 //	GOLDEN_UPDATE=1 go test ./internal/ui/tui -run TestGoldenFrames
 func TestGoldenFrames(t *testing.T) {
-	screens := []string{"home", "games", "game:1", "mods:11", "library", "downloads", "login", "dialog", "jobs"}
+	screens := []string{"home", "games", "game:1", "mods:11", "library", "downloads", "login", "dialog", "jobs", "fomod"}
 	sizes := [][2]int{{80, 24}, {118, 30}, {140, 32}}
 	dir := filepath.Join("testdata", "golden")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
+	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/platform/linux"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
@@ -49,6 +50,10 @@ type Actions interface {
 	AddLibraryFile(ctx context.Context, path string) (string, error)
 	// InstallLibraryItem runs the game installer chain into a loadout.
 	InstallLibraryItem(ctx context.Context, loadoutID, itemID int64) (string, error)
+	// FomodConfig parses a FOMOD item's choices for the wizard.
+	FomodConfig(ctx context.Context, itemID int64) (*fomodengine.Config, error)
+	// InstallLibraryItemWithFomod installs with the wizard's selection.
+	InstallLibraryItemWithFomod(ctx context.Context, loadoutID, itemID int64, sel *fomodengine.Selection) (string, error)
 	// DeleteLibraryItems removes library rows + linked loadout groups.
 	DeleteLibraryItems(ctx context.Context, ids []int64) (string, error)
 	// NexusLoginStart starts a PKCE flow and returns the authorize URL.
@@ -216,6 +221,22 @@ func (a serviceActions) InstallLibraryItem(ctx context.Context, loadoutID, itemI
 		name = item.Name
 	}
 	res, err := a.svc.InstallLibraryItem(ctx, loadoutID, itemID)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("✓ Installed %s (group %d, %s) — apply to deploy", name, res.GroupID, res.Installer), nil
+}
+
+func (a serviceActions) FomodConfig(ctx context.Context, itemID int64) (*fomodengine.Config, error) {
+	return a.svc.FomodConfig(ctx, itemID)
+}
+
+func (a serviceActions) InstallLibraryItemWithFomod(ctx context.Context, loadoutID, itemID int64, sel *fomodengine.Selection) (string, error) {
+	name := fmt.Sprintf("item %d", itemID)
+	if item, err := a.svc.Library.Get(ctx, itemID); err == nil {
+		name = item.Name
+	}
+	res, err := a.svc.InstallLibraryItemWithFomod(ctx, loadoutID, itemID, sel)
 	if err != nil {
 		return "", err
 	}

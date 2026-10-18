@@ -147,6 +147,12 @@ type Root struct {
 	pendingStoreID   string
 	pendingName      string
 
+	// FOMOD wizard handoff: the confirmed install waits for the overlay's
+	// selection instead of running the installer immediately.
+	fomodItemID    int64
+	fomodLoadoutID int64
+	fomodName      string
+
 	// lastLoadoutID is the user's most recently opened loadout — the
 	// library screen's install context (wireframe 06's "loadout context").
 	lastLoadoutID int64
@@ -431,6 +437,20 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Buttons: []shell.Button{{ID: "cancel", Label: "Cancel", Default: true}, {ID: "delete", Label: "Delete", Danger: true}},
 		})
 		return r, nil
+	case shell.FomodSelectionMsg:
+		id, loadoutID, name := r.fomodItemID, r.fomodLoadoutID, r.fomodName
+		r.fomodItemID, r.fomodLoadoutID, r.fomodName = 0, 0, ""
+		if m.Cancelled {
+			r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: shell.LevelWarn, Text: "FOMOD install cancelled — nothing written"})
+			return r, nil
+		}
+		if id == 0 || r.actions == nil {
+			return r, nil
+		}
+		sel := m.Selection
+		return r, r.runAction(jobSpec{kind: "install", label: "Install " + name}, func(ctx context.Context) (string, error) {
+			return r.actions.InstallLibraryItemWithFomod(ctx, loadoutID, id, &sel)
+		})
 	case screens.ToggleItemMsg:
 		verb := "Enabled"
 		if !m.Enabled {
@@ -992,6 +1012,23 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 		if res.ButtonID == "install" {
 			loadoutID := r.pendingLoadoutID
 			name := r.pendingName
+			if r.actions != nil {
+				cfg, err := r.actions.FomodConfig(r.ctx, id)
+				if err != nil {
+					r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: shell.LevelError, Text: err.Error()})
+					return nil
+				}
+				if cfg != nil {
+					r.pending = pendingNone
+					r.fomodItemID, r.fomodLoadoutID, r.fomodName = id, loadoutID, name
+					target := "loadout"
+					if lo, ok := r.loadoutByID(loadoutID); ok {
+						target = lo.Name
+					}
+					r.shell.OpenOverlay(shell.NewFomodOverlay(cfg, name, target))
+					return nil
+				}
+			}
 			return r.runAction(jobSpec{kind: "install", label: "Install " + name}, func(ctx context.Context) (string, error) {
 				return r.actions.InstallLibraryItem(ctx, loadoutID, id)
 			})

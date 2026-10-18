@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
@@ -441,6 +442,63 @@ func TestShellContentPanel(t *testing.T) {
 		if got := lipgloss.Width(ansi.Strip(l)); got != 118 {
 			t.Fatalf("row %d width = %d, want 118", i, got)
 		}
+	}
+}
+
+// TestFomodOverlayWalk — the wizard renders, toggles a group, advances, and
+// returns the final selection; esc returns the cancelled result.
+func TestFomodOverlayWalk(t *testing.T) {
+	cfg := &fomodengine.Config{
+		ModuleName: "Sample",
+		Steps: []fomodengine.Step{
+			{Name: "Step 1", Groups: []fomodengine.Group{{
+				Name: "Choice", Type: fomodengine.SelectExactlyOne,
+				Options: []fomodengine.Option{
+					{Name: "One", Type: fomodengine.TypeOptional},
+					{Name: "Two", Type: fomodengine.TypeOptional},
+				},
+			}}},
+			{Name: "Step 2", Groups: []fomodengine.Group{{
+				Name: "Any", Type: fomodengine.SelectAny,
+				Options: []fomodengine.Option{{Name: "Required", Type: fomodengine.TypeRequired}},
+			}}},
+		},
+	}
+	o := NewFomodOverlay(cfg, "Sample", "Loadout A")
+	o.SetTheme(theme.New(theme.ModConsole, theme.Standard))
+	view := ansi.Strip(o.View(80, 24))
+	for _, want := range []string{"FOMOD INSTALLER", "step 1 of 2", "CHOICE", "(•) One", "Next"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("wizard missing %q:\n%s", want, view)
+		}
+	}
+
+	// Move to option Two, select it, then advance to the final step.
+	o.Update(keyRune('j'))
+	o.Update(keyRune(' '))
+	if o.Selection().Steps[0].Groups[0].Options[0] || !o.Selection().Steps[0].Groups[0].Options[1] {
+		t.Fatalf("toggle did not move the radio selection: %+v", o.Selection())
+	}
+	o.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	o.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // next
+	if o.step != 1 {
+		t.Fatalf("wizard step = %d, want 1", o.step)
+	}
+	o.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	_, cmd := o.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // install
+	if cmd == nil || !o.Done() {
+		t.Fatal("final enter did not close the wizard")
+	}
+	msg, ok := cmd().(FomodSelectionMsg)
+	if !ok || msg.Cancelled || !msg.Selection.Steps[0].Groups[0].Options[1] {
+		t.Fatalf("FOMOD result = %#v", cmd())
+	}
+
+	cancel := NewFomodOverlay(cfg, "Sample", "Loadout A")
+	_, cmd = cancel.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	msg, ok = cmd().(FomodSelectionMsg)
+	if !ok || !msg.Cancelled {
+		t.Fatalf("cancel result = %#v", cmd())
 	}
 }
 

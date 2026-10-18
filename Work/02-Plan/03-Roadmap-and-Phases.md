@@ -67,9 +67,9 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 
 | # | Work item | Exit criterion |
 |---|---|---|
-| 4.1 | **Sanitizer first**: port path-traversal defense + C# theory vectors as tests | Vectors pass before engine exists (red→green) |
-| 4.2 | `games/fomod` engine: ModuleConfig.xml parse, conditional flags, step/group/option model, copy-instruction generation | Golden tests over harvested `TestCases/` fixtures match documented C# outputs |
-| 4.3 | FOMOD wizard overlay (group-type widgets, Required/Disabled semantics, validator, Percent, Back/Next/Cancel) + preset/defaults mode (collections prerequisite) | Interactive install of a real FOMOD mod; preset mode unattended |
+| 4.1 | **Sanitizer first**: port path-traversal defense + C# theory vectors as tests | **DONE 2026-10-18** — vectors pass |
+| 4.2 | `games/fomod` engine: ModuleConfig.xml parse, conditional flags, step/group/option model, copy-instruction generation | **DONE 2026-10-18** — unpacked + packed corpus pass (16 archives) |
+| 4.3 | FOMOD wizard overlay (group-type widgets, Required/Disabled semantics, validator, Percent, Back/Next/Cancel) + preset/defaults mode (collections prerequisite) | **Wizard done 2026-10-18**; real Faster Scanning UTF-16 config parses with 4 folder options. Preset persistence remains |
 | 4.4 | `games/bethesda`: TES4 header + MAST masters + light-plugin flags parser (fixture-tested vs real plugins), plugins.txt intrinsic file, stop-pattern installer config (harvested), SKSE/F4SE launch | Skyrim SE & FO4 modules register; plugin parse validated against ≥20 real mods |
 | 4.5 | Bethesda diagnostics subset: missing-master, engine-limits, save-breaking-change (template port) | Diagnostics screen shows real findings |
 | 4.6 | Plugin load-order screen (move keys, direction, persistence) + File-conflicts screen (winner/loser, priority ops) | Sorting parity for Bethesda games |

@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
@@ -163,6 +164,8 @@ type fakeActions struct {
 	nexusOpened   string
 	nexusCopied   string
 	nexusDownload nexusprotocol.URL
+	fomodCfg      *fomodengine.Config
+	fomodSel      *fomodengine.Selection
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -229,6 +232,15 @@ func (f *fakeActions) AddLibraryFile(_ context.Context, path string) (string, er
 func (f *fakeActions) InstallLibraryItem(_ context.Context, _, itemID int64) (string, error) {
 	f.installedItem = itemID
 	return "✓ Installed", nil
+}
+
+func (f *fakeActions) FomodConfig(context.Context, int64) (*fomodengine.Config, error) {
+	return f.fomodCfg, nil
+}
+
+func (f *fakeActions) InstallLibraryItemWithFomod(_ context.Context, _, itemID int64, sel *fomodengine.Selection) (string, error) {
+	f.installedItem, f.fomodSel = itemID, sel
+	return "✓ Installed via FOMOD", nil
 }
 
 func (f *fakeActions) DeleteLibraryItems(context.Context, []int64) (string, error) {
@@ -735,6 +747,45 @@ func TestRootLibraryNavigationAndInstallDialog(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(d.Spec().Body, " "), "Loadout A") {
 		t.Fatalf("dialog body lacks the install target: %+v", d.Spec().Body)
+	}
+}
+
+func TestRootFomodWizardSelectionReachesAction(t *testing.T) {
+	snap := testSnap()
+	snap.Library = []screens.LibraryItemSummary{{ID: 7, Name: "Faster Scanning", Version: "7.0", Source: "nexus"}}
+	cfg := &fomodengine.Config{
+		ModuleName: "Faster Scanning",
+		Steps: []fomodengine.Step{{
+			Name: "Scanning Options",
+			Groups: []fomodengine.Group{{
+				Name: "Speed", Type: fomodengine.SelectExactlyOne,
+				Options: []fomodengine.Option{
+					{Name: "1 sec", Type: fomodengine.TypeOptional},
+					{Name: "Instant", Type: fomodengine.TypeOptional},
+				},
+			}},
+		}},
+	}
+	fake := &fakeActions{snap: snap, fomodCfg: cfg}
+	r := New(snap, Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, tea.KeyPressMsg{Text: "l", Code: 'l'})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // open install confirm
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // confirm install -> FOMOD overlay
+	if _, ok := r.Shell().CurrentOverlay().(*shell.FomodOverlay); !ok {
+		t.Fatalf("overlay = %T, want FomodOverlay", r.Shell().CurrentOverlay())
+	}
+	// Select the second option, then walk to the Install button.
+	r.Update(tea.KeyPressMsg{Text: "j", Code: 'j'})
+	r.Update(tea.KeyPressMsg{Text: " ", Code: ' '})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if fake.fomodSel == nil || !fake.fomodSel.Steps[0].Groups[0].Options[1] {
+		t.Fatalf("selection did not reach the action: %+v", fake.fomodSel)
+	}
+	if fake.installedItem != 7 {
+		t.Fatalf("installed item = %d, want 7", fake.installedItem)
 	}
 }
 

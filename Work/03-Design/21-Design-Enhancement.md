@@ -125,9 +125,10 @@
   2026-10-18:** `NO_COLOR` suppresses color/paint while borders, CAPS, glyphs and
   reverse selection remain; auto-detection selects truecolor, ANSI-256, ANSI-16
   or none from `COLORTERM`/`TERM`, with `APOCRYPHA_COLOR` as an override. Frozen
-  goldens cover Home, Games, Game, Mods, Library, Downloads, login, dialog and
-  jobs at 80×24, 118×30 and 140×32 (`internal/ui/tui/testdata/golden`), with
-  `GOLDEN_UPDATE=1` as the deliberate regeneration path.
+  goldens cover Home, Games, Game, Mods, Library, Downloads, login, dialog,
+  jobs and the FOMOD wizard at 80×24, 118×30 and 140×32
+  (`internal/ui/tui/testdata/golden`), with `GOLDEN_UPDATE=1` as the deliberate
+  regeneration path.
 
 ## Placement / priority
 

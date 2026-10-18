@@ -16,6 +16,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
+	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/db"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
@@ -128,6 +129,70 @@ func installFiles(t *testing.T, f *fixture, groupID int64) map[string]string {
 		}
 	}
 	return out
+}
+
+func TestFomodInstallsSelectedVariant(t *testing.T) {
+	f := newFixture(t)
+	xml := []byte(`<config><moduleName>Test FOMOD</moduleName>
+	  <installSteps><installStep name="Step 1"><optionalFileGroups>
+	    <group name="Choice" type="SelectExactlyOne"><plugins>
+	      <plugin name="A"><files><file source="a.esp" destination="A.esp"/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+	      <plugin name="B"><files><file source="b.esp" destination="B.esp"/></files><typeDescriptor><type name="Optional"/></typeDescriptor></plugin>
+	    </plugins></group>
+	  </optionalFileGroups></installStep></installSteps>
+	</config>`)
+	item, root := addItem(t, f, map[string][]byte{
+		"fomod/ModuleConfig.xml": xml,
+		"a.esp":                  []byte("a"),
+		"b.esp":                  []byte("b"),
+	})
+	fmod := &Fomod{
+		Prefix: "Data",
+		ReadFile: func(ctx context.Context, file library.File) ([]byte, error) {
+			var buf bytes.Buffer
+			if err := f.lib.CopyBlobTo(ctx, cas.Hash(file.SHA256), &buf); err != nil {
+				return nil, err
+			}
+			return buf.Bytes(), nil
+		},
+	}
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game, ChainOptions{Fomod: fmod}))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if !res.Supported || res.Installer != "fomod-xml" {
+		t.Fatalf("result = %+v", res)
+	}
+	files := installFiles(t, f, res.GroupID)
+	if files["Data/A.esp"] == "" || files["Data/B.esp"] != "" {
+		t.Fatalf("FOMOD installed the wrong variant: %+v", files)
+	}
+
+	// Explicit selection of B replaces A through a fresh install group.
+	sel := fomodengineSelection(t, xml, 1)
+	res, err = Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game, ChainOptions{Fomod: &Fomod{
+		Prefix: "Data", Selection: sel, ReadFile: fmod.ReadFile,
+	}}))
+	if err != nil {
+		t.Fatalf("install B: %v", err)
+	}
+	files = installFiles(t, f, res.GroupID)
+	if files["Data/B.esp"] == "" || files["Data/A.esp"] != "" {
+		t.Fatalf("explicit FOMOD selection failed: %+v", files)
+	}
+}
+
+func fomodengineSelection(t *testing.T, xml []byte, option int) *fomodengine.Selection {
+	t.Helper()
+	cfg, err := fomodengine.Parse(xml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel := cfg.DefaultSelection()
+	for i := range sel.Steps[0].Groups[0].Options {
+		sel.Steps[0].Groups[0].Options[i] = i == option
+	}
+	return &sel
 }
 
 func TestGenericInstallsDataFolder(t *testing.T) {
