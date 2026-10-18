@@ -4,6 +4,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/download"
+	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/installer"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
@@ -531,6 +533,38 @@ func (s *Services) LibraryWarnings(ctx context.Context, ids []int64) ([]library.
 // The install only mutates the loadout model; the user still applies it
 // (the TUI's pending-change footer / `loadout sync`).
 func (s *Services) InstallLibraryItem(ctx context.Context, loadoutID, itemID int64) (installer.ChainResult, error) {
+	return s.installLibraryItem(ctx, loadoutID, itemID, nil, false)
+}
+
+// InstallLibraryItemWithFomod installs a FOMOD using the wizard's selection.
+// It is the explicit opt-in path: a nil selection means the model defaults.
+func (s *Services) InstallLibraryItemWithFomod(ctx context.Context, loadoutID, itemID int64, sel *fomodengine.Selection) (installer.ChainResult, error) {
+	return s.installLibraryItem(ctx, loadoutID, itemID, sel, true)
+}
+
+// FomodConfig reads and parses the library item's ModuleConfig.xml without
+// writing anything. The TUI uses it to open the wizard.
+func (s *Services) FomodConfig(ctx context.Context, itemID int64) (*fomodengine.Config, error) {
+	root, err := s.Library.Tree(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := installer.ReadFomodConfig(ctx, root, s.fomodReadFile)
+	if errors.Is(err, installer.ErrNoFomod) {
+		return nil, nil
+	}
+	return cfg, err
+}
+
+func (s *Services) fomodReadFile(ctx context.Context, f library.File) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := s.Library.CopyBlobTo(ctx, cas.Hash(f.SHA256), &buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Services) installLibraryItem(ctx context.Context, loadoutID, itemID int64, fomodSel *fomodengine.Selection, useFomod bool) (installer.ChainResult, error) {
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return installer.ChainResult{}, err
@@ -555,7 +589,19 @@ func (s *Services) InstallLibraryItem(ctx context.Context, loadoutID, itemID int
 	unlock := s.lockInstallation(l.InstallationID)
 	defer unlock()
 
-	return installer.Install(ctx, s.Loadouts, loadoutID, item, root, installer.ChainForGame(g))
+	opts := installer.ChainOptions{}
+	if useFomod {
+		prefix := ""
+		if len(g.InstallTargets) > 0 {
+			prefix = g.InstallTargets[0].Destination
+		}
+		opts.Fomod = &installer.Fomod{
+			Prefix:    prefix,
+			Selection: fomodSel,
+			ReadFile:  s.fomodReadFile,
+		}
+	}
+	return installer.Install(ctx, s.Loadouts, loadoutID, item, root, installer.ChainForGame(g, opts))
 }
 
 // StartNXMModDownload implements the 3.6 NXM mod flow: login + dedupe +
