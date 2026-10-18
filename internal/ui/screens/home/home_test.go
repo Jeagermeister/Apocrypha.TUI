@@ -29,9 +29,10 @@ func assertFrame(t *testing.T, body string, w, h int) []string {
 }
 
 func TestHomeBody(t *testing.T) {
-	s := New(screens.Snapshot{Managed: []screens.ManagedGame{
+	snap := screens.Snapshot{Managed: []screens.ManagedGame{
 		{Name: "Skyrim Special Edition", Loadouts: 2, Active: "Vanilla+"},
-	}})
+	}}
+	s := New(&snap)
 	body := s.Body(120, 20)
 	assertFrame(t, body, 120, 20)
 	for _, want := range []string{"MANAGED GAMES", "Skyrim Special Edition", "Vanilla+", "press g"} {
@@ -45,7 +46,7 @@ func TestHomeBody(t *testing.T) {
 }
 
 func TestHomeEmptyState(t *testing.T) {
-	s := New(screens.Snapshot{})
+	s := New(&screens.Snapshot{})
 	body := s.Body(80, 24)
 	assertFrame(t, body, 80, 24)
 	if !strings.Contains(body, "No games managed yet") {
@@ -54,7 +55,7 @@ func TestHomeEmptyState(t *testing.T) {
 }
 
 func TestHomeNavigate(t *testing.T) {
-	s := New(screens.Snapshot{})
+	s := New(&screens.Snapshot{})
 	_, cmd := s.Update(tea.KeyPressMsg{Text: "g", Code: 'g'})
 	if cmd == nil {
 		t.Fatal("g returned no command")

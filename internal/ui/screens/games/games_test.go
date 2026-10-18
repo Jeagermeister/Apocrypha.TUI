@@ -7,20 +7,22 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 )
 
 func TestGamesBody(t *testing.T) {
-	s := New(screens.Snapshot{
+	snap := screens.Snapshot{
 		Managed: []screens.ManagedGame{{Name: "Subnautica", StoreID: "264710", Path: "/games/Subnautica"}},
 		Detected: []screens.DetectedGame{
 			{Name: "Subnautica", StoreID: "264710", Path: "/games/Subnautica", Supported: true, Managed: true},
 			{Name: "Bannerlord", StoreID: "261550", Path: "/games/Bannerlord", Supported: true},
 			{Name: "Steamworks Shared", StoreID: "228980", Path: "/games/shared"},
 		},
-	})
+	}
+	s := New(&snap)
 	body := s.Body(140, 20)
 	lines := strings.Split(body, "\n")
 	if len(lines) != 20 {
@@ -42,9 +44,38 @@ func TestGamesBody(t *testing.T) {
 }
 
 func TestGamesEmpty(t *testing.T) {
-	s := New(screens.Snapshot{})
+	s := New(&screens.Snapshot{})
 	body := s.Body(80, 24)
 	if !strings.Contains(body, "No store installations detected") {
 		t.Fatalf("missing empty state:\n%s", body)
+	}
+}
+
+func TestGamesCursorManageAndOpen(t *testing.T) {
+	snap := screens.Snapshot{
+		Managed: []screens.ManagedGame{{ID: 7, Name: "Subnautica", StoreID: "264710", Path: "/x"}},
+		Detected: []screens.DetectedGame{
+			{Name: "Bannerlord", StoreID: "261550", Path: "/y", Supported: true},
+			{Name: "Subnautica", StoreID: "264710", Path: "/x", Supported: true, Managed: true, ID: 7},
+		},
+	}
+	s := New(&snap)
+	s.Body(120, 20) // sets the visible window; cursor starts at 0
+
+	_, cmd := s.Update(tea.KeyPressMsg{Text: "m", Code: 'm'})
+	if cmd == nil {
+		t.Fatal("m on a supported/unmanaged row returned no command")
+	}
+	if msg, ok := cmd().(screens.ManageGameMsg); !ok || msg.StoreID != "261550" {
+		t.Fatalf("m produced %#v, want ManageGameMsg{261550}", msg)
+	}
+
+	s.Update(tea.KeyPressMsg{Text: "j", Code: 'j'})
+	_, cmd = s.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("enter on a managed row returned no command")
+	}
+	if msg, ok := cmd().(screens.OpenGameMsg); !ok || msg.InstallationID != 7 {
+		t.Fatalf("enter produced %#v, want OpenGameMsg{7}", msg)
 	}
 }

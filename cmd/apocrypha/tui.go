@@ -33,7 +33,8 @@ func runTUI(ctx context.Context) error {
 		return err
 	}
 	svc := app.NewServices(a)
-	snap := tui.LoadSnapshot(ctx, svc)
+	actions := tui.NewActions(svc)
+	snap := actions.Snapshot(ctx)
 
 	opts := tui.Options{
 		Build: shell.BuildInfo{
@@ -43,6 +44,8 @@ func runTUI(ctx context.Context) error {
 			Source:  sourceDir,
 			Prefix:  installPrefix,
 		},
+		Actions: actions,
+		Context: ctx,
 		CheckUpdate: func() (string, error) {
 			if sourceDir == "" {
 				return "", fmt.Errorf("no embedded checkout — release self-update lands in 7.5")

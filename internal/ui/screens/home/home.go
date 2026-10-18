@@ -14,10 +14,10 @@ import (
 )
 
 // Screen renders the Home surface.
-type Screen struct{ snap screens.Snapshot }
+type Screen struct{ snap *screens.Snapshot }
 
-// New builds the Home screen over a snapshot.
-func New(snap screens.Snapshot) *Screen { return &Screen{snap: snap} }
+// New builds the Home screen over the shared snapshot.
+func New(snap *screens.Snapshot) *Screen { return &Screen{snap: snap} }
 
 // Update handles Home's keys (g: browse games). Globals (F1, ctrl+P, q, esc)
 // are the shell's.
