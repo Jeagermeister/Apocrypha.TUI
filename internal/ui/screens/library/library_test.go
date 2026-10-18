@@ -9,8 +9,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 func snap() *screens.Snapshot {
@@ -54,6 +56,69 @@ func TestLibraryBodyAndFilter(t *testing.T) {
 	s.Update(tea.KeyPressMsg{Text: "i", Code: 'i'})
 	if strings.Contains(s.Body(120, 24), "Local Rock Pack") {
 		t.Fatal("installed-only did not hide the local item")
+	}
+}
+
+// TestLibraryThemedBody — the Direction B table + wide detail pane renders
+// under every palette and keeps the frame contract.
+func TestLibraryThemedBody(t *testing.T) {
+	for _, p := range theme.Palettes() {
+		s := New(snap())
+		s.SetTheme(theme.NewLook(p, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+		body := s.Body(114, 24)
+		lines := strings.Split(body, "\n")
+		if len(lines) != 24 {
+			t.Fatalf("%v: rows = %d, want 24", p, len(lines))
+		}
+		for i, l := range lines {
+			if got := lipgloss.Width(l); got > 114 {
+				t.Fatalf("%v: row %d is %d cells", p, i, got)
+			}
+		}
+		plain := ansi.Strip(body)
+		for _, want := range []string{"LIBRARY", "NAME", "VERSION", "INSTALLED", "SELECTED", "Unofficial Patch", "INSTALL"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("%v: body missing %q:\n%s", p, want, plain)
+			}
+		}
+		if !strings.Contains(plain, "▌") {
+			t.Fatalf("%v: no accent selection bar", p)
+		}
+	}
+}
+
+func TestLibraryThemedNarrowHasNoDetail(t *testing.T) {
+	s := New(snap())
+	s.SetTheme(theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+	body := s.Body(80, 24)
+	plain := ansi.Strip(body)
+	if strings.Contains(plain, "SELECTED") {
+		t.Fatalf("narrow layout should not show the detail pane:\n%s", plain)
+	}
+	for i, l := range strings.Split(body, "\n") {
+		if got := lipgloss.Width(l); got > 80 {
+			t.Fatalf("narrow row %d is %d cells", i, got)
+		}
+	}
+}
+
+func TestLibraryThemedFilterAndTinyWidth(t *testing.T) {
+	s := New(snap())
+	s.SetTheme(theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+	s.Update(tea.KeyPressMsg{Text: "/", Code: '/'})
+	for _, r := range "sky" {
+		s.Update(tea.KeyPressMsg{Text: string(r), Code: r})
+	}
+	s.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	body := s.Body(40, 12)
+	plain := ansi.Strip(body)
+	if !strings.Contains(plain, "SkyUI") || strings.Contains(plain, "Unofficial Patch") {
+		t.Fatalf("themed filter did not narrow:\n%s", plain)
+	}
+	for i, l := range strings.Split(body, "\n") {
+		if got := lipgloss.Width(l); got > 40 {
+			t.Fatalf("tiny row %d is %d cells", i, got)
+		}
 	}
 }
 

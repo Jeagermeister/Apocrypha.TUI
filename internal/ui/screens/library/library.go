@@ -12,9 +12,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // Screen renders the Library table.
@@ -27,10 +29,16 @@ type Screen struct {
 	filter        string
 	typing        bool
 	installedOnly bool
+
+	theme *theme.Theme
 }
 
 // New builds the Library screen over the shared snapshot.
 func New(snap *screens.Snapshot) *Screen { return &Screen{snap: snap} }
+
+// SetTheme opts Library into the design system. nil keeps the legacy renderer
+// for direct unit tests.
+func (s *Screen) SetTheme(th *theme.Theme) { s.theme = th }
 
 // Update handles search and row actions. Global chrome keys stay with the
 // shell; esc backs out when not typing.
@@ -137,6 +145,14 @@ func (s *Screen) Hints() []shell.Hint {
 
 // Body implements shell.Screen.
 func (s *Screen) Body(width, height int) string {
+	if s.theme != nil {
+		return s.themedBody(width, height)
+	}
+	return s.legacyBody(width, height)
+}
+
+// legacyBody is the pre-2.8 table renderer retained for direct unit tests.
+func (s *Screen) legacyBody(width, height int) string {
 	s.vis = height - 7 // title, blank, filter line, header, blank, footer
 	if s.vis < 1 {
 		s.vis = 1
@@ -202,6 +218,227 @@ func (s *Screen) Body(width, height int) string {
 	}
 	lines = append(lines, "", "  enter install · u update · a add · delete delete · / filter · i installed · esc back")
 	return shell.PadFrame(lines, width, height)
+}
+
+// themedBody is the Direction B Library template: a CAPS section, a filter
+// strip, a table with an accent selection row, and (at wide widths) a selected
+// item detail pane. It is list-only below 104 content columns.
+func (s *Screen) themedBody(width, height int) string {
+	th := s.theme
+	wide := width >= 104
+	detailW, listW := 0, width
+	if wide {
+		detailW = width / 3
+		if detailW < 32 {
+			detailW = 32
+		}
+		if detailW > 44 {
+			detailW = 44
+		}
+		listW = width - detailW - 2
+	}
+
+	top := []string{"", "  " + th.Section("Library", maxInt(1, width-2)), ""}
+	filter := "/ filter"
+	switch {
+	case s.typing:
+		filter = "/ " + s.filter + "█" + "   enter done · esc clear"
+	case s.filter != "":
+		filter = "/ " + s.filter + "   / edit"
+	}
+	if s.installedOnly {
+		filter += "   · " + th.LabelText("installed only")
+	}
+	top = append(top, "  "+th.HintText(filter), "")
+
+	footer := []string{"", "  " + th.HintText("enter install · u update · a add · delete delete · / filter · i installed · esc back")}
+	if len(s.snap.Library) == 0 {
+		top = append(top,
+			"  "+th.BodyText("No library items yet."),
+			"",
+			"  "+th.MetaText("Press a and paste a path to an archive (zip/7z/rar/tar) or loose file."),
+			"",
+			"  "+th.HintText("a add · esc back"),
+		)
+		return shell.PadFrame(append(top, footer...), width, height)
+	}
+
+	list := s.list()
+	if len(list) == 0 {
+		top = append(top, "  "+th.MetaText("(nothing matches the filter)"))
+		return shell.PadFrame(append(top, footer...), width, height)
+	}
+
+	// Reserve the table header + divider and the footer, then let the existing
+	// scroll window clamp the cursor.
+	s.vis = height - len(top) - len(footer) - 2
+	if s.vis < 1 {
+		s.vis = 1
+	}
+	s.clamp()
+
+	table := s.themedTable(list, listW)
+	if wide && len(table) > 2 {
+		detail := s.themedDetail(detailW, len(table))
+		table = joinColumns(table, detail, listW, 2)
+	}
+	lines := append(top, table...)
+	lines = append(lines, footer...)
+	return shell.PadFrame(lines, width, height)
+}
+
+func (s *Screen) themedTable(list []screens.LibraryItemSummary, width int) []string {
+	th := s.theme
+	contentW := maxInt(10, width-2)
+	// name + version + size + source + installed, with four 2-cell separators
+	nameW := contentW - (8 + 7 + 8 + 14 + 8)
+	if nameW < 10 {
+		nameW = 10
+	}
+	row := func(name, ver, size, source, installed string) string {
+		return "  " + padCell(name, nameW, false) + "  " +
+			padCell(ver, 8, false) + "  " +
+			padCell(size, 7, true) + "  " +
+			padCell(source, 8, false) + "  " +
+			padCell(installed, 14, false)
+	}
+	header := row(
+		th.LabelText("Name"), th.LabelText("Version"), th.LabelText("Size"),
+		th.LabelText("Source"), th.LabelText("Installed"),
+	)
+	out := []string{header, "  " + th.Divider(contentW)}
+	end := s.off + s.vis
+	if end > len(list) {
+		end = len(list)
+	}
+	for i := s.off; i < end; i++ {
+		it := list[i]
+		ver := it.Version
+		if ver == "" {
+			ver = "—"
+		}
+		installed := "—"
+		if it.InstalledIn > 0 {
+			installed = fmt.Sprintf("%d loadout(s)", it.InstalledIn)
+		}
+		name, verCell := it.Name, th.CodeText(ver)
+		if it.UpdateAvailable {
+			name = "↑ " + name
+		}
+		nameCell := th.BodyText(name)
+		if it.UpdateAvailable {
+			nameCell = th.WarnStyle.Render(name)
+		}
+		installedCell := th.FaintStyle.Render(installed)
+		if it.InstalledIn > 0 {
+			installedCell = th.OKStyle.Render(installed)
+		}
+		sourceCell := th.MetaText(it.Source)
+		if it.Source == "nexus" {
+			sourceCell = th.LinkText(it.Source)
+		}
+		line := row(nameCell, verCell, th.MetaText(sizeText(it.Size)), sourceCell, installedCell)
+		if i == s.cursor {
+			// Build a plain row for the selection, then apply one background
+			// span so nested child resets cannot punch holes in it.
+			plain := row("▌ "+it.Name, ver, sizeText(it.Size), it.Source, installed)
+			line = th.SelectedStyle.Render(padCell(plain, width, false))
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+func (s *Screen) themedDetail(width, height int) []string {
+	th := s.theme
+	if width < 8 || height < 3 {
+		return nil
+	}
+	it, ok := s.selected()
+	inner := width - 4
+	if inner < 4 {
+		inner = 4
+	}
+	content := []string{}
+	if !ok {
+		content = append(content, th.MetaText("No item selected."))
+	} else {
+		content = append(content, th.BodyText(it.Name))
+		ver := it.Version
+		if ver == "" {
+			ver = "—"
+		}
+		content = append(content, th.MetaText(fmt.Sprintf("%s · %s · %s", ver, sizeText(it.Size), it.Source)))
+		if it.UpdateAvailable {
+			content = append(content, th.WarnStyle.Render("↑ UPDATE AVAILABLE"))
+		}
+		if it.InstalledIn > 0 {
+			content = append(content, th.OKStyle.Render(fmt.Sprintf("Installed in %d loadout(s)", it.InstalledIn)))
+		} else {
+			content = append(content, th.FaintStyle.Render("Not installed"))
+		}
+		for i, usage := range it.Usages {
+			if i >= 2 {
+				break
+			}
+			content = append(content, th.MetaText("· "+usage))
+		}
+		content = append(content, "", th.HeadingText("[ Install ]")+"  "+th.HeadingText("[ Update ]")+"  "+th.HeadingText("[ Delete ]"))
+	}
+	if limit := height - 2; limit >= 0 && len(content) > limit {
+		content = content[:limit]
+	}
+	for i := range content {
+		content[i] = ansi.Truncate(content[i], inner, "")
+	}
+	return strings.Split(th.PanelBox("Selected", content, width), "\n")
+}
+
+// joinColumns joins a left table (already listW wide) and a right panel with a
+// gutter. Missing rows are padded so the total frame stays rectangular.
+func joinColumns(left, right []string, leftW, gap int) []string {
+	n := len(left)
+	if len(right) > n {
+		n = len(right)
+	}
+	out := make([]string, n)
+	for i := 0; i < n; i++ {
+		var l, r string
+		if i < len(left) {
+			l = left[i]
+		}
+		if i < len(right) {
+			r = right[i]
+		}
+		pad := leftW - lipgloss.Width(l)
+		if pad < 0 {
+			pad = 0
+		}
+		out[i] = l + strings.Repeat(" ", pad+gap) + r
+	}
+	return out
+}
+
+func padCell(s string, width int, right bool) string {
+	if width <= 0 {
+		return ""
+	}
+	s = ansi.Truncate(s, width, "")
+	gap := width - lipgloss.Width(s)
+	if gap <= 0 {
+		return s
+	}
+	if right {
+		return strings.Repeat(" ", gap) + s
+	}
+	return s + strings.Repeat(" ", gap)
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 // list applies the free-text filter and the installed-only toggle.
