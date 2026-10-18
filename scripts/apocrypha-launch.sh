@@ -11,9 +11,20 @@
 # Set APOCRYPHA_BIN to point at a different binary.
 set -u
 
-BIN="${APOCRYPHA_BIN:-apocrypha}"
+# `make install` puts this script next to the binary, so prefer that over a
+# PATH lookup: GUI sessions often never source .profile, leaving
+# ~/.local/bin off PATH and the dock icon dead (P2-24).
+if [ -n "${APOCRYPHA_BIN:-}" ]; then
+    BIN="$APOCRYPHA_BIN"
+else
+    self="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+    BIN="$(dirname "$self")/apocrypha"
+    if [ ! -x "$BIN" ]; then
+        BIN="$(command -v apocrypha 2>/dev/null || echo apocrypha)"
+    fi
+fi
 if ! command -v "$BIN" >/dev/null 2>&1; then
-    echo "apocrypha-launch: '$BIN' not found on PATH — run 'make install' first" >&2
+    echo "apocrypha-launch: '$BIN' not found — run 'make install' first" >&2
     exit 1
 fi
 

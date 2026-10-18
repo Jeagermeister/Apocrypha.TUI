@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -35,6 +36,7 @@ type actionResultMsg struct {
 	text   string
 	level  shell.Level
 	reload bool
+	nav    string // optional navigation reset on success ("games", …)
 }
 
 // diffResultMsg carries the pending-change preview into a TextOverlay.
@@ -44,6 +46,9 @@ type diffResultMsg struct {
 	err   error
 }
 
+// snapshotMsg is a freshly read world state, produced off the event loop.
+type snapshotMsg struct{ snap screens.Snapshot }
+
 type pendingKind int
 
 const (
@@ -52,6 +57,8 @@ const (
 	pendingCloneLoadout
 	pendingDeleteLoadout
 	pendingUnmanage
+	pendingApply
+	pendingManage
 )
 
 // Root is the top-level tea.Model: it owns the shell, the shared snapshot, and
@@ -62,8 +69,15 @@ type Root struct {
 	actions Actions
 	ctx     context.Context
 
-	pending   pendingKind
-	pendingID int64
+	pending        pendingKind
+	pendingID      int64
+	pendingStoreID string
+
+	// busy serializes mutating actions: a second `a`/`l` while one is in
+	// flight is ignored with a toast instead of starting a second sync over
+	// the same game folder (P0-1, TUI half).
+	busy bool
+	wg   sync.WaitGroup
 }
 
 // New builds the root with Home as the initial screen.
@@ -96,13 +110,28 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		r.shell.Push(game.New(r.snap, m.InstallationID))
 		return r, nil
 	case screens.ManageGameMsg:
-		return r, r.runAction(func(ctx context.Context) (string, error) {
-			_, name, err := r.actions.Manage(ctx, m.StoreID)
-			if err != nil {
-				return "", err
-			}
-			return "✓ Managed " + name, nil
+		if !m.Supported {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelWarn, Text: m.Name + " is not supported yet",
+			})
+			return r, nil
+		}
+		r.pending, r.pendingStoreID = pendingManage, m.StoreID
+		r.shell.OpenDialog(shell.Spec{
+			Title: "Manage " + m.Name + "?",
+			Body: []string{
+				"Creates an initial loadout and indexes the game folder.",
+				m.Path,
+			},
+			Buttons: []shell.Button{
+				{ID: "cancel", Label: "Cancel"},
+				{ID: "manage", Label: "Manage", Default: true},
+			},
 		})
+		return r, nil
+	case screens.WarnMsg:
+		r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: shell.LevelWarn, Text: m.Text})
+		return r, nil
 	case screens.CreateLoadoutMsg:
 		r.pending, r.pendingID = pendingCreateLoadout, m.InstallationID
 		r.shell.OpenDialog(nameDialog("New loadout", "Create", "create"))
@@ -132,13 +161,38 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		r.shell.Push(mods.New(r.snap, m.LoadoutID))
 		return r, nil
 	case screens.ToggleItemMsg:
+		verb := "Enabled"
+		if !m.Enabled {
+			verb = "Disabled"
+		}
 		return r, r.runAction(func(ctx context.Context) (string, error) {
-			return r.actions.ToggleItem(ctx, m.LoadoutID, m.ItemID, m.Enabled)
+			text, err := r.actions.ToggleItem(ctx, m.LoadoutID, m.ItemID, m.Enabled)
+			if err != nil {
+				return "", err
+			}
+			if strings.HasPrefix(text, "·") {
+				return text, nil
+			}
+			return fmt.Sprintf("✓ %s %s", verb, m.Name), nil
 		})
 	case screens.ApplyLoadoutMsg:
-		return r, r.runAction(func(ctx context.Context) (string, error) {
-			return r.actions.Apply(ctx, m.LoadoutID)
+		// The apply is the one operation that mutates the game folder; the
+		// design's confirm gate (doc 18: Cancel · Show diff · Apply) also
+		// gives the in-flight guard a natural seam (P0-1, P2-19).
+		r.pending, r.pendingID = pendingApply, m.LoadoutID
+		r.shell.OpenDialog(shell.Spec{
+			Title: "Apply loadout?",
+			Body: []string{
+				"Write this loadout to the game folder?",
+				"Every overwritten or deleted file is backed up first.",
+			},
+			Buttons: []shell.Button{
+				{ID: "cancel", Label: "Cancel", Default: true},
+				{ID: "diff", Label: "Show diff"},
+				{ID: "apply", Label: "Apply"},
+			},
 		})
+		return r, nil
 	case screens.DiffLoadoutMsg:
 		return r, r.diff(m.LoadoutID)
 	case screens.LaunchGameMsg:
@@ -155,10 +209,19 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		r.shell.OpenOverlay(shell.NewTextOverlay(m.title, m.lines))
 		return r, nil
 	case actionResultMsg:
-		if m.reload {
-			r.reload()
-		}
+		r.busy = false
 		r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: m.level, Text: m.text})
+		if m.nav != "" {
+			if scr, ok := r.screen(m.nav); ok {
+				r.shell.ReplaceRoot(scr)
+			}
+		}
+		if m.reload {
+			return r, r.reloadCmd()
+		}
+		return r, nil
+	case snapshotMsg:
+		*r.snap = m.snap
 		return r, nil
 	}
 
@@ -183,12 +246,39 @@ func (r *Root) runAction(fn func(context.Context) (string, error)) tea.Cmd {
 	if r.actions == nil {
 		return nil
 	}
+	if r.busy {
+		r.shell.Bus().Publish(shell.Event{
+			Kind: "ui", Level: shell.LevelWarn, Text: "another operation is still running",
+		})
+		return nil
+	}
+	r.busy = true
+	r.wg.Add(1)
 	return func() tea.Msg {
+		defer r.wg.Done()
 		text, err := fn(r.ctx)
 		if err != nil {
-			return actionResultMsg{text: "! " + err.Error(), level: shell.LevelError}
+			// Reload even on failure: an action may have committed part of
+			// its work before returning the error (P2-16).
+			return actionResultMsg{text: err.Error(), level: shell.LevelError, reload: true}
 		}
 		return actionResultMsg{text: text, level: shell.LevelSuccess, reload: true}
+	}
+}
+
+// runActionWithNav is runAction plus a navigation reset applied on success.
+func (r *Root) runActionWithNav(nav string, fn func(context.Context) (string, error)) tea.Cmd {
+	cmd := r.runAction(fn)
+	if cmd == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		msg := cmd()
+		if res, ok := msg.(actionResultMsg); ok && res.level == shell.LevelSuccess {
+			res.nav = nav
+			return res
+		}
+		return msg
 	}
 }
 
@@ -203,14 +293,29 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 	switch kind {
 	case pendingCreateLoadout:
 		if res.ButtonID == "create" {
+			name := strings.TrimSpace(res.Input)
+			if name == "" {
+				// doc 18: empty name → close, warn, create nothing.
+				r.shell.Bus().Publish(shell.Event{
+					Kind: "ui", Level: shell.LevelWarn, Text: "Loadout name empty — nothing created",
+				})
+				return nil
+			}
 			return r.runAction(func(ctx context.Context) (string, error) {
-				return r.actions.CreateLoadout(ctx, id, res.Input)
+				return r.actions.CreateLoadout(ctx, id, name)
 			})
 		}
 	case pendingCloneLoadout:
 		if res.ButtonID == "clone" {
+			name := strings.TrimSpace(res.Input)
+			if name == "" {
+				r.shell.Bus().Publish(shell.Event{
+					Kind: "ui", Level: shell.LevelWarn, Text: "Loadout name empty — nothing created",
+				})
+				return nil
+			}
 			return r.runAction(func(ctx context.Context) (string, error) {
-				return r.actions.CloneLoadout(ctx, id, res.Input)
+				return r.actions.CloneLoadout(ctx, id, name)
 			})
 		}
 	case pendingDeleteLoadout:
@@ -221,8 +326,32 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 		}
 	case pendingUnmanage:
 		if res.ButtonID == "unmanage" {
-			return r.runAction(func(ctx context.Context) (string, error) {
+			return r.runActionWithNav("games", func(ctx context.Context) (string, error) {
 				return r.actions.Unmanage(ctx, id)
+			})
+		}
+	case pendingApply:
+		switch res.ButtonID {
+		case "diff":
+			return r.diff(id)
+		case "apply":
+			return r.runAction(func(ctx context.Context) (string, error) {
+				return r.actions.Apply(ctx, id)
+			})
+		}
+	case pendingManage:
+		if res.ButtonID == "manage" {
+			storeID := r.pendingStoreID
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelInfo,
+				Text: "managing … the first sync may take a while",
+			})
+			return r.runAction(func(ctx context.Context) (string, error) {
+				_, name, err := r.actions.Manage(ctx, storeID)
+				if err != nil {
+					return "", err
+				}
+				return "✓ Managed " + name + " — initial loadout applied", nil
 			})
 		}
 	}
@@ -258,12 +387,20 @@ func (r *Root) loadoutByID(id int64) (screens.LoadoutSummary, bool) {
 	return screens.LoadoutSummary{}, false
 }
 
-func (r *Root) reload() {
+// reloadCmd re-reads the world off the event loop. LoadSnapshot runs a
+// per-loadout disk diff, so doing it inline froze the UI on every toggle
+// (P1-9).
+func (r *Root) reloadCmd() tea.Cmd {
 	if r.actions == nil {
-		return
+		return nil
 	}
-	*r.snap = r.actions.Snapshot(r.ctx)
+	return func() tea.Msg { return snapshotMsg{snap: r.actions.Snapshot(r.ctx)} }
 }
+
+// Wait blocks until every in-flight action has returned. Run calls it after
+// the program quits so the datastore is never closed under a running sync
+// (P1-10).
+func (r *Root) Wait() { r.wg.Wait() }
 
 func (r *Root) screen(id string) (shell.Screen, bool) {
 	switch id {
@@ -278,7 +415,7 @@ func (r *Root) screen(id string) (shell.Screen, bool) {
 func nameDialog(title, actionLabel, actionID string) shell.Spec {
 	return shell.Spec{
 		Title: title,
-		Body:  []string{"Leave the name empty to use the default."},
+		Body:  []string{"A fresh loadout starts empty; install mods from the Library afterwards."},
 		Input: &shell.InputField{Label: "Name"},
 		Buttons: []shell.Button{
 			{ID: "cancel", Label: "Cancel"},
@@ -298,10 +435,23 @@ func destructiveDialog(title string, body []string, actionLabel, actionID string
 	}
 }
 
-// Run boots the interactive program.
+// Run boots the interactive program. Quitting cancels the action context and
+// waits for in-flight actions before returning, so the caller can close the
+// datastore safely (P1-10).
 func Run(snap screens.Snapshot, opts Options) error {
-	p := tea.NewProgram(New(snap, opts))
+	parent := opts.Context
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	opts.Context = ctx
+
+	r := New(snap, opts)
+	p := tea.NewProgram(r)
 	_, err := p.Run()
+	cancel()
+	r.Wait()
 	return err
 }
 

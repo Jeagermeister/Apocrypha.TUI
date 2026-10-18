@@ -24,10 +24,20 @@ type BuildInfo struct {
 // it shows the current build and can run an injected update check. It is opened
 // from the command palette ("About Apocrypha…") today, and from Settings later.
 type AboutOverlay struct {
-	info   BuildInfo
-	check  func() (string, error)
-	status string
-	done   bool
+	info     BuildInfo
+	check    func() (string, error)
+	status   string
+	checking bool
+	done     bool
+}
+
+// aboutCheckMsg delivers the result of the async update check.
+type aboutCheckMsg struct{ status string }
+
+// setStatus is called on the event loop when the check returns.
+func (a *AboutOverlay) setStatus(status string) {
+	a.status = status
+	a.checking = false
 }
 
 // NewAbout builds the overlay. check may be nil; the `u` action then reports
@@ -62,11 +72,20 @@ func (a *AboutOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 			a.status = "no update source in this build"
 			return a, nil
 		}
-		res, err := a.check()
-		if err != nil {
-			a.status = "! " + err.Error()
-		} else {
-			a.status = res
+		if a.checking {
+			return a, nil
+		}
+		// git fetch is a network call; never run it on the event loop
+		// (P1-8 — an offline fetch froze the whole TUI, ctrl+C included).
+		a.checking = true
+		a.status = "checking for updates…"
+		check := a.check
+		return a, func() tea.Msg {
+			res, err := check()
+			if err != nil {
+				return aboutCheckMsg{status: "! " + err.Error()}
+			}
+			return aboutCheckMsg{status: res}
 		}
 	}
 	return a, nil

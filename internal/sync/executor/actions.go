@@ -202,13 +202,20 @@ func (rc *runContext) phaseBackup() error {
 		abs  string
 	}
 	var cands []candidate
+	var archived []*Node
 	var total int64
+	// backedUpHashes are content identities that are (or will be) safely in
+	// the CAS — the C# backedUpHashes set (MAIN:1393). A skipped duplicate
+	// whose content is archived via a twin can still be deleted from disk.
+	backedUpHashes := make(map[string]bool)
 	for _, n := range rc.tree.Nodes() {
 		if !n.Actions.Has(rules.BackupFile) {
 			continue
 		}
 		if e.cas.Exists(n.Disk.Hash) {
-			continue // already archived (:1345)
+			archived = append(archived, n)
+			backedUpHashes[string(n.Disk.Hash)] = true
+			continue // already archived (:1345) — still pin below
 		}
 		cands = append(cands, candidate{n, e.diskAbs(n)})
 		total += n.Disk.Size
@@ -223,6 +230,12 @@ func (rc *runContext) phaseBackup() error {
 			if cum+c.node.Disk.Size <= e.maxBackupSize {
 				kept = append(kept, c)
 				cum += c.node.Disk.Size
+				backedUpHashes[string(c.node.Disk.Hash)] = true
+				continue
+			}
+			// A duplicate of already-archived content is restorable: skip
+			// the leave-on-disk downgrade and the warning (MAIN:1393).
+			if backedUpHashes[string(c.node.Disk.Hash)] {
 				continue
 			}
 			// skipped and unrestorable: a pure deletion would destroy the
@@ -237,6 +250,15 @@ func (rc *runContext) phaseBackup() error {
 			})
 		}
 		cands = kept
+	}
+
+	// Already-archived blobs still need a ref for THIS installation: without
+	// one, another installation releasing its ref could collect a blob this
+	// installation relies on as its only game-original backup (P2-3).
+	for _, n := range archived {
+		if err := e.cas.AddRefTx(rc.ctx, rc.jtx.SQL(), n.Disk.Hash, RefKindGameBackup, strconv.FormatInt(e.installationID, 10)); err != nil {
+			return fmt.Errorf("executor: pin existing backup %s: %w", n.Path, err)
+		}
 	}
 
 	for _, c := range cands {
@@ -391,7 +413,11 @@ func (rc *runContext) phaseExtract() error {
 		}
 		lower := strings.ToLower(n.Path)
 		rc.applied[lower] = diskstate.Row{
-			Path: n.Path, SHA256: string(n.Loadout.Hash), Size: n.Loadout.Size,
+			// The row records the ACTUALLY-WRITTEN casing (rel), not the
+			// declared path: the next incremental scan keys on disk casing,
+			// so storing n.Path would miss forever on case-sensitive
+			// filesystems (P2-1).
+			Path: rel, SHA256: string(n.Loadout.Hash), Size: n.Loadout.Size,
 			MtimeNs: info.ModTime().UnixNano(),
 		}
 		rc.report.Extracted++

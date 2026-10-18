@@ -31,9 +31,11 @@ type OverrideEntry struct {
 	SHA256    string // file kind only
 	Size      int64  // file kind only
 	Reason    string // delete kind only
-	// CreatedRev is the journal revision that created/updated the record —
-	// the Seq tiebreak when the executor folds entries back into the
-	// desired state (higher wins).
+	// CreatedRev is a monotonic sequence used as the tiebreak when the
+	// executor folds entries back into the desired state (higher wins). The
+	// production store uses the row id; a path never holds both kinds at
+	// once because JournalPut retracts the opposite kind in the same
+	// revision, so the tiebreak is defensive only.
 	CreatedRev int64
 }
 

@@ -5,11 +5,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
@@ -37,7 +39,38 @@ type Services struct {
 	// steam://run + reaper wait; tests inject fakes, APOCRYPHA_LAUNCH_DRY_RUN
 	// no-ops it).
 	Launch LaunchFunc
+
+	// installationLocks serializes every operation that reads or mutates one
+	// installation's disk/model state (the C# per-synchronizer ScopedAsyncLock,
+	// ALoadoutSynchronizer.cs:50). A fresh Executor per call used to make a
+	// per-Executor lock useless; the lock lives here, above ExecutorFor.
+	installationLocks sync.Map // int64 -> *sync.Mutex
+	// revertMu serializes journal reverts: the undo set spans every loadout,
+	// not just the one named on the command line.
+	revertMu sync.Mutex
+	// syncGate admits concurrent syncs (readers) but excludes explicit GC
+	// (writer), closing the window where a user-triggered collection could
+	// delete a backup ingested by an in-flight apply (P1-1).
+	syncGate sync.RWMutex
+	// gcMu serializes global CAS collections.
+	gcMu sync.Mutex
+	// executors caches one Executor per installation so the coalescing GC
+	// runner (executor/gc.go) actually coalesces across calls.
+	execMu    sync.Mutex
+	executors map[int64]*executor.Executor
 }
+
+// gcMinAge is the fresh-blob grace passed to CAS.GC. Backups are ingested
+// before the apply's journal transaction commits, so they are briefly
+// unreferenced; a second installation's GC must never collect them in that
+// window (P1-1, Work/05-AI-Review-2026-10-17.md). One hour is comfortably
+// longer than any apply on a real game.
+const gcMinAge = time.Hour
+
+// ErrNoBaseline is returned by ResetInstallation when the installation has
+// never recorded a vanilla baseline: resetting would classify every on-disk
+// file as a mod and delete it (P2-6).
+var ErrNoBaseline = errors.New("app: installation has no recorded vanilla state — nothing to reset to")
 
 // NewServices wires the domain services over an open App.
 func NewServices(a *App) *Services {
@@ -49,6 +82,7 @@ func NewServices(a *App) *Services {
 		SyncState: syncstate.New(a.DB.SQL()),
 		Launch:    launchFunc(),
 	}
+	s.executors = make(map[int64]*executor.Executor)
 	s.Manager = &loadout.Manager{
 		Store:     s.Loadouts,
 		Games:     s.Games,
@@ -68,19 +102,40 @@ func NewServices(a *App) *Services {
 				if mode != loadout.GcRun {
 					return nil
 				}
-				return s.runGC(ctx)
+				// Explicit delete/unmanage --gc is user-initiated and expects
+				// immediate reclamation (the gate asserts cas_blobs == 0), so
+				// it runs without the post-apply age grace.
+				return s.runGCNow(ctx)
 			},
 		},
 	}
 	return s
 }
 
+// runGC is the automatic post-apply collection: it keeps the fresh-blob
+// grace so a backup whose journal transaction has not committed yet is never
+// collected (P1-1).
 func (s *Services) runGC(ctx context.Context) error {
+	return s.collect(ctx, gcMinAge)
+}
+
+// runGCNow is the explicit, user-initiated collection (delete/unmanage --gc).
+// It reclaims immediately; the TUI busy guard and the single-instance work
+// (2.6) keep it from racing an apply in practice.
+func (s *Services) runGCNow(ctx context.Context) error {
+	s.syncGate.Lock()
+	defer s.syncGate.Unlock()
+	return s.collect(ctx, 0)
+}
+
+func (s *Services) collect(ctx context.Context, minAge time.Duration) error {
+	s.gcMu.Lock()
+	defer s.gcMu.Unlock()
 	roots, err := s.liveLoadoutHashes(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err := s.app.CAS.GC(ctx, 0, roots...); err != nil {
+	if _, err := s.app.CAS.GC(ctx, minAge, roots...); err != nil {
 		return fmt.Errorf("app: gc: %w", err)
 	}
 	return nil
@@ -88,18 +143,18 @@ func (s *Services) runGC(ctx context.Context) error {
 
 // liveLoadoutHashes is the C# GC root set "all not-deleted LoadoutFile
 // hashes" (DataStoreReferenceMarker.cs:96-119): mod + override file
-// content of every VISIBLE loadout must never be collected — refs only pin
+// content of every live loadout must never be collected — refs only pin
 // backups/pending downloads, live loadout content is rooted by enumeration
-// at collection time. (The C# fail-safe for live files on invalid loadouts,
-// :109-115, maps to our soft-delete window: MarkDeleted keeps rows visible
-// to this query until HardDelete, so a mid-delete crash cannot orphan-collect.)
+// at collection time. Soft-deleted rows stay rooted too: the C# fail-safe
+// roots invalid loadouts' files (:109-115), and a revert-of-delete can
+// resurrect them.
 func (s *Services) liveLoadoutHashes(ctx context.Context) ([]cas.Hash, error) {
 	rows, err := s.app.DB.SQL().QueryContext(ctx,
 		`SELECT DISTINCT f.sha256
 		   FROM files f
 		   JOIN items i ON i.id = f.item_id
 		   JOIN loadouts l ON l.id = i.loadout_id
-		  WHERE l.kind = 'default'`)
+		  WHERE l.kind IN ('default','deleted')`)
 	if err != nil {
 		return nil, fmt.Errorf("app: gc roots: %w", err)
 	}
@@ -128,11 +183,16 @@ func (s *Services) liveLoadoutHashes(ctx context.Context) ([]cas.Hash, error) {
 // The intrinsic hook stays empty until the game modules land.
 func (s *Services) DesiredProvider() executor.DesiredProvider {
 	return func(ctx context.Context, loadoutID int64) ([]executor.DesiredFile, error) {
-		l, ok, err := s.Loadouts.Get(ctx, loadoutID)
+		_, ok, err := s.Loadouts.Get(ctx, loadoutID)
 		if err != nil {
 			return nil, err
 		}
-		if !ok || !l.IsVisible() {
+		if !ok {
+			// A soft-deleted (KindDeleted) loadout still resolves its desired
+			// files: DeleteLoadout deactivates by syncing the outgoing loadout
+			// AFTER the soft delete, exactly like the C# (LoadoutManager.cs:
+			// 252-286 — visibility gates lists, not synchronization). Only a
+			// hard-deleted/absent row is ErrNoSuchLoadout.
 			return nil, fmt.Errorf("%w: %d", executor.ErrNoSuchLoadout, loadoutID)
 		}
 		return s.Loadouts.BuildDesired(ctx, loadoutID, loadout.DesiredHooks{
@@ -340,15 +400,27 @@ func (s *Services) installationGame(ctx context.Context, installationID int64) (
 	return inst, g, nil
 }
 
-// ExecutorFor builds a synchronizer for one managed installation with the
-// full production wiring: module filters (two-filter split — index-time
-// GamePathFilter vs classification-time IsIgnoredBackupPath), domain
-// OverrideStore + DesiredProvider, LastAppliedDateTime commit hook
-// (MAIN:546), CAS GC.
+// lockInstallation serializes operations on one installation (P0-1). The
+// returned function must be deferred.
+func (s *Services) lockInstallation(installationID int64) func() {
+	v, _ := s.installationLocks.LoadOrStore(installationID, &sync.Mutex{})
+	m := v.(*sync.Mutex)
+	m.Lock()
+	return m.Unlock
+}
+
+// ExecutorFor returns the synchronizer for one managed installation, building
+// and caching it on first use. Caching is what makes the executor's coalescing
+// GC runner work across calls (P2-5) and preserves its per-installation state.
 func (s *Services) ExecutorFor(ctx context.Context, installationID int64) (*executor.Executor, error) {
 	inst, g, err := s.installationGame(ctx, installationID)
 	if err != nil {
 		return nil, err
+	}
+	s.execMu.Lock()
+	defer s.execMu.Unlock()
+	if ex, ok := s.executors[inst.ID]; ok {
+		return ex, nil
 	}
 	deps := executor.Deps{
 		InstallationID: inst.ID,
@@ -373,6 +445,7 @@ func (s *Services) ExecutorFor(ctx context.Context, installationID int64) (*exec
 	if err != nil {
 		return nil, fmt.Errorf("app: executor for installation %d: %w", installationID, err)
 	}
+	s.executors[inst.ID] = ex
 	return ex, nil
 }
 
@@ -383,6 +456,18 @@ func (s *Services) ExecutorFor(ctx context.Context, installationID int64) (*exec
 // new mod wins conflicts until the user says otherwise). It is also how the
 // G1 gate script puts mod content into a loadout headlessly.
 func (s *Services) InstallFile(ctx context.Context, loadoutID int64, targetPath, sourcePath, groupName string) (groupID, itemID int64, sha string, size int64, err error) {
+	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
+	if err != nil {
+		return 0, 0, "", 0, err
+	}
+	if !ok {
+		return 0, 0, "", 0, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
+	}
+	s.syncGate.RLock()
+	defer s.syncGate.RUnlock()
+	unlock := s.lockInstallation(l.InstallationID)
+	defer unlock()
+
 	f, err := os.Open(sourcePath)
 	if err != nil {
 		return 0, 0, "", 0, fmt.Errorf("app: install file: %w", err)
@@ -443,11 +528,20 @@ func (s *Services) SyncLoadout(ctx context.Context, loadoutID int64) (*executor.
 	if !ok {
 		return nil, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
 	}
+	s.syncGate.RLock()
+	defer s.syncGate.RUnlock()
+	unlock := s.lockInstallation(l.InstallationID)
+	defer unlock()
+	return s.syncLoadout(ctx, l)
+}
+
+// syncLoadout is SyncLoadout with the installation lock already held.
+func (s *Services) syncLoadout(ctx context.Context, l loadout.Loadout) (*executor.Report, error) {
 	adopted, adoptionStats, err := s.ensureBaseline(ctx, l.InstallationID)
 	if err != nil {
 		return nil, err
 	}
-	req, err := s.requestFor(ctx, loadoutID)
+	req, err := s.requestFor(ctx, l.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -472,11 +566,15 @@ func (s *Services) SwitchLoadout(ctx context.Context, loadoutID int64) (*executo
 	if !ok {
 		return nil, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
 	}
+	s.syncGate.RLock()
+	defer s.syncGate.RUnlock()
+	unlock := s.lockInstallation(l.InstallationID)
+	defer unlock()
 	adopted, adoptionStats, err := s.ensureBaseline(ctx, l.InstallationID)
 	if err != nil {
 		return nil, err
 	}
-	req, err := s.requestFor(ctx, loadoutID)
+	req, err := s.requestFor(ctx, l.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -511,14 +609,23 @@ func mergeAdoption(rep *executor.Report, adopted int, stats indexer.Stats) {
 // The desired state is the game-files baseline (layer 0): deployed mods
 // and ingested overrides are removed (backed up first), baseline game
 // files stay untouched — and modded-over game files are restored from
-// their archived originals. Without a baseline (never synced) the desired
-// set is empty, matching the pre-baseline semantics.
+// their archived originals. Without a baseline there is no known vanilla
+// state: resetting would classify every on-disk file as a mod and delete it
+// (P2-6), so it refuses instead.
 func (s *Services) ResetInstallation(ctx context.Context, installationID int64) (*executor.Report, error) {
-	ex, err := s.ExecutorFor(ctx, installationID)
+	s.syncGate.RLock()
+	defer s.syncGate.RUnlock()
+	unlock := s.lockInstallation(installationID)
+	defer unlock()
+
+	baseline, err := s.SyncState.LoadBaseline(ctx, installationID)
 	if err != nil {
 		return nil, err
 	}
-	baseline, err := s.SyncState.LoadBaseline(ctx, installationID)
+	if len(baseline) == 0 {
+		return nil, fmt.Errorf("%w (installation %d)", ErrNoBaseline, installationID)
+	}
+	ex, err := s.ExecutorFor(ctx, installationID)
 	if err != nil {
 		return nil, err
 	}
@@ -528,22 +635,24 @@ func (s *Services) ResetInstallation(ctx context.Context, installationID int64) 
 			Path: r.Path, Layer: executor.LayerGame, Hash: cas.Hash(r.SHA256), Size: r.Size,
 		})
 	}
-	return ex.ResetToVanilla(ctx, executor.Request{Desired: desired, VersionKnown: len(desired) > 0})
+	return ex.ResetToVanilla(ctx, executor.Request{Desired: desired, VersionKnown: true})
 }
 
 // DiffLoadout projects a loadout's apply diff (`loadout diff` / the TUI
 // Apply screen).
 func (s *Services) DiffLoadout(ctx context.Context, loadoutID int64) ([]executor.DiffEntry, error) {
-	req, err := s.requestFor(ctx, loadoutID)
-	if err != nil {
-		return nil, err
-	}
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
+	}
+	unlock := s.lockInstallation(l.InstallationID)
+	defer unlock()
+	req, err := s.requestFor(ctx, l.ID)
+	if err != nil {
+		return nil, err
 	}
 	ex, err := s.ExecutorFor(ctx, l.InstallationID)
 	if err != nil {
@@ -555,16 +664,18 @@ func (s *Services) DiffLoadout(ctx context.Context, loadoutID int64) ([]executor
 // ShouldSync reports whether the loadout's next apply would change anything
 // (`status` verb, the TUI status line).
 func (s *Services) ShouldSync(ctx context.Context, loadoutID int64) (bool, error) {
-	req, err := s.requestFor(ctx, loadoutID)
-	if err != nil {
-		return false, err
-	}
 	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
 	if err != nil {
 		return false, err
 	}
 	if !ok {
 		return false, fmt.Errorf("%w: %d", loadout.ErrNotFound, loadoutID)
+	}
+	unlock := s.lockInstallation(l.InstallationID)
+	defer unlock()
+	req, err := s.requestFor(ctx, l.ID)
+	if err != nil {
+		return false, err
 	}
 	ex, err := s.ExecutorFor(ctx, l.InstallationID)
 	if err != nil {
@@ -573,33 +684,35 @@ func (s *Services) ShouldSync(ctx context.Context, loadoutID int64) (bool, error
 	return ex.ShouldSynchronize(ctx, req)
 }
 
-// RevertLoadout inverse-applies the journal back to toRev and (unless
-// skipSync) re-syncs the loadout so the disk follows the reverted model
-// (Plan 02 §2: "revert = inverse-apply journal range + sync").
+// RevertJournal inverse-applies the GLOBAL journal back to toRev (all
+// loadouts, all installations); it never re-syncs the disk itself.
+// The per-loadout surface was a lie: the journal is one linear history.
 //
-// Beyond the journal, the applied-state snapshot rows written by reverted
-// revisions are dropped (RollbackAppliedAfter): without that, the sync
-// after reverting an ingest would see the file as applied-but-unwanted and
-// DELETE it, while C# (whose LastSynced marker is itself a reverted datom)
-// re-ingests it. Markers are not rewound (no history) — documented
-// approximation; the post-revert sync converges the state.
-func (s *Services) RevertLoadout(ctx context.Context, loadoutID, toRev int64, skipSync bool) (int64, *executor.Report, error) {
+// Applied-state snapshots written by reverted revisions are dropped
+// (RollbackAppliedAfter); markers are not rewound (no history), so the
+// caller re-syncs each loadout/reset each installation to converge. The CLI
+// exposes this as `journal revert <rev> --yes`, making the global scope
+// explicit; it takes the sync gate as a writer so no apply is in flight.
+func (s *Services) RevertJournal(ctx context.Context, toRev int64) (int64, []int64, error) {
+	s.revertMu.Lock()
+	defer s.revertMu.Unlock()
+	s.syncGate.Lock()
+	defer s.syncGate.Unlock()
+
 	newRev, err := s.app.Journal.Revert(ctx, toRev)
 	if err != nil {
 		return 0, nil, err
 	}
-	l, ok, err := s.Loadouts.Get(ctx, loadoutID)
+	insts, err := s.Games.List(ctx)
 	if err != nil {
 		return newRev, nil, err
 	}
-	if ok {
-		if _, err := s.SyncState.RollbackAppliedAfter(ctx, l.InstallationID, toRev); err != nil {
-			return newRev, nil, err
+	ids := make([]int64, 0, len(insts))
+	for _, inst := range insts {
+		if _, err := s.SyncState.RollbackAppliedAfter(ctx, inst.ID, toRev); err != nil {
+			return newRev, ids, err
 		}
+		ids = append(ids, inst.ID)
 	}
-	if skipSync {
-		return newRev, nil, nil
-	}
-	rep, err := s.SyncLoadout(ctx, loadoutID)
-	return newRev, rep, err
+	return newRev, ids, nil
 }

@@ -162,8 +162,26 @@ func (p *Palette) View(width, height int) string {
 	if height <= len(body) {
 		return padFrame(body, width, height)
 	}
+	if len(p.match) == 0 {
+		body = append(body, "  (no matches)")
+		return padFrame(body, width, height)
+	}
 	rows := height - len(body)
-	for i := 0; i < rows && i < len(p.match); i++ {
+	// Window the list around the selection (doc 16:57-59). Without this,
+	// `down` moves an invisible selection and enter runs an unseen command.
+	if p.sel < p.off {
+		p.off = p.sel
+	}
+	if p.sel >= p.off+rows {
+		p.off = p.sel - rows + 1
+	}
+	if maxOff := len(p.match) - rows; p.off > maxOff {
+		p.off = maxOff
+	}
+	if p.off < 0 {
+		p.off = 0
+	}
+	for i := p.off; i < len(p.match) && i < p.off+rows; i++ {
 		line := "  " + p.match[i].Title
 		if i == p.sel {
 			line = styleSelected.Render(padRight("▸ "+p.match[i].Title, width))

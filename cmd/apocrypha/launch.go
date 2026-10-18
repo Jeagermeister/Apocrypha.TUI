@@ -23,6 +23,7 @@ type launchJSON struct {
 	GameArgs       []string    `json:"game_args"`
 	PreSync        *reportJSON `json:"pre_sync,omitempty"`
 	PostSync       *reportJSON `json:"post_sync,omitempty"`
+	LaunchWaitMS   int64       `json:"launch_wait_ms"`
 	LaunchError    string      `json:"launch_error,omitempty"`
 }
 
@@ -82,6 +83,7 @@ func newLaunchCmd() *cobra.Command {
 				if rep != nil {
 					payload.LoadoutID = rep.LoadoutID
 					payload.AppID = rep.AppID
+					payload.LaunchWaitMS = rep.LaunchWait.Milliseconds()
 					if rep.PreSync != nil {
 						rj := reportToJSON(rep.PreSync)
 						payload.PreSync = &rj

@@ -57,11 +57,11 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 				}
 			}
 		}
-	case "a":
+	case "a", "f9":
 		return s, func() tea.Msg { return screens.ApplyLoadoutMsg{LoadoutID: s.loadoutID} }
 	case "d":
 		return s, func() tea.Msg { return screens.DiffLoadoutMsg{LoadoutID: s.loadoutID} }
-	case "l":
+	case "l", "f10":
 		if lo, ok := s.loadout(); ok {
 			return s, func() tea.Msg {
 				return screens.LaunchGameMsg{InstallationID: lo.InstallationID, LoadoutID: s.loadoutID}
@@ -151,9 +151,14 @@ func (s *Screen) Body(width, height int) string {
 	if lo.Active {
 		status = fmt.Sprintf("  applied rev %d", lo.AppliedRev)
 	}
-	if lo.Pending > 0 {
+	switch {
+	case !lo.PendingKnown:
+		// Never render "clean" when the diff failed — the footer is the
+		// user's sync-safety signal (P2-15).
+		status += "  ·  ? pending unknown"
+	case lo.Pending > 0:
 		status += fmt.Sprintf("  ·  ⚠ %d pending change(s)", lo.Pending)
-	} else {
+	default:
 		status += "  ·  ✓ no pending changes"
 	}
 	lines = append(lines, "", status, "  space toggle · a apply · d diff · l launch · esc back")
@@ -220,6 +225,16 @@ func (s *Screen) selectRow(i int) {
 func (s *Screen) clamp() {
 	if s.vis < 1 {
 		s.vis = 1
+	}
+	// Re-clamp after a snapshot shrink (P2-13).
+	if n := len(s.items()); n == 0 {
+		s.cursor, s.off = 0, 0
+		return
+	} else if s.cursor > n-1 {
+		s.cursor = n - 1
+	}
+	if s.cursor < 0 {
+		s.cursor = 0
 	}
 	if s.cursor < s.off {
 		s.off = s.cursor

@@ -376,3 +376,24 @@ disk; C# deleted it) — documented in doc 17.
 `b6dfeb2`; mockup remains runnable as the executable spec. **2.1 (table spike), 2.2 (shell
 primitives), 2.3 (jobs bridge), 2.4 (screens) fully unblocked.** Phase 1.1 shipped the same day
 (commit `c045205` — see backlog for the completion note); next coding path: 1.2 indexer.
+
+### D-UI-15 — Production keymap amendment (2026-10-17, owner-approved)
+
+The frozen wireframes bind `F2` (new loadout), `F9` (apply, confirm), `F10` (launch) and reserve
+`x` on the Game screen for **unmanage** (docs 03/18). Production ships a letter-first map with
+the doc-18 dialogs intact. Owner decision: keep the letters **and** re-bless them here rather
+than force F-keys everywhere.
+
+- **Game (loadouts):** `enter` open · `n` new (F2 retained as an alias) · `c` clone ·
+  `delete`/`D` delete loadout (confirmation) · `x` **unmanage** (matches docs 03/18).
+- **Games:** `enter`/`m` open a managed game or the Manage dialog for a detected-only game;
+  `x` unmanage (warn toast on an unmanaged row).
+- **Mods:** `space` toggle · `a` apply (F9 alias) · `d` diff · `l` launch (F10 alias).
+- F-keys remain global-only where the shell owns them (`F1` help); screen F-key aliases are
+  additive, never a replacement.
+
+Dialogs follow doc 18 exactly: manage confirm (default Manage, "Creates an initial loadout and
+indexes the game folder."), apply confirm (`Cancel · Show diff · Apply`), unmanage confirm
+(default Cancel), new-loadout name input with empty-name warn (`Loadout name empty — nothing
+created`). Clone/delete keys were never specified in the frozen docs; `c`/`delete` are the
+production choice and are recorded here.

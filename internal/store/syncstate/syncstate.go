@@ -220,18 +220,20 @@ func (s *Store) DeleteInstallation(ctx context.Context, installationID int64) er
 }
 
 // RollbackAppliedAfter removes applied-state rows written by revisions
-// after `rev` — the revert companion to CommitSync. Journal revert rewinds
-// the loadout entities; this rewinds the snapshot side so the next sync
-// sees reverted-ingest files as new (Axx → re-ingest, matching C# where the
-// LastSyncedLoadoutTransaction marker itself is a reverted datom and the
-// prev side rewinds with it). Rows rewritten by later syncs lose their
-// older provenance (no history is kept) — convergence: the next scan+apply
-// restores the accurate snapshot. Returns the number of rows dropped.
+// after `rev` — the revert companion to CommitSync.
+//
+// Semantics, stated honestly: runActions re-stamps EVERY applied row with
+// the current revision on every commit, so after any apply all rows carry
+// the latest scanned_rev and a revert to any past revision drops the whole
+// snapshot. The next sync therefore re-converges from an empty "previously
+// applied" view: files deployed inside the reverted range are re-ingested
+// as overrides rather than deleted-with-backup as C#'s AsOf would do. This
+// is a documented approximation, never data loss — deletes always back up
+// first. Returns the number of rows dropped.
 //
 // Not atomic with journal.Revert (which owns its transaction): a crash
-// between the two leaves applied rows for reverted syncs — the degradation
-// is a quiet AAA instead of a re-ingest, never data loss (deletes always
-// back up first).
+// between the two leaves applied rows for reverted syncs — the next sync
+// re-converges.
 func (s *Store) RollbackAppliedAfter(ctx context.Context, installationID, rev int64) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM applied_state WHERE installation_id = ? AND scanned_rev > ?`, installationID, rev)

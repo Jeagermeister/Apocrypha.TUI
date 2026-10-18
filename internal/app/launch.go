@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/platform/linux"
@@ -34,6 +35,10 @@ type LaunchReport struct {
 	AppID          int
 	PreSync        *executor.Report
 	PostSync       *executor.Report
+	// LaunchWait is the wall time spent in the launch call. It is the G1
+	// gate's evidence that the run actually blocked on a game session
+	// instead of returning after a transient Steam helper (P1-6).
+	LaunchWait time.Duration
 }
 
 // LaunchInstallation runs the full play cycle for a managed installation
@@ -87,9 +92,12 @@ func (s *Services) LaunchInstallation(ctx context.Context, installationID, loado
 	if err != nil {
 		return rep, fmt.Errorf("app: launch: pre-run sync: %w", err)
 	}
+	start := time.Now()
 	if err := s.Launch(ctx, appID, args); err != nil {
+		rep.LaunchWait = time.Since(start)
 		return rep, fmt.Errorf("app: launch: run: %w", err)
 	}
+	rep.LaunchWait = time.Since(start)
 	rep.PostSync, err = s.SyncLoadout(ctx, loadoutID)
 	if err != nil {
 		return rep, fmt.Errorf("app: launch: post-run ingest: %w", err)

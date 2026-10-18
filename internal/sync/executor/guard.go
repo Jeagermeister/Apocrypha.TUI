@@ -4,10 +4,13 @@
 package executor
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strconv"
 	"syscall"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/rules"
@@ -63,21 +66,77 @@ func guardVanishedGameFiles(tree *Tree, versionKnown bool) error {
 }
 
 // probeExecutableInUse is the Linux analog of the Windows FileShare.None
-// probe (SynchronizerService.cs:303-326 — C# is Windows-only there): the
-// kernel refuses write-opens of a running binary's file with EACCES/ETXTBSY.
-// A missing executable is not "in use".
+// probe (SynchronizerService.cs:303-326 — C# is Windows-only there).
+//
+// A running native ELF is detected two ways: the kernel's write-deny
+// (ETXTBSY) and the /proc/<pid>/maps scan. The maps scan is essential for
+// Proton: Wine loads a Windows PE with open+mmap(PROT_EXEC), which does not
+// set the inode's deny-write flag, so O_WRONLY of a running game's .exe
+// usually succeeds — the old probe therefore reported "not in use" on the
+// lane every G1 game and the beta target use (P1-5).
+//
+// EACCES alone is NOT treated as "in use": a 0555 executable, a foreign
+// owner, or a read-only mount would otherwise block every sync forever. A
+// missing executable is not "in use".
 func probeExecutableInUse(path string) (bool, error) {
+	if inUse, err := mappedByAnyProcess(path); err == nil && inUse {
+		return true, nil
+	}
+	// Fall back to the kernel write-deny when /proc is unavailable or the
+	// mapping was not observed (e.g. a just-exec'd native binary).
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err == nil {
 		_ = f.Close() // read-only usage: close without writing
 		return false, nil
 	}
 	switch {
-	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.ETXTBSY):
+	case errors.Is(err, syscall.ETXTBSY):
 		return true, nil
+	case errors.Is(err, syscall.EACCES):
+		return false, nil // permissions/read-only mount — cannot probe, not "in use"
 	case errors.Is(err, fs.ErrNotExist):
 		return false, nil
 	default:
 		return false, err
 	}
+}
+
+// mappedByAnyProcess reports whether path appears in any /proc/<pid>/maps.
+// This catches mmap-loaded Windows PEs under Wine/Proton, which ETXTBSY
+// cannot see. Unreadable processes are skipped; a missing /proc is an error
+// the caller treats as "not observable".
+func mappedByAnyProcess(path string) (bool, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false, err
+	}
+	targets := [][]byte{[]byte(abs)}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil && resolved != abs {
+		targets = append(targets, []byte(resolved))
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if _, err := strconv.Atoi(e.Name()); err != nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("/proc", e.Name(), "maps"))
+		if err != nil {
+			continue // exited or not ours
+		}
+		for _, line := range bytes.Split(b, []byte{'\n'}) {
+			line = bytes.TrimSpace(line)
+			if len(line) == 0 {
+				continue
+			}
+			for _, target := range targets {
+				if bytes.HasSuffix(line, target) {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
 }

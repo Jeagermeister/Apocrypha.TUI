@@ -5,7 +5,13 @@
 GO      ?= go
 BINARY  := apocrypha
 PREFIX  ?= $(HOME)/.local
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# Untracked files count as dirty too: `git describe --dirty` only sees
+# tracked modifications, which made a run with an untracked artifact stamp a
+# clean-looking version (P2-22).
+VERSION ?= $(shell v=$$(git describe --tags --always 2>/dev/null); \
+	if [ -z "$$v" ]; then echo dev; \
+	elif [ -n "$$(git status --porcelain 2>/dev/null)" ]; then echo "$$v-dirty"; \
+	else echo "$$v"; fi)
 # sourceDir/installPrefix are embedded so `apocrypha update` can update a
 # dev-built install from its own checkout. Release builds (7.5) use the
 # release-download self-updater instead.
@@ -87,7 +93,12 @@ fmt-check:
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
 lint:
-	@command -v golangci-lint >/dev/null 2>&1 && golangci-lint run || echo "golangci-lint not installed; run 'go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest'"
+	@if command -v golangci-lint >/dev/null 2>&1; then \
+		golangci-lint run --timeout 5m ./...; \
+	else \
+		echo "golangci-lint not installed; install it (go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0)"; \
+		exit 1; \
+	fi
 
 tidy:
 	$(GO) mod tidy

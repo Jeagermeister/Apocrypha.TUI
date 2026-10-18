@@ -6,6 +6,7 @@ package linux
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"time"
@@ -108,7 +109,9 @@ func abandon(ctx context.Context, waitErr error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	_ = waitErr
+	// The C# reference abandons quietly; we keep the same launch semantics
+	// but make the untracked run visible to the caller/log (P1-6).
+	slog.Warn("linux: launch tracking abandoned — game may still be running", "wait_error", waitErr)
 	return nil
 }
 

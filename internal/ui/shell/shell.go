@@ -78,9 +78,17 @@ func New(root Screen, opts ShellOptions) *Shell {
 		width:       80,
 		height:      24,
 	}
-	// The About/version surface is always reachable from the palette.
-	if !hasCommand(s.commands, ActionAbout) {
-		s.commands = append(s.commands, Command{ID: ActionAbout, Title: "About Apocrypha…"})
+	// The global command surface is always reachable from the palette
+	// (D-UI-11); screens add their own entries as they land.
+	for _, c := range []Command{
+		{ID: ActionHelp, Title: "Help / keys"},
+		{ID: ActionMessages, Title: "Messages"},
+		{ID: ActionJobs, Title: "Jobs"},
+		{ID: ActionAbout, Title: "About Apocrypha…"},
+	} {
+		if !hasCommand(s.commands, c.ID) {
+			s.commands = append(s.commands, c)
+		}
 	}
 	return s
 }
@@ -90,6 +98,10 @@ func (s *Shell) Bus() *Bus { return s.bus }
 
 // Push activates a screen on top of the stack.
 func (s *Shell) Push(scr Screen) { s.stack.Push(scr) }
+
+// ReplaceRoot resets navigation to a single root screen (e.g. Games after an
+// unmanage — doc 18: "navigation resets to the Games root").
+func (s *Shell) ReplaceRoot(scr Screen) { s.stack.Replace(scr) }
 
 // Stack exposes the screen stack (read-only use).
 func (s *Shell) Stack() *Stack { return s.stack }
@@ -143,6 +155,11 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case eventMsg:
 		s.onEvent(Event(msg))
 		return s, waitForEvent(s.event)
+	case aboutCheckMsg:
+		if o, ok := s.overlay.Current().(*AboutOverlay); ok {
+			o.setStatus(msg.status)
+		}
+		return s, nil
 	case tea.WindowSizeMsg:
 		s.width, s.height = msg.Width, msg.Height
 		return s, s.stack.Update(msg)
@@ -168,6 +185,11 @@ func (s *Shell) View() tea.View {
 }
 
 func (s *Shell) onKey(msg tea.KeyPressMsg) tea.Cmd {
+	// ctrl+C always quits, before any focus trap (doc 16:7). In raw mode
+	// SIGINT is not raised, so this key check is the only emergency exit.
+	if msg.String() == "ctrl+c" {
+		return tea.Quit
+	}
 	// Focus trap: a dialog swallows every key — `q` can never quit through it.
 	if s.dialog != nil {
 		s.dialog.Update(msg)
@@ -199,7 +221,7 @@ func (s *Shell) do(action string) tea.Cmd {
 	case ActionMessages:
 		s.overlay.Open(NewTextOverlay("Messages", s.logLines()))
 	case ActionJobs:
-		s.overlay.Open(NewTextOverlay("Jobs", []string{"(no active jobs)", "", "ctrl+J closes · pause/cancel land with 2.3"}))
+		s.overlay.Open(NewTextOverlay("Jobs", []string{"(no active jobs)", "", "esc closes · pause/cancel land with 2.3"}))
 	case ActionPalette:
 		s.overlay.Open(NewPalette(s.commands))
 	case ActionSidebar:
@@ -241,11 +263,8 @@ func (s *Shell) finishDialog() {
 	}
 	r := s.dialog.Result()
 	s.dialogResult = &r
-	level := LevelInfo
-	if r.Cancelled {
-		level = LevelWarn
-	}
-	s.bus.Publish(Event{Kind: "ui", Level: level, Text: "dialog " + r.ButtonID})
+	// Dialog results are consumed by the root; they are bookkeeping, not
+	// user-facing bus events (publishing them toasted "! dialog cancel").
 	s.dialog = nil
 }
 
@@ -254,7 +273,27 @@ func (s *Shell) onEvent(e Event) {
 	if len(s.log) > 500 {
 		s.log = s.log[len(s.log)-500:]
 	}
-	s.toast = e.Text
+	if e.Kind == "dialog" {
+		return
+	}
+	s.toast = toastText(e.Level, e.Text)
+}
+
+// toastText gives every toast exactly one severity icon (doc 16:163) and
+// strips icons the producer already added, avoiding "!! diff failed".
+func toastText(level Level, text string) string {
+	text = strings.TrimSpace(text)
+	for _, prefix := range []string{"✓ ", "! ", "· "} {
+		text = strings.TrimPrefix(text, prefix)
+	}
+	switch level {
+	case LevelSuccess:
+		return "✓ " + text
+	case LevelWarn, LevelError:
+		return "! " + text
+	default:
+		return text
+	}
 }
 
 func waitForEvent(ch chan Event) tea.Cmd {
@@ -341,7 +380,7 @@ func (s *Shell) cmdLine(w int) string {
 func (s *Shell) statusSegments() []Segment {
 	var segs []Segment
 	if s.toast != "" {
-		segs = append(segs, Segment{Prio: PrioToast, Text: "! " + s.toast})
+		segs = append(segs, Segment{Prio: PrioToast, Text: s.toast})
 	}
 	return append(segs, s.status...)
 }

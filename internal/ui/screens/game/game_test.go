@@ -81,12 +81,21 @@ func TestGameActions(t *testing.T) {
 	}
 
 	s.Update(tea.KeyPressMsg{Text: "j", Code: 'j'})
+	_, cmd = s.Update(tea.KeyPressMsg{Code: tea.KeyDelete})
+	if cmd == nil {
+		t.Fatal("delete returned no command")
+	}
+	if msg, ok := cmd().(screens.DeleteLoadoutMsg); !ok || msg.LoadoutID != 12 {
+		t.Fatalf("delete produced %#v, want DeleteLoadoutMsg{12}", cmd())
+	}
+
+	// doc 03/18: x on the Game screen is unmanage, not delete.
 	_, cmd = s.Update(tea.KeyPressMsg{Text: "x", Code: 'x'})
 	if cmd == nil {
 		t.Fatal("x returned no command")
 	}
-	if msg, ok := cmd().(screens.DeleteLoadoutMsg); !ok || msg.LoadoutID != 12 {
-		t.Fatalf("x produced %#v, want DeleteLoadoutMsg{12}", cmd())
+	if msg, ok := cmd().(screens.UnmanageGameMsg); !ok || msg.InstallationID != 1 {
+		t.Fatalf("x produced %#v, want UnmanageGameMsg{1}", cmd())
 	}
 }
 

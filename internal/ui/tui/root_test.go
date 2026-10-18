@@ -22,7 +22,7 @@ func testSnap() screens.Snapshot {
 			ID: 1, Name: "Subnautica", Path: "/games/Subnautica", StoreID: "264710",
 			Loadouts: 1, Active: "Loadout A",
 			LoadoutList: []screens.LoadoutSummary{{
-				ID: 11, InstallationID: 1, Name: "Loadout A", ShortName: "A", Active: true,
+				ID: 11, InstallationID: 1, Name: "Loadout A", ShortName: "A", Active: true, PendingKnown: true,
 				Items: []screens.ItemSummary{{ID: 101, Group: "Mods", Name: "SkyUI", Enabled: true}},
 			}},
 		}},
@@ -130,7 +130,7 @@ func TestRootHelpAndAbout(t *testing.T) {
 	if !strings.Contains(ansi.Strip(a.View(80, 24)), "9.9.9") {
 		t.Fatal("about overlay missing the version")
 	}
-	r.Update(tea.KeyPressMsg{Text: "u", Code: 'u'})
+	feed(r, tea.KeyPressMsg{Text: "u", Code: 'u'})
 	if !strings.Contains(a.Status(), "up to date") {
 		t.Fatalf("check status = %q", a.Status())
 	}
@@ -223,6 +223,10 @@ func TestRootManageGame(t *testing.T) {
 	}
 
 	feed(r, tea.KeyPressMsg{Text: "m", Code: 'm'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("m did not open the Manage dialog")
+	}
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // default button = Manage
 	if !fake.managed {
 		t.Fatal("Manage was not called")
 	}
@@ -277,10 +281,10 @@ func TestRootDeleteLoadoutConfirm(t *testing.T) {
 	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
 	r.Update(screens.OpenGameMsg{InstallationID: 1})
 
-	// esc = cancel → nothing deleted.
-	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	// delete (doc 03/18: `x` here is unmanage, so delete uses the Delete key).
+	feed(r, tea.KeyPressMsg{Code: tea.KeyDelete})
 	if !r.Shell().DialogActive() {
-		t.Fatal("x did not open the delete confirm")
+		t.Fatal("delete did not open the delete confirm")
 	}
 	feed(r, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if fake.deleted {
@@ -288,11 +292,60 @@ func TestRootDeleteLoadoutConfirm(t *testing.T) {
 	}
 
 	// confirm: default is Cancel; move to Delete and enter.
-	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyDelete})
 	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !fake.deleted {
 		t.Fatal("delete was not executed")
+	}
+}
+
+// TestRootGameScreenXUnmanages — doc 03/18 reserve `x` on the Game screen for
+// unmanage; delete-loadout moved to the Delete key.
+func TestRootGameScreenXUnmanages(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.Update(screens.OpenGameMsg{InstallationID: 1})
+
+	feed(r, tea.KeyPressMsg{Text: "x", Code: 'x'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("x did not open the unmanage confirm")
+	}
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !fake.unmanaged {
+		t.Fatal("unmanage was not executed")
+	}
+	if fake.deleted {
+		t.Fatal("x deleted a loadout")
+	}
+	if got := r.Shell().Stack().Top().Title(); got != "Games" {
+		t.Fatalf("after unmanage top = %q, want Games (navigation reset)", got)
+	}
+}
+
+// TestRootEmptyLoadoutNameCreatesNothing — doc 18:30.
+func TestRootEmptyLoadoutNameCreatesNothing(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, screens.OpenGameMsg{InstallationID: 1})
+
+	feed(r, tea.KeyPressMsg{Text: "n", Code: 'n'})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // blur the empty input
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // confirm Create
+	if fake.created != "" {
+		t.Fatalf("empty name created %q", fake.created)
+	}
+	// Drain the queued bus event (the real event loop's waitForEvent does this).
+	if cmd := r.Init(); cmd != nil {
+		if msg := cmd(); msg != nil {
+			r.Update(msg)
+		}
+	}
+	if !strings.Contains(ansi.Strip(r.View().Content), "name empty") {
+		t.Fatalf("empty-name warn toast not shown:\n%s", ansi.Strip(r.View().Content))
 	}
 }
 
@@ -329,9 +382,103 @@ func TestRootToggleAndApply(t *testing.T) {
 		t.Fatalf("toggle = %d/%v, want 101/false", fake.toggled, fake.toggleEnabled)
 	}
 
+	// `a` opens the apply confirm (doc 18: Cancel · Show diff · Apply);
+	// the default is Cancel, so walk to Apply and confirm.
 	feed(r, tea.KeyPressMsg{Text: "a", Code: 'a'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("a did not open the apply confirm")
+	}
+	if fake.applied {
+		t.Fatal("apply ran before confirmation")
+	}
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !fake.applied {
 		t.Fatal("apply was not executed")
+	}
+}
+
+func TestRootApplyCancelDoesNothing(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, screens.OpenGameMsg{InstallationID: 1})
+	feed(r, screens.OpenLoadoutMsg{LoadoutID: 11})
+
+	feed(r, tea.KeyPressMsg{Text: "a", Code: 'a'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("a did not open the apply confirm")
+	}
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if fake.applied {
+		t.Fatal("cancelled apply still ran")
+	}
+}
+
+// TestShellCtrlCQuitsThroughDialog — doc 16:7 promises ctrl+C always quits;
+// before the fix the dialog focus trap swallowed it (P1-7).
+func TestShellCtrlCQuitsThroughDialog(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, screens.OpenGameMsg{InstallationID: 1})
+
+	feed(r, tea.KeyPressMsg{Text: "n", Code: 'n'})
+	if !r.Shell().DialogActive() {
+		t.Fatal("n did not open a dialog")
+	}
+	_, cmd := r.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if cmd == nil {
+		t.Fatal("ctrl+C was swallowed by the dialog")
+	}
+}
+
+// TestRootBusyGuard — a second mutating action must not start while the
+// first is in flight (P0-1, TUI half).
+func TestRootBusyGuard(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+
+	first := r.runAction(func(context.Context) (string, error) { return "✓ one", nil })
+	if first == nil {
+		t.Fatal("first action did not start")
+	}
+	if second := r.runAction(func(context.Context) (string, error) {
+		t.Fatal("second action ran while busy")
+		return "", nil
+	}); second != nil {
+		t.Fatal("second action started while busy")
+	}
+	if msg := first(); msg == nil {
+		t.Fatal("first action produced no result")
+	} else {
+		r.Update(msg)
+	}
+	if third := r.runAction(func(context.Context) (string, error) { return "✓ three", nil }); third == nil {
+		t.Fatal("actions did not resume after the first completed")
+	}
+}
+
+// TestRootActionErrorStillReloads — a partially committed action must refresh
+// the visible world even when it returns an error (P2-16).
+func TestRootActionErrorStillReloads(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	cmd := r.runAction(func(context.Context) (string, error) { return "", context.Canceled })
+	if cmd == nil {
+		t.Fatal("action did not start")
+	}
+	res, ok := cmd().(actionResultMsg)
+	if !ok {
+		t.Fatalf("result = %T", cmd())
+	}
+	if !res.reload {
+		t.Fatal("error result did not request a reload")
+	}
+	_, reload := r.Update(res)
+	if reload == nil {
+		t.Fatal("error result did not produce a snapshot reload")
 	}
 }
 

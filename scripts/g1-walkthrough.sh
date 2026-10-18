@@ -270,8 +270,9 @@ run loadout add-file "$LOADOUT_A" "G1Probe/revert_probe.txt" "$REV_SRC" --json |
 run loadout sync "$LOADOUT_A" --json || die "sync after revert-probe install failed"
 jassert "swap back to A extracted both probes (B→A version + new file)" \
   "d['extracted'] == 2 and d['ingested'] == 0"
-run loadout revert "$LOADOUT_A" "$R_BEFORE" --no-sync --json || die "revert failed"
+run journal revert "$R_BEFORE" --yes --json || die "revert failed"
 jassert "revert committed a new revision" "d['revision'] > ${R_BEFORE}"
+jassert "revert is explicit about its global scope (installations reported)" "len(d.get('installations', [])) >= 1"
 run loadout sync "$LOADOUT_A" --json || die "re-sync after revert failed"
 jassert "the reverted install's file is now EXTERNAL → re-ingested (model rewound, data preserved)" \
   "d['ingested'] == 1"
@@ -293,9 +294,14 @@ else
   note "════════════════════════════════════════════════════════════════"
   note ""
   run launch --game "$APPID" --json || die "launch cycle failed"
+  jassert "launch payload present (not an empty/renamed JSON shape)" "len(d) > 0"
   jassert "pre-run apply report present" "d['pre_sync'] is not None"
   jassert "post-run ingest report present (run cycle completed)" "d['post_sync'] is not None"
   jassert "no launch error" "d.get('launch_error', '') == ''"
+  # A transient Steam helper can satisfy a bare reaper wait; a real play
+  # session cannot end in seconds. Require at least a minute of tracked wait
+  # so the keystone evidence cannot be forged by a short-lived process (P1-6).
+  jassert "launch tracked a real session (waited >= 60s)" "d.get('launch_wait_ms', 0) >= 60000"
   log "- post-run ingest: $(jget "d['post_sync']['ingested']") file(s) ingested, $(jget "d['post_sync']['backed_up']") backed up (saves usually live outside the game folder — 0 is normal)"
   LAUNCH_RAN=1
 fi

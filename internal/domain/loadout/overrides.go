@@ -94,10 +94,10 @@ func (o *OverrideStore) findDeletedFile(ctx context.Context, tx *sql.Tx, loadout
 }
 
 // List returns every overrides-layer record for a loadout, sorted by path.
-// A path with both a file and a reified delete (resurrected external file)
-// yields both entries; the executor's Seq tiebreak (higher row id wins)
-// resolves them deterministically — the newer record reflects the latest
-// user intent.
+// A path never carries both a file record and a reified delete: JournalPut
+// retracts the opposite kind in the same revision (the C# reify-retraction
+// shape, MAIN:833), so "newer intent wins" is structural rather than a
+// comparison of ids from two independent AUTOINCREMENT sequences.
 func (o *OverrideStore) List(ctx context.Context, loadoutID int64) ([]executor.OverrideEntry, error) {
 	var out []executor.OverrideEntry
 	fileRows, err := o.s.db.QueryContext(ctx,
@@ -119,7 +119,7 @@ func (o *OverrideStore) List(ctx context.Context, loadoutID int64) ([]executor.O
 		}
 		e.LoadoutID = loadoutID
 		e.Kind = executor.OverrideKindFile
-		e.CreatedRev = fileID // Seq tiebreak source
+		e.CreatedRev = fileID // monotonic tiebreak (opposite kind is retracted)
 		out = append(out, e)
 	}
 	if err := fileRows.Err(); err != nil {
@@ -235,6 +235,12 @@ func (o *OverrideStore) putFile(ctx context.Context, jtx *journal.Tx, e executor
 	if err != nil {
 		return err
 	}
+	// A restored file retracts a coexisting reified delete: otherwise the
+	// delete (a different table's id space) could win the executor's Seq
+	// tiebreak and re-delete the file on every apply (P1-4).
+	if err := o.retractDelete(ctx, jtx, e.LoadoutID, e.Path); err != nil {
+		return err
+	}
 	existing, _, found, err := o.findOverrideFile(ctx, jtx.SQL(), e.LoadoutID, e.Path)
 	if err != nil {
 		return err
@@ -273,6 +279,11 @@ func (o *OverrideStore) putFile(ctx context.Context, jtx *journal.Tx, e executor
 }
 
 func (o *OverrideStore) putDelete(ctx context.Context, jtx *journal.Tx, e executor.OverrideEntry) error {
+	// A reified delete retracts a coexisting file record in the same
+	// revision — the two kinds are mutually exclusive at a path (P1-4).
+	if err := o.retractFile(ctx, jtx, e.LoadoutID, e.Path); err != nil {
+		return err
+	}
 	existing, found, err := o.findDeletedFile(ctx, jtx.SQL(), e.LoadoutID, e.Path)
 	if err != nil {
 		return err
@@ -298,38 +309,50 @@ func (o *OverrideStore) putDelete(ctx context.Context, jtx *journal.Tx, e execut
 // the file row AND its item when that was the item's last file (the C#
 // reify-retraction deletes the whole override item, MAIN:833 tx.Delete).
 func (o *OverrideStore) JournalDelete(ctx context.Context, jtx *journal.Tx, loadoutID int64, p string) error {
-	f, itemID, found, err := o.findOverrideFile(ctx, jtx.SQL(), loadoutID, p)
+	_, _, found, err := o.findOverrideFile(ctx, jtx.SQL(), loadoutID, p)
 	if err != nil {
 		return err
 	}
 	if found {
-		fid := strconv.FormatInt(f.ID, 10)
-		if err := jtx.Mutate(ctx, EntityFile, fid, func(ctx context.Context, tx *sql.Tx) error {
-			return exec(ctx, tx, `DELETE FROM files WHERE id = ?`, f.ID)
+		return o.retractFile(ctx, jtx, loadoutID, p)
+	}
+	return o.retractDelete(ctx, jtx, loadoutID, p)
+}
+
+// retractFile deletes an overrides-group file row and its item when the
+// item has no other files (the C# tx.Delete shape, MAIN:833).
+func (o *OverrideStore) retractFile(ctx context.Context, jtx *journal.Tx, loadoutID int64, p string) error {
+	f, itemID, found, err := o.findOverrideFile(ctx, jtx.SQL(), loadoutID, p)
+	if err != nil || !found {
+		return err
+	}
+	fid := strconv.FormatInt(f.ID, 10)
+	if err := jtx.Mutate(ctx, EntityFile, fid, func(ctx context.Context, tx *sql.Tx) error {
+		return exec(ctx, tx, `DELETE FROM files WHERE id = ?`, f.ID)
+	}); err != nil {
+		return err
+	}
+	var remaining int
+	if err := jtx.SQL().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM files WHERE item_id = ?`, itemID).Scan(&remaining); err != nil {
+		return err
+	}
+	if remaining == 0 {
+		iid := strconv.FormatInt(itemID, 10)
+		if err := jtx.Mutate(ctx, EntityItem, iid, func(ctx context.Context, tx *sql.Tx) error {
+			return exec(ctx, tx, `DELETE FROM items WHERE id = ?`, itemID)
 		}); err != nil {
 			return err
 		}
-		var remaining int
-		if err := jtx.SQL().QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM files WHERE item_id = ?`, itemID).Scan(&remaining); err != nil {
-			return err
-		}
-		if remaining == 0 {
-			iid := strconv.FormatInt(itemID, 10)
-			if err := jtx.Mutate(ctx, EntityItem, iid, func(ctx context.Context, tx *sql.Tx) error {
-				return exec(ctx, tx, `DELETE FROM items WHERE id = ?`, itemID)
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
 	}
+	return nil
+}
+
+// retractDelete removes a reified-delete row if one exists.
+func (o *OverrideStore) retractDelete(ctx context.Context, jtx *journal.Tx, loadoutID int64, p string) error {
 	d, found, err := o.findDeletedFile(ctx, jtx.SQL(), loadoutID, p)
-	if err != nil {
+	if err != nil || !found {
 		return err
-	}
-	if !found {
-		return nil // nothing to retract
 	}
 	id := strconv.FormatInt(d.ID, 10)
 	return jtx.Mutate(ctx, EntityDeletedFile, id, func(ctx context.Context, tx *sql.Tx) error {

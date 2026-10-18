@@ -51,7 +51,7 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		s.selectRow(0)
 	case "end", "G":
 		s.selectRow(len(s.list()) - 1)
-	case "n":
+	case "n", "f2":
 		return s, func() tea.Msg { return screens.CreateLoadoutMsg{InstallationID: s.instID} }
 	case "c":
 		if lo, ok := s.selected(); ok {
@@ -61,9 +61,18 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		if lo, ok := s.selected(); ok {
 			return s, func() tea.Msg { return screens.OpenLoadoutMsg{LoadoutID: lo.ID} }
 		}
-	case "x":
+	case "delete", "D":
 		if lo, ok := s.selected(); ok {
 			return s, func() tea.Msg { return screens.DeleteLoadoutMsg{LoadoutID: lo.ID, Name: lo.Name} }
+		}
+	case "x":
+		// doc 03/18: x on the Game screen is UNMANAGE, not delete-loadout.
+		g, ok := s.game()
+		if !ok {
+			return s, nil
+		}
+		return s, func() tea.Msg {
+			return screens.UnmanageGameMsg{InstallationID: s.instID, Name: g.Name}
 		}
 	}
 	return s, nil
@@ -91,7 +100,8 @@ func (s *Screen) Hints() []shell.Hint {
 		{Key: "enter", Action: "open"},
 		{Key: "n", Action: "new"},
 		{Key: "c", Action: "clone"},
-		{Key: "x", Action: "delete"},
+		{Key: "delete", Action: "delete"},
+		{Key: "x", Action: "unmanage"},
 		{Key: "esc", Action: "back"},
 	}
 }
@@ -138,7 +148,7 @@ func (s *Screen) Body(width, height int) string {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", "  enter open · n new · c clone · x delete · esc back")
+	lines = append(lines, "", "  enter open · n new · c clone · delete delete · x unmanage · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 
@@ -200,6 +210,16 @@ func (s *Screen) selectRow(i int) {
 func (s *Screen) clamp() {
 	if s.vis < 1 {
 		s.vis = 1
+	}
+	// Re-clamp after a snapshot shrink (P2-13).
+	if n := len(s.list()); n == 0 {
+		s.cursor, s.off = 0, 0
+		return
+	} else if s.cursor > n-1 {
+		s.cursor = n - 1
+	}
+	if s.cursor < 0 {
+		s.cursor = 0
 	}
 	if s.cursor < s.off {
 		s.off = s.cursor

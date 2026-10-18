@@ -27,6 +27,7 @@ type LoadoutSummary struct {
 	LastApplied    time.Time
 	AppliedRev     int64
 	Pending        int
+	PendingKnown   bool // false when the diff could not be computed
 	Items          []ItemSummary
 }
 
@@ -64,8 +65,18 @@ type Snapshot struct {
 // OpenGameMsg opens the loadouts screen for a managed installation.
 type OpenGameMsg struct{ InstallationID int64 }
 
-// ManageGameMsg promotes a detected installation and creates its first loadout.
-type ManageGameMsg struct{ StoreID string }
+// ManageGameMsg asks the root to open the Manage dialog for a detected
+// installation (doc 02: enter on a detected-only row).
+type ManageGameMsg struct {
+	StoreID   string
+	Name      string
+	Path      string
+	Supported bool
+}
+
+// WarnMsg asks the root to surface a warn toast (screens cannot publish to the
+// bus directly — they only emit intents).
+type WarnMsg struct{ Text string }
 
 // CreateLoadoutMsg opens the new-loadout dialog for an installation.
 type CreateLoadoutMsg struct{ InstallationID int64 }
