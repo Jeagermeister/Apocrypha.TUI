@@ -6,7 +6,7 @@
 
 ## Cross-cutting big items (owner-visible)
 
-- **2.8 Complete design enhancement (v2)** — color roles, typography/casing, borders, layout variety (owner 2026-10-18; see `Work/03-Design/21-Design-Enhancement.md`). Mockups/sign-off first, then tokens, shell, templates, shape-C sidebar.
+- **2.8 Complete design enhancement (v2)** — color roles, typography/casing, borders, layout variety (owner 2026-10-18; see `Work/03-Design/21-Design-Enhancement.md`). **Direction B — Mod Console selected**; 2.8.1 tokens/helpers and the content-panel half of 2.8.2 landed 2026-10-18. Remaining: screen templates, header/status polish, shape-C sidebar, goldens/fallbacks.
 - **4.3 FOMOD wizard** — unlocks Faster Scanning and most multi-variant mods; currently FOMOD archives are safely refused.
 - **G3 free-account acceptance** — the premium lane is live-verified; the NXM-key free lane still needs a live free account.
 - **7.3 AppImage / clean-VM packaging** — one-file install and protocol self-test on a clean machine.

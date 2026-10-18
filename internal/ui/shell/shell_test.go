@@ -420,6 +420,28 @@ func TestShellFullBleedFrame(t *testing.T) {
 	}
 }
 
+// TestShellContentPanel — the Direction B content panel insets the screen and
+// draws exactly the outer frame width while keeping the frame contract.
+func TestShellContentPanel(t *testing.T) {
+	root := &fakeScreen{title: "Home", summary: "sum", hints: []Hint{{"enter", "open"}}}
+	s := New(root, ShellOptions{Theme: theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeB)})
+	s.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	out := s.Frame()
+	lines := frameRows(t, out, 118, 30)
+	plain := ansi.Strip(out)
+	if !strings.Contains(plain, "╔") || !strings.Contains(plain, "╚") {
+		t.Fatalf("content panel missing heavy border:\n%s", plain)
+	}
+	if !strings.Contains(plain, "screen Home 114x24") {
+		t.Fatalf("screen did not receive the inset body size:\n%s", plain)
+	}
+	for i, l := range lines {
+		if got := lipgloss.Width(ansi.Strip(l)); got != 118 {
+			t.Fatalf("row %d width = %d, want 118", i, got)
+		}
+	}
+}
+
 // TestShellCompactDensityFrame — compact omits the rule row but keeps the frame.
 func TestShellCompactDensityFrame(t *testing.T) {
 	root := &fakeScreen{title: "Home", summary: "sum", hints: []Hint{{"enter", "open"}}}

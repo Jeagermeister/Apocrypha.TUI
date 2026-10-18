@@ -16,6 +16,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/instance"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/tui"
 )
 
@@ -64,6 +65,7 @@ func runTUI(ctx context.Context, inst *instance.Instance, initial []string) erro
 		Context:     ctx,
 		AuthExpired: authExpired,
 		Downloads:   svc.Downloads,
+		Theme:       themeFromSettings(a.Config.Settings.Palette, a.Config.Settings.Density, a.Config.Settings.BorderStyle, a.Config.Settings.LayoutShape),
 		CheckUpdate: func() (string, error) {
 			if sourceDir == "" {
 				return "", fmt.Errorf("no embedded checkout — release self-update lands in 7.5")
@@ -94,4 +96,26 @@ func runTUI(ctx context.Context, inst *instance.Instance, initial []string) erro
 	}
 
 	return tui.Run(snap, opts)
+}
+
+// themeFromSettings resolves the validated config look. Config values are
+// canonical, but defaults keep a hand-built Options or an old file safe.
+func themeFromSettings(palette, density, border, shape string) *theme.Theme {
+	p, ok := theme.ParsePalette(palette)
+	if !ok {
+		p = theme.DefaultPalette()
+	}
+	d, ok := theme.ParseDensity(density)
+	if !ok {
+		d = theme.DefaultDensity()
+	}
+	b, ok := theme.ParseBorderStyle(border)
+	if !ok {
+		b = theme.DefaultBorderStyle()
+	}
+	s, ok := theme.ParseLayoutShape(shape)
+	if !ok {
+		s = theme.DefaultLayoutShape()
+	}
+	return theme.NewLook(p, d, b, s)
 }

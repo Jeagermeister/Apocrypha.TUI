@@ -86,12 +86,20 @@
 
 ## Work breakdown (backlog 2.8)
 
-- **2.8.0 Audit + three visual directions** (mockups/frames): palette roles,
-  casing, borders, layout shapes; owner picks.
-- **2.8.1 Theme tokens + border/type helpers**; settings for palette, density,
-  border style, shape; tests.
-- **2.8.2 Shell chrome + panel frame**; content borders/headers; status/cmd bar
-  polish.
+- [x] **2.8.0 Audit + three visual directions** (mockups/frames): palette roles,
+  casing, borders, layout shapes; owner picked **B — Mod Console** (D40).
+- [x] **2.8.1 Theme tokens + border/type helpers**; settings for palette, density,
+  border style, shape; tests. **DONE 2026-10-18:** added the `mod console`
+  palette, surface/border/selection tokens, `BorderStyle` (rounded/heavy/ascii/
+  none), `LayoutShape` (A/B/C), CAPS/body/meta/hint/code/link helpers, and
+  `PanelBox`/`RuleLine`/`Section`; config now persists `palette`, `density`,
+  `border_style`, `layout_shape` with validation and canonicalization. The TUI
+  resolves the look from config. Tests cover parsing, tokens, casing, panel
+  geometry, and config validation.
+- [~] **2.8.2 Shell chrome + panel frame**; content borders/headers; status/cmd bar
+  polish. **Content panel landed 2026-10-18:** normal screens render into an
+  inset, double-line `PanelBox`; dialogs/overlays remain full-surface modals.
+  Remaining here: top-bar/header hierarchy and status/cmd bar styling.
 - **2.8.3 Screen templates** — Home dashboard, table/list, list+detail, wizard;
   migrate Games/Game/Mods/Library/Downloads/login/dialogs.
 - **2.8.4 Shape-C sidebar** and responsive rules.

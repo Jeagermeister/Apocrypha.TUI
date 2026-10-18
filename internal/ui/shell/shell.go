@@ -381,7 +381,16 @@ func (s *Shell) bodyRegion(w, h int) string {
 	if o := s.overlay.Current(); o != nil {
 		return padFrame(strings.Split(o.View(w, h), "\n"), w, h)
 	}
-	return padFrame(strings.Split(s.stack.Top().Body(w, h), "\n"), w, h)
+	// Direction B content panel (2.8.2): screens render into the inset region,
+	// while dialogs/overlays stay full-surface modal primitives. BorderNone
+	// keeps the old full-bleed body so a no-border terminal still gets every
+	// cell for content.
+	if s.theme.BorderStyle == theme.BorderNone || w < 8 || h < 4 {
+		return padFrame(strings.Split(s.stack.Top().Body(w, h), "\n"), w, h)
+	}
+	innerW, innerH := w-4, h-2
+	body := padFrame(strings.Split(s.stack.Top().Body(innerW, innerH), "\n"), innerW, innerH)
+	return s.theme.PanelBox("", strings.Split(body, "\n"), w)
 }
 
 func (s *Shell) topBar(w int) string {

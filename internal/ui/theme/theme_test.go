@@ -84,3 +84,131 @@ func TestLookLabel(t *testing.T) {
 		t.Fatalf("look label = %q", got)
 	}
 }
+
+func TestParseLookTokens(t *testing.T) {
+	for in, want := range map[string]PaletteID{
+		"mod console": ModConsole, "Mod-Console": ModConsole, "MOD CONSOLE": ModConsole,
+	} {
+		if got, ok := ParsePalette(in); !ok || got != want {
+			t.Errorf("ParsePalette(%q) = %v,%v want %v", in, got, ok, want)
+		}
+	}
+	for in, want := range map[string]BorderStyle{
+		"rounded": BorderRounded, "round": BorderRounded,
+		"heavy": BorderHeavy, "double": BorderHeavy,
+		"ascii": BorderASCII, "none": BorderNone,
+	} {
+		if got, ok := ParseBorderStyle(in); !ok || got != want {
+			t.Errorf("ParseBorderStyle(%q) = %v,%v want %v", in, got, ok, want)
+		}
+	}
+	for in, want := range map[string]LayoutShape{
+		"A": ShapeA, "control room": ShapeA, "b": ShapeB, "mod-console": ShapeB,
+		"C": ShapeC, "editorial": ShapeC,
+	} {
+		if got, ok := ParseLayoutShape(in); !ok || got != want {
+			t.Errorf("ParseLayoutShape(%q) = %v,%v want %v", in, got, ok, want)
+		}
+	}
+	if _, ok := ParseBorderStyle("sparkles"); ok {
+		t.Error("unknown border style accepted")
+	}
+	if _, ok := ParseLayoutShape("D"); ok {
+		t.Error("unknown layout shape accepted")
+	}
+}
+
+func TestModConsoleLook(t *testing.T) {
+	th := NewLook(ModConsole, Standard, BorderHeavy, ShapeB)
+	if th.Palette != ModConsole || th.BorderStyle != BorderHeavy || th.Shape != ShapeB {
+		t.Fatalf("look = %v/%v/%v", th.Palette, th.BorderStyle, th.Shape)
+	}
+	if !th.Palette.FullBleed() {
+		t.Fatal("mod console must be full-bleed")
+	}
+	for name, c := range map[string]interface{}{
+		"canvas": th.Canvas, "panel": th.Panel, "raised": th.PanelRaised,
+		"heading": th.Heading, "border": th.Border, "focus": th.BorderFocus,
+		"selected bg": th.SelectedBg, "selected fg": th.SelectedFg,
+	} {
+		if c == nil {
+			t.Errorf("%s token is nil", name)
+		}
+	}
+	if got := ansi.Strip(th.HeadingText("managed games")); got != "MANAGED GAMES" {
+		t.Errorf("heading = %q, want CAPS", got)
+	}
+	if got := ansi.Strip(th.LabelText("Version")); got != "VERSION" {
+		t.Errorf("label = %q, want CAPS", got)
+	}
+	if got := ansi.Strip(th.BodyText("Better Rewards")); got != "Better Rewards" {
+		t.Errorf("body casing changed: %q", got)
+	}
+	if got := ansi.Strip(th.HintText("enter open · esc back")); got != "enter open · esc back" {
+		t.Errorf("hint casing changed: %q", got)
+	}
+}
+
+func TestPanelBoxBorderLanguages(t *testing.T) {
+	for _, bs := range BorderStyles() {
+		th := NewLook(ModConsole, Standard, bs, ShapeB)
+		out := th.PanelBox("Panel", []string{"first", "second"}, 32)
+		lines := strings.Split(out, "\n")
+		wantRows := 4
+		if bs == BorderNone {
+			wantRows = 2
+		}
+		if len(lines) != wantRows {
+			t.Fatalf("%v: rows = %d, want %d", bs, len(lines), wantRows)
+		}
+		for i, l := range lines {
+			if got := lipgloss.Width(ansi.Strip(l)); got != 32 {
+				t.Fatalf("%v: row %d width = %d, want 32: %q", bs, i, got, ansi.Strip(l))
+			}
+		}
+		plain := ansi.Strip(out)
+		switch bs {
+		case BorderHeavy:
+			if !strings.Contains(plain, "╔") || !strings.Contains(plain, "PANEL") {
+				t.Errorf("heavy panel missing double border/title:\n%s", plain)
+			}
+		case BorderRounded:
+			if !strings.Contains(plain, "╭") {
+				t.Errorf("rounded panel missing rounded corner:\n%s", plain)
+			}
+		case BorderASCII:
+			if !strings.Contains(plain, "+") {
+				t.Errorf("ascii panel missing corner:\n%s", plain)
+			}
+		}
+	}
+}
+
+func TestPanelBoxClipsLongLines(t *testing.T) {
+	th := New(ModConsole, Standard)
+	out := th.PanelBox("", []string{strings.Repeat("x", 200)}, 24)
+	for i, l := range strings.Split(out, "\n") {
+		if got := lipgloss.Width(ansi.Strip(l)); got != 24 {
+			t.Fatalf("row %d width = %d, want 24", i, got)
+		}
+	}
+}
+
+func TestPanelBoxNarrowFallback(t *testing.T) {
+	th := New(ModConsole, Standard)
+	out := th.PanelBox("title", []string{"abcdef"}, 4)
+	for i, l := range strings.Split(out, "\n") {
+		if got := lipgloss.Width(ansi.Strip(l)); got != 4 {
+			t.Fatalf("narrow row %d width = %d, want 4", i, got)
+		}
+	}
+}
+
+func TestRuleLineUsesBorderLanguage(t *testing.T) {
+	if got := ansi.Strip(NewLook(ModConsole, Standard, BorderHeavy, ShapeB).RuleLine(5)); got != "═════" {
+		t.Errorf("heavy rule = %q", got)
+	}
+	if got := ansi.Strip(NewLook(ModConsole, Standard, BorderASCII, ShapeB).RuleLine(5)); got != "-----" {
+		t.Errorf("ascii rule = %q", got)
+	}
+}

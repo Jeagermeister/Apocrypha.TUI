@@ -28,6 +28,7 @@ import (
 	libraryui "github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/mods"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // Options carries the build/update wiring the About overlay needs and the domain
@@ -48,6 +49,9 @@ type Options struct {
 	AuthExpired <-chan struct{}
 	// Downloads is the live transfer manager (3.5); nil in headless tests.
 	Downloads *download.Manager
+	// Theme is the resolved look from config (2.8.1). nil uses the shell's
+	// terminal-safe fallback, which keeps headless unit tests color-free.
+	Theme *theme.Theme
 }
 
 // actionResultMsg is the async completion of an Actions call.
@@ -187,6 +191,7 @@ func New(snap screens.Snapshot, opts Options) *Root {
 		downloadNotified: map[string]bool{},
 	}
 	r.shell = shell.New(home.New(r.snap), shell.ShellOptions{
+		Theme:       opts.Theme,
 		Build:       opts.Build,
 		CheckUpdate: opts.CheckUpdate,
 		OpenJobs: func() shell.Overlay {

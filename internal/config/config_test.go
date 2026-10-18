@@ -92,6 +92,10 @@ func TestLoadDefaultsWhenNoFile(t *testing.T) {
 	if cfg.Settings.UseSystemExtractor || cfg.Settings.RegisterProtocolHandlers {
 		t.Error("bool settings must default to false")
 	}
+	if cfg.Settings.Palette != "mod console" || cfg.Settings.Density != "standard" ||
+		cfg.Settings.BorderStyle != "heavy" || cfg.Settings.LayoutShape != "B" {
+		t.Errorf("look defaults = %+v", cfg.Settings)
+	}
 }
 
 func TestSaveLoadRoundTrip(t *testing.T) {
@@ -103,6 +107,10 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	cfg.Settings.MaxParallelDownloads = 8
 	cfg.Settings.LogLevel = "debug"
 	cfg.Settings.UseSystemExtractor = true
+	cfg.Settings.Palette = "dracula"
+	cfg.Settings.Density = "compact"
+	cfg.Settings.BorderStyle = "ascii"
+	cfg.Settings.LayoutShape = "C"
 	if err := cfg.Save(); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -122,6 +130,46 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	if reloaded.Settings.MaxParallelDownloads != 8 || reloaded.Settings.LogLevel != "debug" || !reloaded.Settings.UseSystemExtractor {
 		t.Errorf("round trip lost values: %+v", reloaded.Settings)
+	}
+	if reloaded.Settings.Palette != "dracula" || reloaded.Settings.Density != "compact" ||
+		reloaded.Settings.BorderStyle != "ascii" || reloaded.Settings.LayoutShape != "C" {
+		t.Errorf("round trip lost look values: %+v", reloaded.Settings)
+	}
+}
+
+func TestLookSettingsCanonicalized(t *testing.T) {
+	setHome(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Settings.Palette = "Mod-Console"
+	cfg.Settings.Density = "HEAVY"
+	cfg.Settings.BorderStyle = "double"
+	cfg.Settings.LayoutShape = "shape-b"
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if cfg.Settings.Palette != "mod console" || cfg.Settings.Density != "heavy" ||
+		cfg.Settings.BorderStyle != "heavy" || cfg.Settings.LayoutShape != "B" {
+		t.Fatalf("look not canonicalized: %+v", cfg.Settings)
+	}
+}
+
+func TestInvalidLookSettings(t *testing.T) {
+	for field, apply := range map[string]func(*Settings){
+		"palette":      func(s *Settings) { s.Palette = "solarized" },
+		"density":      func(s *Settings) { s.Density = "cozy" },
+		"border_style": func(s *Settings) { s.BorderStyle = "sparkles" },
+		"layout_shape": func(s *Settings) { s.LayoutShape = "D" },
+	} {
+		cfg := &Config{Settings: DefaultSettings(), Paths: DefaultPaths()}
+		apply(&cfg.Settings)
+		err := cfg.validate()
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Field != field {
+			t.Errorf("%s validation = %v, want ValidationError(%s)", field, err, field)
+		}
 	}
 }
 

@@ -115,6 +115,10 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 			"data_dir":           cfg.Paths.DataDir,
 			"state_dir":          cfg.Paths.StateDir,
 			"log_level":          cfg.Settings.LogLevel,
+			"palette":            cfg.Settings.Palette,
+			"density":            cfg.Settings.Density,
+			"border_style":       cfg.Settings.BorderStyle,
+			"layout_shape":       cfg.Settings.LayoutShape,
 			"datastore":          a.DB.Path(),
 			"schema":             a.DB.SchemaVersion(),
 			"version":            app.Version,
@@ -137,6 +141,8 @@ func runStatus(cmd *cobra.Command, showFingerprint bool) error {
 	fmt.Fprintf(out, "data dir:      %s\n", cfg.Paths.DataDir)
 	fmt.Fprintf(out, "state dir:     %s\n", cfg.Paths.StateDir)
 	fmt.Fprintf(out, "log level:     %s\n", cfg.Settings.LogLevel)
+	fmt.Fprintf(out, "look:          %s · %s · %s · shape %s\n",
+		cfg.Settings.Density, cfg.Settings.Palette, cfg.Settings.BorderStyle, cfg.Settings.LayoutShape)
 	fmt.Fprintf(out, "datastore:     %s\n", a.DB.Path())
 	fmt.Fprintf(out, "schema:        %s (migrations applied)\n", a.DB.SchemaVersion())
 	fmt.Fprintf(out, "revisions:     %d\n", revisions)

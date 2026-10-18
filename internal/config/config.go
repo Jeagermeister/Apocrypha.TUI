@@ -40,6 +40,15 @@ type Settings struct {
 	// ror2mm:// xdg handlers. Registration only ever happens on explicit user
 	// action in the TUI or via the associate verb (Plan D11). Default: false.
 	RegisterProtocolHandlers bool `toml:"register_protocol_handlers"`
+
+	// Look settings (2.8.1/D40). The values are validated and canonicalized on
+	// load; the TUI resolves them through internal/ui/theme. Palette is the
+	// "mod console" direction by default, density is the row-pitch variant,
+	// border_style is rounded|heavy|ascii|none, and layout_shape is A|B|C.
+	Palette     string `toml:"palette"`
+	Density     string `toml:"density"`
+	BorderStyle string `toml:"border_style"`
+	LayoutShape string `toml:"layout_shape"`
 }
 
 // DefaultSettings returns the settings used when no config file exists and as
@@ -48,6 +57,10 @@ func DefaultSettings() Settings {
 	return Settings{
 		MaxParallelDownloads: 4,
 		LogLevel:             "info",
+		Palette:              "mod console",
+		Density:              "standard",
+		BorderStyle:          "heavy",
+		LayoutShape:          "B",
 	}
 }
 
@@ -128,14 +141,66 @@ func (c *Config) validate() error {
 	switch strings.ToLower(s.LogLevel) {
 	case "debug", "info", "warn", "error":
 		s.LogLevel = strings.ToLower(s.LogLevel)
-		c.Settings = s
 	default:
 		return &ValidationError{"log_level", fmt.Sprintf("must be one of debug|info|warn|error, got %q", s.LogLevel)}
 	}
+	if p, ok := canonicalLook(s.Palette, lookPalettes); !ok {
+		return &ValidationError{"palette", fmt.Sprintf("must be one of dark|mod console|dracula|nord|tokyo night|monokai|light, got %q", s.Palette)}
+	} else {
+		s.Palette = p
+	}
+	if d, ok := canonicalLook(s.Density, lookDensities); !ok {
+		return &ValidationError{"density", fmt.Sprintf("must be one of compact|standard|heavy, got %q", s.Density)}
+	} else {
+		s.Density = d
+	}
+	if b, ok := canonicalLook(s.BorderStyle, lookBorders); !ok {
+		return &ValidationError{"border_style", fmt.Sprintf("must be one of rounded|heavy|ascii|none, got %q", s.BorderStyle)}
+	} else {
+		s.BorderStyle = b
+	}
+	if shape, ok := canonicalLook(s.LayoutShape, lookShapes); !ok {
+		return &ValidationError{"layout_shape", fmt.Sprintf("must be one of A|B|C, got %q", s.LayoutShape)}
+	} else {
+		s.LayoutShape = shape
+	}
+	c.Settings = s
 	if s.DataDir != "" && !filepath.IsAbs(s.DataDir) {
 		return &ValidationError{"data_dir", "must be an absolute path"}
 	}
 	return nil
+}
+
+// lookPalettes etc. are the canonical config spellings. They intentionally do
+// not import internal/ui/theme: config is the lower layer, and keeping the
+// values here lets `apocrypha status` validate a hand-edited file before the UI
+// exists.
+var (
+	lookPalettes = map[string]string{
+		"dark": "dark", "modconsole": "mod console", "dracula": "dracula",
+		"nord": "nord", "tokyonight": "tokyo night", "monokai": "monokai", "light": "light",
+	}
+	lookDensities = map[string]string{
+		"compact": "compact", "standard": "standard", "heavy": "heavy",
+	}
+	lookBorders = map[string]string{
+		"rounded": "rounded", "round": "rounded", "heavy": "heavy", "double": "heavy",
+		"ascii": "ascii", "plain": "ascii", "none": "none", "off": "none",
+	}
+	lookShapes = map[string]string{
+		"a": "A", "shapea": "A", "controlroom": "A",
+		"b": "B", "shapeb": "B", "modconsole": "B",
+		"c": "C", "shapec": "C", "editorial": "C",
+	}
+)
+
+func canonicalLook(s string, allowed map[string]string) (string, bool) {
+	v, ok := allowed[normalizeLook(s)]
+	return v, ok
+}
+
+func normalizeLook(s string) string {
+	return strings.ToLower(strings.NewReplacer(" ", "", "-", "", "_", "").Replace(strings.TrimSpace(s)))
 }
 
 // Save writes the config file atomically (temp file in the same directory +
