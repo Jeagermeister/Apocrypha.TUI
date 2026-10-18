@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/rules"
@@ -99,16 +100,30 @@ func (e *Executor) runActions(ctx context.Context, label string, req Request, tr
 			applied: applied, deletedDirs: deletedDirs, mode: mode,
 		}
 		// canonical order — bit order IS execution order (Actions.cs:3-8):
-		// backup before delete before extract.
-		for _, phase := range []func() error{
-			rc.phaseBackup, rc.phaseIngest, rc.phaseAdapt, rc.phaseReify,
-			rc.phaseDelete, rc.phaseExtract, rc.phaseWriteIntrinsic,
-		} {
-			if err := phase(); err != nil {
+		// backup before delete before extract. Reports are non-blocking
+		// here: the revision's write transaction is held, so pausing must
+		// wait for the next checkpoint outside it.
+		phases := []struct {
+			name string
+			pct  float64
+			fn   func() error
+		}{
+			{"backing up", 0.48, rc.phaseBackup},
+			{"ingesting external changes", 0.55, rc.phaseIngest},
+			{"adapting", 0.60, rc.phaseAdapt},
+			{"reifying deletes", 0.63, rc.phaseReify},
+			{"deleting", 0.68, rc.phaseDelete},
+			{"extracting", 0.78, rc.phaseExtract},
+			{"writing intrinsics", 0.86, rc.phaseWriteIntrinsic},
+		}
+		for _, p := range phases {
+			jobs.Report(ctx, p.pct, p.name)
+			if err := p.fn(); err != nil {
 				return err
 			}
 		}
 		rc.phaseWarns()
+		jobs.Report(ctx, 0.90, "committing")
 
 		// commit bookkeeping in the SAME tx (MAIN:529-547); modeNoLoadout
 		// passes 0 → last_synced retracted to NULL (MAIN:767-771).
@@ -148,6 +163,7 @@ func (e *Executor) runActions(ctx context.Context, label string, req Request, tr
 		return nil, err
 	}
 	report.Revision = rev
+	jobs.Report(ctx, 1, "done")
 
 	// ---- post-commit (MAIN:549-566) ----
 	cleanDirectories(e.root, report, deletedDirs)

@@ -21,6 +21,11 @@ type ShellOptions struct {
 	Theme       *theme.Theme
 	Build       BuildInfo
 	CheckUpdate func() (string, error)
+	// OpenJobs builds the live jobs panel (ctrl+J). nil falls back to the
+	// empty placeholder.
+	OpenJobs func() Overlay
+	// JobCount feeds the D-UI-3 jobs status segment.
+	JobCount func() int
 }
 
 // Shell is the root Bubble Tea model: screen stack + persistent chrome
@@ -47,6 +52,8 @@ type Shell struct {
 
 	build       BuildInfo
 	checkUpdate func() (string, error)
+	openJobs    func() Overlay
+	jobCount    func() int
 
 	width, height int
 }
@@ -75,6 +82,8 @@ func New(root Screen, opts ShellOptions) *Shell {
 		theme:       th,
 		build:       opts.Build,
 		checkUpdate: opts.CheckUpdate,
+		openJobs:    opts.OpenJobs,
+		jobCount:    opts.JobCount,
 		width:       80,
 		height:      24,
 	}
@@ -221,7 +230,11 @@ func (s *Shell) do(action string) tea.Cmd {
 	case ActionMessages:
 		s.overlay.Open(NewTextOverlay("Messages", s.logLines()))
 	case ActionJobs:
-		s.overlay.Open(NewTextOverlay("Jobs", []string{"(no active jobs)", "", "esc closes · pause/cancel land with 2.3"}))
+		if s.openJobs != nil {
+			s.overlay.Open(s.openJobs())
+			return nil
+		}
+		s.overlay.Open(NewTextOverlay("Jobs", []string{"(no active jobs)", "", "esc closes"}))
 	case ActionPalette:
 		s.overlay.Open(NewPalette(s.commands))
 	case ActionSidebar:
@@ -381,6 +394,11 @@ func (s *Shell) statusSegments() []Segment {
 	var segs []Segment
 	if s.toast != "" {
 		segs = append(segs, Segment{Prio: PrioToast, Text: s.toast})
+	}
+	if s.jobCount != nil {
+		if n := s.jobCount(); n > 0 {
+			segs = append(segs, Segment{Prio: PrioJobs, Text: fmt.Sprintf("⚙ %d active", n)})
+		}
 	}
 	return append(segs, s.status...)
 }

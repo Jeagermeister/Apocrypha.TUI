@@ -77,6 +77,7 @@ func (s *subscription) deliver(ev Event) {
 type jobState struct {
 	id    string
 	name  string
+	kind  string
 	group string
 	run   func(*RunContext) error
 
@@ -88,9 +89,11 @@ type jobState struct {
 
 	mu              sync.Mutex
 	cancelRequested bool
-	resultErr       error           // raw error returned by Run
-	percent         float64         // last reported fraction [0,1]
-	rate            float64         // last computed bytes/sec
+	resultErr       error   // raw error returned by Run
+	percent         float64 // last reported fraction [0,1]
+	rate            float64 // last computed bytes/sec
+	doneBytes       int64   // last ReportBytes counters
+	totalBytes      int64
 	message         string          // last status message
 	rateWin         *rateWindow     // trailing-sample rate estimator
 	subs            []*subscription // live subscriptions
@@ -115,6 +118,7 @@ func newJob(def Def, m *Monitor) *jobState {
 	j := &jobState{
 		id:       newID(),
 		name:     def.Name,
+		kind:     def.Kind,
 		group:    def.Group,
 		run:      def.Run,
 		ctx:      ctx,
@@ -202,6 +206,8 @@ func (j *jobState) emit(status Status, percent, rate float64, message string, er
 		Percent: percent,
 		Rate:    rate,
 		Message: message,
+		Done:    j.doneBytes,
+		Total:   j.totalBytes,
 		Err:     err,
 		At:      time.Now(),
 	}
@@ -250,6 +256,9 @@ func (h *Handle) ID() string { return h.job.id }
 
 // Name returns the Def.Name the job was submitted with.
 func (h *Handle) Name() string { return h.job.name }
+
+// Kind returns the Def.Kind the job was submitted with (opaque UI hint).
+func (h *Handle) Kind() string { return h.job.kind }
 
 // Group returns the Def.Group the job was submitted with ("" if none).
 func (h *Handle) Group() string { return h.job.group }
@@ -422,6 +431,7 @@ func (rc *RunContext) Report(percent float64, message string) {
 	}
 	j.percent = clampPercent(percent)
 	j.message = message
+	j.doneBytes, j.totalBytes = 0, 0 // phase reports, not byte counters
 	j.emit(Status(j.status.Load()), j.percent, j.rate, message, nil)
 }
 
@@ -447,6 +457,7 @@ func (rc *RunContext) ReportBytes(done, total int64) {
 	if total > 0 {
 		j.percent = clampPercent(float64(done) / float64(total))
 	}
+	j.doneBytes, j.totalBytes = done, total
 	j.message = fmt.Sprintf("%d / %d bytes", done, total)
 	j.emit(Status(j.status.Load()), j.percent, j.rate, j.message, nil)
 }

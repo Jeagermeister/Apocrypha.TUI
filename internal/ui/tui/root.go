@@ -9,11 +9,13 @@ package tui
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/games"
@@ -49,6 +51,22 @@ type diffResultMsg struct {
 // snapshotMsg is a freshly read world state, produced off the event loop.
 type snapshotMsg struct{ snap screens.Snapshot }
 
+// jobEventMsg is one background-job event delivered to the event loop.
+type jobEventMsg jobs.Event
+
+// jobMeta is the UI-side metadata that does not belong in the job package.
+type jobMeta struct {
+	kind     string
+	pausable bool
+}
+
+// jobSpec describes one mutating action as a background job.
+type jobSpec struct {
+	kind     string
+	label    string
+	pausable bool
+}
+
 type pendingKind int
 
 const (
@@ -78,6 +96,11 @@ type Root struct {
 	// the same game folder (P0-1, TUI half).
 	busy bool
 	wg   sync.WaitGroup
+
+	jobs      *jobs.Monitor
+	jobEvents chan jobs.Event
+	jobLast   map[string]jobs.Event
+	jobMeta   map[string]jobMeta
 }
 
 // New builds the root with Home as the initial screen.
@@ -86,16 +109,26 @@ func New(snap screens.Snapshot, opts Options) *Root {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	r := &Root{snap: &snap, actions: opts.Actions, ctx: ctx}
+	r := &Root{
+		snap: &snap, actions: opts.Actions, ctx: ctx,
+		jobs:      jobs.New(),
+		jobEvents: make(chan jobs.Event, 64),
+		jobLast:   make(map[string]jobs.Event),
+		jobMeta:   make(map[string]jobMeta),
+	}
 	r.shell = shell.New(home.New(r.snap), shell.ShellOptions{
 		Build:       opts.Build,
 		CheckUpdate: opts.CheckUpdate,
+		OpenJobs: func() shell.Overlay {
+			return shell.NewJobsOverlay(r.jobViews(), r.jobAction)
+		},
+		JobCount: func() int { return len(r.jobs.Jobs()) },
 	})
 	return r
 }
 
 // Init implements tea.Model.
-func (r *Root) Init() tea.Cmd { return r.shell.Init() }
+func (r *Root) Init() tea.Cmd { return tea.Batch(r.shell.Init(), r.waitForJobEvent()) }
 
 // Update implements tea.Model: root intents and action results first, then the
 // shell, then the dialog result the shell just produced.
@@ -165,7 +198,7 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.Enabled {
 			verb = "Disabled"
 		}
-		return r, r.runAction(func(ctx context.Context) (string, error) {
+		return r, r.runAction(jobSpec{kind: "install", label: "Toggle " + m.Name}, func(ctx context.Context) (string, error) {
 			text, err := r.actions.ToggleItem(ctx, m.LoadoutID, m.ItemID, m.Enabled)
 			if err != nil {
 				return "", err
@@ -196,7 +229,7 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case screens.DiffLoadoutMsg:
 		return r, r.diff(m.LoadoutID)
 	case screens.LaunchGameMsg:
-		return r, r.runAction(func(ctx context.Context) (string, error) {
+		return r, r.runAction(jobSpec{kind: "launch", label: "Launch game"}, func(ctx context.Context) (string, error) {
 			return r.actions.Launch(ctx, m.InstallationID, m.LoadoutID)
 		})
 	case diffResultMsg:
@@ -223,6 +256,17 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		*r.snap = m.snap
 		return r, nil
+	case jobEventMsg:
+		ev := jobs.Event(m)
+		r.jobLast[ev.JobID] = ev
+		if o, ok := r.shell.CurrentOverlay().(*shell.JobsOverlay); ok {
+			o.SetJobs(r.jobViews())
+		}
+		if ev.Status.Terminal() {
+			delete(r.jobLast, ev.JobID)
+			delete(r.jobMeta, ev.JobID)
+		}
+		return r, r.waitForJobEvent()
 	}
 
 	model, cmd := r.shell.Update(msg)
@@ -241,8 +285,10 @@ func (r *Root) View() tea.View { return r.shell.View() }
 // Shell exposes the shell (tests).
 func (r *Root) Shell() *shell.Shell { return r.shell }
 
-// runAction runs an Actions call off the UI goroutine and reports back.
-func (r *Root) runAction(fn func(context.Context) (string, error)) tea.Cmd {
+// runAction runs an Actions call as a background job and reports back. The
+// job is visible in the ctrl+J panel and can be cancelled (and paused at the
+// action's cooperative checkpoints).
+func (r *Root) runAction(spec jobSpec, fn func(context.Context) (string, error)) tea.Cmd {
 	if r.actions == nil {
 		return nil
 	}
@@ -253,22 +299,45 @@ func (r *Root) runAction(fn func(context.Context) (string, error)) tea.Cmd {
 		return nil
 	}
 	r.busy = true
+
+	var (
+		text string
+		err  error
+	)
+	h := r.jobs.Submit(jobs.Def{
+		Name: spec.label,
+		Kind: spec.kind,
+		Run: func(rc *jobs.RunContext) error {
+			text, err = fn(jobs.WithReporter(rc.Ctx(), rc))
+			return err
+		},
+	})
+	r.jobMeta[h.ID()] = jobMeta{kind: spec.kind, pausable: spec.pausable}
+	r.watchJob(h)
+
 	r.wg.Add(1)
 	return func() tea.Msg {
 		defer r.wg.Done()
-		text, err := fn(r.ctx)
+		waitErr := h.Wait(context.Background())
+		if err == nil && waitErr != nil {
+			err = waitErr
+		}
 		if err != nil {
 			// Reload even on failure: an action may have committed part of
 			// its work before returning the error (P2-16).
-			return actionResultMsg{text: err.Error(), level: shell.LevelError, reload: true}
+			level := shell.LevelError
+			if h.Status() == jobs.StatusCancelled {
+				level = shell.LevelWarn
+			}
+			return actionResultMsg{text: err.Error(), level: level, reload: true}
 		}
 		return actionResultMsg{text: text, level: shell.LevelSuccess, reload: true}
 	}
 }
 
 // runActionWithNav is runAction plus a navigation reset applied on success.
-func (r *Root) runActionWithNav(nav string, fn func(context.Context) (string, error)) tea.Cmd {
-	cmd := r.runAction(fn)
+func (r *Root) runActionWithNav(spec jobSpec, nav string, fn func(context.Context) (string, error)) tea.Cmd {
+	cmd := r.runAction(spec, fn)
 	if cmd == nil {
 		return nil
 	}
@@ -281,6 +350,83 @@ func (r *Root) runActionWithNav(nav string, fn func(context.Context) (string, er
 		return msg
 	}
 }
+
+// waitForJobEvent delivers the next job event to the event loop.
+func (r *Root) waitForJobEvent() tea.Cmd {
+	return func() tea.Msg {
+		select {
+		case ev := <-r.jobEvents:
+			return jobEventMsg(ev)
+		case <-r.ctx.Done():
+			return nil
+		}
+	}
+}
+
+// watchJob forwards one job's event stream to the root's event channel. The
+// channel closes on the terminal event; quitting cancels r.ctx.
+func (r *Root) watchJob(h *jobs.Handle) {
+	ch := h.Events()
+	go func() {
+		for {
+			select {
+			case ev, ok := <-ch:
+				if !ok {
+					return
+				}
+				select {
+				case r.jobEvents <- ev:
+				case <-r.ctx.Done():
+					return
+				}
+			case <-r.ctx.Done():
+				return
+			}
+		}
+	}()
+}
+
+// jobViews snapshots the live jobs for the panel and the status segment.
+func (r *Root) jobViews() []shell.JobView {
+	handles := r.jobs.Jobs()
+	views := make([]shell.JobView, 0, len(handles))
+	for _, h := range handles {
+		meta := r.jobMeta[h.ID()]
+		ev := r.jobLast[h.ID()]
+		status := strings.ToLower(h.Status().String())
+		views = append(views, shell.JobView{
+			ID: h.ID(), Name: h.Name(), Kind: meta.kind, Status: status,
+			Percent: ev.Percent, Rate: ev.Rate, Done: ev.Done, Total: ev.Total,
+			Message: ev.Message, Pausable: meta.pausable,
+		})
+	}
+	sort.SliceStable(views, func(i, j int) bool { return views[i].Name < views[j].Name })
+	return views
+}
+
+// jobAction applies a jobs-panel control to the handle.
+func (r *Root) jobAction(id string, action shell.JobAction) {
+	for _, h := range r.jobs.Jobs() {
+		if h.ID() != id {
+			continue
+		}
+		switch action {
+		case shell.JobPause:
+			h.Pause()
+		case shell.JobResume:
+			h.Resume()
+		case shell.JobCancel:
+			h.Cancel()
+		}
+		break
+	}
+	if o, ok := r.shell.CurrentOverlay().(*shell.JobsOverlay); ok {
+		o.SetJobs(r.jobViews())
+	}
+}
+
+// Jobs exposes the job monitor (tests).
+func (r *Root) Jobs() *jobs.Monitor { return r.jobs }
 
 // onDialog dispatches a closed dialog to its pending action.
 func (r *Root) onDialog(res shell.Result) tea.Cmd {
@@ -301,7 +447,7 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 				})
 				return nil
 			}
-			return r.runAction(func(ctx context.Context) (string, error) {
+			return r.runAction(jobSpec{kind: "install", label: "Create loadout"}, func(ctx context.Context) (string, error) {
 				return r.actions.CreateLoadout(ctx, id, name)
 			})
 		}
@@ -314,19 +460,19 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 				})
 				return nil
 			}
-			return r.runAction(func(ctx context.Context) (string, error) {
+			return r.runAction(jobSpec{kind: "install", label: "Clone loadout"}, func(ctx context.Context) (string, error) {
 				return r.actions.CloneLoadout(ctx, id, name)
 			})
 		}
 	case pendingDeleteLoadout:
 		if res.ButtonID == "delete" {
-			return r.runAction(func(ctx context.Context) (string, error) {
+			return r.runAction(jobSpec{kind: "install", label: "Delete loadout"}, func(ctx context.Context) (string, error) {
 				return r.actions.DeleteLoadout(ctx, id)
 			})
 		}
 	case pendingUnmanage:
 		if res.ButtonID == "unmanage" {
-			return r.runActionWithNav("games", func(ctx context.Context) (string, error) {
+			return r.runActionWithNav(jobSpec{kind: "install", label: "Unmanage game"}, "games", func(ctx context.Context) (string, error) {
 				return r.actions.Unmanage(ctx, id)
 			})
 		}
@@ -335,7 +481,11 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 		case "diff":
 			return r.diff(id)
 		case "apply":
-			return r.runAction(func(ctx context.Context) (string, error) {
+			label := "Apply loadout"
+			if lo, ok := r.loadoutByID(id); ok {
+				label = "Apply " + lo.Name
+			}
+			return r.runAction(jobSpec{kind: "sync", label: label, pausable: true}, func(ctx context.Context) (string, error) {
 				return r.actions.Apply(ctx, id)
 			})
 		}
@@ -346,7 +496,7 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 				Kind: "ui", Level: shell.LevelInfo,
 				Text: "managing … the first sync may take a while",
 			})
-			return r.runAction(func(ctx context.Context) (string, error) {
+			return r.runAction(jobSpec{kind: "index", label: "Manage game", pausable: true}, func(ctx context.Context) (string, error) {
 				_, name, err := r.actions.Manage(ctx, storeID)
 				if err != nil {
 					return "", err
@@ -451,6 +601,7 @@ func Run(snap screens.Snapshot, opts Options) error {
 	p := tea.NewProgram(r)
 	_, err := p.Run()
 	cancel()
+	r.jobs.Close() // cancel any live job so Wait cannot hang
 	r.Wait()
 	return err
 }
@@ -473,6 +624,8 @@ func Dump(snap screens.Snapshot, opts Options, width, height int, screenID strin
 		if _, err := fmt.Sscanf(screenID, "mods:%d", &id); err == nil {
 			r.Update(screens.OpenLoadoutMsg{LoadoutID: id})
 		}
+	case screenID == "jobs":
+		r.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	default:
 		r.Update(shell.NavigateMsg{ID: screenID})
 	}
