@@ -99,6 +99,10 @@ func (s *Shell) Bus() *Bus { return s.bus }
 // Push activates a screen on top of the stack.
 func (s *Shell) Push(scr Screen) { s.stack.Push(scr) }
 
+// ReplaceRoot resets navigation to a single root screen (e.g. Games after an
+// unmanage — doc 18: "navigation resets to the Games root").
+func (s *Shell) ReplaceRoot(scr Screen) { s.stack.Replace(scr) }
+
 // Stack exposes the screen stack (read-only use).
 func (s *Shell) Stack() *Stack { return s.stack }
 

@@ -320,6 +320,9 @@ func TestRootGameScreenXUnmanages(t *testing.T) {
 	if fake.deleted {
 		t.Fatal("x deleted a loadout")
 	}
+	if got := r.Shell().Stack().Top().Title(); got != "Games" {
+		t.Fatalf("after unmanage top = %q, want Games (navigation reset)", got)
+	}
 }
 
 // TestRootEmptyLoadoutNameCreatesNothing — doc 18:30.

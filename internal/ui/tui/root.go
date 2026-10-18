@@ -36,6 +36,7 @@ type actionResultMsg struct {
 	text   string
 	level  shell.Level
 	reload bool
+	nav    string // optional navigation reset on success ("games", …)
 }
 
 // diffResultMsg carries the pending-change preview into a TextOverlay.
@@ -210,6 +211,11 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case actionResultMsg:
 		r.busy = false
 		r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: m.level, Text: m.text})
+		if m.nav != "" {
+			if scr, ok := r.screen(m.nav); ok {
+				r.shell.ReplaceRoot(scr)
+			}
+		}
 		if m.reload {
 			return r, r.reloadCmd()
 		}
@@ -260,6 +266,22 @@ func (r *Root) runAction(fn func(context.Context) (string, error)) tea.Cmd {
 	}
 }
 
+// runActionWithNav is runAction plus a navigation reset applied on success.
+func (r *Root) runActionWithNav(nav string, fn func(context.Context) (string, error)) tea.Cmd {
+	cmd := r.runAction(fn)
+	if cmd == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		msg := cmd()
+		if res, ok := msg.(actionResultMsg); ok && res.level == shell.LevelSuccess {
+			res.nav = nav
+			return res
+		}
+		return msg
+	}
+}
+
 // onDialog dispatches a closed dialog to its pending action.
 func (r *Root) onDialog(res shell.Result) tea.Cmd {
 	kind := r.pending
@@ -304,7 +326,7 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 		}
 	case pendingUnmanage:
 		if res.ButtonID == "unmanage" {
-			return r.runAction(func(ctx context.Context) (string, error) {
+			return r.runActionWithNav("games", func(ctx context.Context) (string, error) {
 				return r.actions.Unmanage(ctx, id)
 			})
 		}
