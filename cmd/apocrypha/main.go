@@ -60,6 +60,8 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newLaunchCmd())
 	root.AddCommand(newUpdateCmd())
 	root.AddCommand(newVersionCmd())
+	root.AddCommand(newAssociateNxmCmd())
+	root.AddCommand(newAssociateRor2mmCmd())
 	// D16: stable machine-readable output — the G1 gate harness asserts on
 	// JSON, never prose.
 	root.PersistentFlags().BoolVar(&jsonOutput, "json", false,

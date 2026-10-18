@@ -34,6 +34,23 @@ func TestVersionText(t *testing.T) {
 	}
 }
 
+func TestVersionTextReleaseBuild(t *testing.T) {
+	oldSrc, oldPrefix := sourceDir, installPrefix
+	defer func() { sourceDir, installPrefix = oldSrc, oldPrefix }()
+	sourceDir = ""
+	installPrefix = ""
+
+	var buf strings.Builder
+	printBuildInfo(&buf, buildInfo{Version: "0.1.0", Go: "go1.27.1", OS: "linux", Arch: "amd64"})
+	out := buf.String()
+	if !strings.Contains(out, "(release build)") || !strings.Contains(out, "packaged release") {
+		t.Fatalf("release version output:\n%s", out)
+	}
+	if strings.Contains(out, "apocrypha update --check") {
+		t.Fatalf("release output points at the dev updater:\n%s", out)
+	}
+}
+
 func TestVersionJSON(t *testing.T) {
 	oldSrc := sourceDir
 	defer func() { sourceDir = oldSrc }()

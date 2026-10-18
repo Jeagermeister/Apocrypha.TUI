@@ -2,7 +2,7 @@
 
 A **pure-Go, terminal-native mod manager** — a clean-break rewrite of [Apocrypha](https://github.com/Jeagermeister/Apocrypha) (Linux-first, .NET/Avalonia) built on Bubble Tea v2, carrying over its defining ideas: git-like loadouts with revisions/diff/revert, a 3-way-merge synchronizer that never blind-overwrites your game folder, content-addressed file storage, and first-class Nexus Mods / Thunderstore / mod.io integration with Proton-aware launching.
 
-**Status: Phase 2 (TUI shell) in progress — Phase 1 (headless core) complete, with the synchronizer keystone proven live on real games. G1 fully passed 2026-10-17: the launch half was re-verified on No Man's Sky with an instrumented **152 s tracked session** — see [`docs/g1-session-20261017-204150-275850.md`](docs/g1-session-20261017-204150-275850.md).** Design gate 2.0 closed 2026-10-02 (interactive mockup + 20 frozen wireframe docs under [`Work/03-Design/`](Work/03-Design/)). Shipped so far, on top of the Phase 0 foundations (`config`, `store/db` SQLite+WAL migrations with fingerprint guard, `store/journal` revisions/diff/revert, `store/cas` sha256+zstd blobs with refcount GC, `jobs`, `extract` golden-gated against the harvested corpus): **1.1** `games/detect` (Steam VDF/ACF parsing, Proton prefixes, depotcache) + `platform/linux` (steam:// launch, reaper-wait) — live-verified against 19 real installs; **1.2** `sync/indexer` (parallel sha256 walk, incremental by size+mtime — 3.77 GB/s cold on a real 4.8 GB game dir, 50 ms warm); **1.3** `sync/rules` (the full 206-row C# ActionMapping table, mechanically transcribed with a ported generator proving fidelity); **1.4+1.5** `sync/executor` + a 15-scenario golden suite (3-way merge, swap fast-path without vanilla round-trip, crash-marker recovery, reified deletes, case canonicalization, backup caps with delete-downgrade, vanished-files and exe-in-use failsafes); **1.6** the loadout domain + the `apocrypha` CLI (`game list`/`manage`, `loadout create/clone/sync/switch/reset/revert/revisions/diff`, `launch`, global `--json` contract); **1.7** launch integration (`steam://run` + reaper-tracked exit, post-run ingest) — its baseline-adoption first-sync path fixed in **1.7d** so the report carries the real cold index. Everything race-clean. **Phase 2 so far: the TUI shell (`ui/shell`, theme, virtualized table/tree), the Home → Games → Game → Mods → Apply → Library screens, the jobs bridge (ctrl+J), single-instance flock+socket handoff, desktop/icon integration, `apocrypha version`/`update --check`, and an independent review (see `Work/05-AI-Review-2026-10-17.md`). Library v1 is live: `apocrypha library add/list/show/install/delete`, streamed CAS ingest, and the generic pattern-match installer. Next: packaging v0.1 (2.7), then Phase 3 (Nexus OAuth, NXM handoff, downloads).** The plan of record lives under [`Work/`](Work/); the keystone gate artifact is [`docs/g1-session-20261017-123528-264710.md`](docs/g1-session-20261017-123528-264710.md).
+**Status: Phase 2 (TUI shell) in progress — Phase 1 (headless core) complete, with the synchronizer keystone proven live on real games. G1 fully passed 2026-10-17: the launch half was re-verified on No Man's Sky with an instrumented **152 s tracked session** — see [`docs/g1-session-20261017-204150-275850.md`](docs/g1-session-20261017-204150-275850.md).** Design gate 2.0 closed 2026-10-02 (interactive mockup + 20 frozen wireframe docs under [`Work/03-Design/`](Work/03-Design/)). Shipped so far, on top of the Phase 0 foundations (`config`, `store/db` SQLite+WAL migrations with fingerprint guard, `store/journal` revisions/diff/revert, `store/cas` sha256+zstd blobs with refcount GC, `jobs`, `extract` golden-gated against the harvested corpus): **1.1** `games/detect` (Steam VDF/ACF parsing, Proton prefixes, depotcache) + `platform/linux` (steam:// launch, reaper-wait) — live-verified against 19 real installs; **1.2** `sync/indexer` (parallel sha256 walk, incremental by size+mtime — 3.77 GB/s cold on a real 4.8 GB game dir, 50 ms warm); **1.3** `sync/rules` (the full 206-row C# ActionMapping table, mechanically transcribed with a ported generator proving fidelity); **1.4+1.5** `sync/executor` + a 15-scenario golden suite (3-way merge, swap fast-path without vanilla round-trip, crash-marker recovery, reified deletes, case canonicalization, backup caps with delete-downgrade, vanished-files and exe-in-use failsafes); **1.6** the loadout domain + the `apocrypha` CLI (`game list`/`manage`, `loadout create/clone/sync/switch/reset/revert/revisions/diff`, `launch`, global `--json` contract); **1.7** launch integration (`steam://run` + reaper-tracked exit, post-run ingest) — its baseline-adoption first-sync path fixed in **1.7d** so the report carries the real cold index. Everything race-clean. **Phase 2 so far: the TUI shell (`ui/shell`, theme, virtualized table/tree), the Home → Games → Game → Mods → Apply → Library screens, the jobs bridge (ctrl+J), single-instance flock+socket handoff, desktop/icon integration, `apocrypha version`/`update --check`, and an independent review (see `Work/05-AI-Review-2026-10-17.md`). Library v1 is live: `apocrypha library add/list/show/install/delete`, streamed CAS ingest, and the generic pattern-match installer. Packaging v0.1 (2.7) is in: GoReleaser tar.gz + sha256 checksums + `.deb`/`.rpm`/Arch packages, and explicit `associate-nxm`/`associate-ror2mm` verbs. Next: tag v0.1.0, then Phase 3 (Nexus OAuth, NXM handoff, downloads).** The plan of record lives under [`Work/`](Work/); the keystone gate artifact is [`docs/g1-session-20261017-123528-264710.md`](docs/g1-session-20261017-123528-264710.md).
 
 - **Language/runtime:** Go (≥1.27.1, `CGO_ENABLED=0`, single static binary), Linux-first
 - **Data:** clean break — own SQLite+journal store and CAS file store; no compatibility with existing Apocrypha datastores
@@ -21,9 +21,31 @@ apocrypha version     # version, Go/platform, source checkout, install prefix
 apocrypha update      # same as `make update`, from the installed command
 apocrypha update --check   # up to date, or N commits behind upstream
 make test race lint   # the same gates CI runs
+make snapshot         # GoReleaser: dist/ tar.gz + checksums + .deb/.rpm/Arch
 ```
 
 `apocrypha update` re-runs `git pull --ff-only` + `make install` from the checkout the build came from (the path is embedded at build time), so you can update an installed dev build **without uninstalling**. Download-based self-update for packaged releases lands in **7.5**.
+
+## Install a release build
+
+Each release publishes a static binary archive for **linux/amd64** and **linux/arm64**, sha256 checksums, and native packages. The archive layout mirrors a package install; no root is needed for the default per-user prefix:
+
+```sh
+tar -xzf apocrypha_0.1.0_linux_amd64.tar.gz
+cd apocrypha_0.1.0_linux_amd64
+./install.sh                     # ~/.local/bin, desktop entry, hicolor icons
+# PREFIX=/usr sudo -E ./install.sh   # system-wide alternative
+
+# or use the native package:
+sudo apt install ./apocrypha_0.1.0_linux_amd64.deb
+sudo dnf install ./apocrypha_0.1.0_linux_amd64.rpm
+sudo pacman -U ./apocrypha_0.1.0_linux_amd64.pkg.tar.zst
+
+apocrypha associate-nxm          # explicit: make nxm:// links open Apocrypha
+apocrypha associate-ror2mm       # Thunderstore one-click links
+```
+
+Protocol association is always **explicit** — installing the app never silently changes your default handlers. The full xdg registration guards land in Phase 3.3.
 
 `make install` also registers a freedesktop desktop entry (`apocrypha.desktop`) and the **hicolor icon set (16–512 px + `@2` HiDPI)**, so Apocrypha appears in the **GNOME / KDE / XFCE** launcher and dock with its own icon. The entry runs `apocrypha-launch`, which opens a terminal with the window class/app-id `Apocrypha` (matching the entry's `StartupWMClass`), so the dock groups the window under Apocrypha instead of the terminal emulator. The bare entry starts the interactive TUI.
 
