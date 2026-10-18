@@ -583,6 +583,30 @@ func TestShellSidebarShapeC(t *testing.T) {
 	}
 }
 
+// TestShellCtrlBTogglesSidebar — shape B starts without a rail, but ctrl+B
+// explicitly enables it; a second press hides it; narrow widths keep it hidden.
+func TestShellCtrlBTogglesSidebar(t *testing.T) {
+	root := &fakeScreen{title: "Home", summary: "sum", hints: []Hint{{"enter", "open"}}}
+	s := New(root, ShellOptions{Theme: theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeB)})
+	s.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	if strings.Contains(ansi.Strip(s.Frame()), "NAVIGATION") {
+		t.Fatal("shape B unexpectedly started with a sidebar")
+	}
+	s.onKey(ctrlKey('b'))
+	if !strings.Contains(ansi.Strip(s.Frame()), "NAVIGATION") {
+		t.Fatal("ctrl+B did not open the sidebar")
+	}
+	s.onKey(ctrlKey('b'))
+	if strings.Contains(ansi.Strip(s.Frame()), "NAVIGATION") {
+		t.Fatal("second ctrl+B did not close the sidebar")
+	}
+	s.onKey(ctrlKey('b'))
+	s.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if strings.Contains(ansi.Strip(s.Frame()), "NAVIGATION") {
+		t.Fatal("sidebar rendered below the 110-column breakpoint")
+	}
+}
+
 // TestShellSetTheme — switching palettes at runtime repaints the chrome and
 // refreshes theme-aware screens without a resize/restart.
 func TestShellSetTheme(t *testing.T) {

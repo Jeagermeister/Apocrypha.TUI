@@ -536,6 +536,26 @@ func (s *Services) InstallLibraryItem(ctx context.Context, loadoutID, itemID int
 	return s.installLibraryItem(ctx, loadoutID, itemID, nil, false)
 }
 
+// ReinstallLibraryItem removes the item's linked groups in one loadout and
+// installs it again. It is the repair path for an installer-routing fix (e.g.
+// moving a BepInEx pack from BepInEx/plugins to the game root) without losing
+// the library item.
+func (s *Services) ReinstallLibraryItem(ctx context.Context, loadoutID, itemID int64) (installer.ChainResult, error) {
+	usages, err := s.Library.Usages(ctx, []int64{itemID})
+	if err != nil {
+		return installer.ChainResult{}, err
+	}
+	for _, u := range usages {
+		if u.LoadoutID != loadoutID {
+			continue
+		}
+		if err := s.Loadouts.RemoveGroup(ctx, u.GroupID); err != nil {
+			return installer.ChainResult{}, fmt.Errorf("app: remove old install group %d: %w", u.GroupID, err)
+		}
+	}
+	return s.InstallLibraryItem(ctx, loadoutID, itemID)
+}
+
 // InstallLibraryItemWithFomod installs a FOMOD using the wizard's selection.
 // It is the explicit opt-in path: a nil selection means the model defaults.
 func (s *Services) InstallLibraryItemWithFomod(ctx context.Context, loadoutID, itemID int64, sel *fomodengine.Selection) (installer.ChainResult, error) {
@@ -590,6 +610,9 @@ func (s *Services) installLibraryItem(ctx context.Context, loadoutID, itemID int
 	defer unlock()
 
 	opts := installer.ChainOptions{}
+	if g.Module == game.ModuleBepInEx {
+		opts.BepInEx = &installer.BepInExLoader{}
+	}
 	if useFomod {
 		prefix := ""
 		if len(g.InstallTargets) > 0 {

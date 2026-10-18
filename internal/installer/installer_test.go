@@ -131,6 +131,43 @@ func installFiles(t *testing.T, f *fixture, groupID int64) map[string]string {
 	return out
 }
 
+func TestBepInExLoaderInstallsAtGameRoot(t *testing.T) {
+	f := newFixtureFor(t, 264710)
+	item, root := addItem(t, f, map[string][]byte{
+		"winhttp.dll":                        []byte("loader"),
+		"doorstop_config.ini":                []byte("[General]"),
+		"BepInEx/core/BepInEx.Preloader.dll": []byte("core"),
+		"BepInEx/plugins/readme.txt":         []byte("placeholder"),
+	})
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game, ChainOptions{BepInEx: &BepInExLoader{}}))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if !res.Supported || res.Installer != "bepinex-loader" {
+		t.Fatalf("result = %+v", res)
+	}
+	files := installFiles(t, f, res.GroupID)
+	for _, want := range []string{"winhttp.dll", "doorstop_config.ini", "BepInEx/core/BepInEx.Preloader.dll"} {
+		if files[want] == "" {
+			t.Fatalf("loader file %q not at game root: %+v", want, files)
+		}
+	}
+	if files["BepInEx/plugins/BepInEx/core/BepInEx.Preloader.dll"] != "" {
+		t.Fatalf("loader was nested under plugins: %+v", files)
+	}
+
+	// Ordinary BepInEx plugins still route through the generic target.
+	plugin, pluginRoot := addItem(t, f, map[string][]byte{"EasyCraft/EasyCraft.dll": []byte("plugin")})
+	res, err = Install(context.Background(), f.lo, f.load.ID, plugin, pluginRoot, ChainForGame(&f.game, ChainOptions{BepInEx: &BepInExLoader{}}))
+	if err != nil {
+		t.Fatalf("plugin install: %v", err)
+	}
+	files = installFiles(t, f, res.GroupID)
+	if files["BepInEx/plugins/EasyCraft.dll"] == "" {
+		t.Fatalf("plugin did not route to BepInEx/plugins: %+v", files)
+	}
+}
+
 func TestFomodInstallsSelectedVariant(t *testing.T) {
 	f := newFixture(t)
 	xml := []byte(`<config><moduleName>Test FOMOD</moduleName>
