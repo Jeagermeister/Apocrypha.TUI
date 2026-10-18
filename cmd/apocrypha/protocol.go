@@ -4,32 +4,23 @@
 package main
 
 import (
-	"errors"
+	"context"
 	"fmt"
-	"os/exec"
-	"strings"
 
 	"github.com/spf13/cobra"
+
+	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 )
 
-// associateRunner is the test seam for the xdg-settings call. The real
-// implementation sets the default handler for a scheme; registration is
-// deliberately explicit (2.7) — installing Apocrypha never changes the
+// associateRunner is the test seam for the hardened registration call. The
+// real implementation sets the default handler for a scheme; registration is
+// deliberately explicit (2.7/3.3) — installing Apocrypha never changes the
 // user's default browser/desktop handlers behind their back.
-var associateRunner = func(scheme, desktopFile string) error {
-	cmd := exec.Command("xdg-settings", "set", "default-url-scheme-handler", scheme, desktopFile)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return fmt.Errorf("xdg-settings not found — install xdg-utils")
-		}
-		msg := strings.TrimSpace(string(out))
-		if msg == "" {
-			return err
-		}
-		return fmt.Errorf("%w: %s", err, msg)
-	}
-	return nil
+var associateRunner = func(ctx context.Context, scheme, desktopFile string) error {
+	_, err := nexusprotocol.Register(ctx, nexusprotocol.RegisterOptions{
+		Scheme: scheme, DesktopFile: desktopFile,
+	}, nexusprotocol.ExecRunner{})
+	return err
 }
 
 func newAssociateNxmCmd() *cobra.Command {
@@ -56,7 +47,7 @@ func newAssociateCmd(scheme, label string) *cobra.Command {
 			"distribution package). Phase 3.3 adds the full xdg registration guards.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := associateRunner(scheme, desktopFile); err != nil {
+			if err := associateRunner(cmd.Context(), scheme, desktopFile); err != nil {
 				return fmt.Errorf("associate-%s: %w (is %q installed? run `make install` or install the package first)", scheme, err, desktopFile)
 			}
 			out := cmd.OutOrStdout()

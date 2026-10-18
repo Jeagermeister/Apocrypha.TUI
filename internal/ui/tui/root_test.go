@@ -731,8 +731,68 @@ func TestRootProtocolMessageToasts(t *testing.T) {
 			r.Update(msg)
 		}
 	}
-	if !strings.Contains(ansi.Strip(r.View().Content), "link received") {
+	if !strings.Contains(ansi.Strip(r.View().Content), "Nexus mod link") {
 		t.Fatal("protocol link did not surface a toast")
+	}
+}
+
+func TestRootProtocolOAuthFeedsLogin(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.Update(shell.LoginIntentMsg{Intent: shell.LoginOpen}) // fake flow state = "test"
+
+	cmd := r.routeProtocol("nxm://oauth/callback?code=c&state=test")
+	if cmd == nil {
+		t.Fatal("matching oauth callback did not start the exchange")
+	}
+	r.Update(cmd())
+	if fake.nexusCallback != "nxm://oauth/callback?code=c&state=test" {
+		t.Fatalf("callback = %q", fake.nexusCallback)
+	}
+}
+
+func TestRootProtocolOAuthWrongState(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.Update(shell.LoginIntentMsg{Intent: shell.LoginOpen})
+	if cmd := r.routeProtocol("nxm://oauth/callback?code=c&state=wrong"); cmd != nil {
+		t.Fatal("wrong-state callback started an exchange")
+	}
+	// Drain both queued events (OAuth URL log + the warning).
+	for i := 0; i < 2; i++ {
+		if cmd := r.Shell().Init(); cmd != nil {
+			if msg := cmd(); msg != nil {
+				r.Update(msg)
+			}
+		}
+	}
+	if !strings.Contains(ansi.Strip(r.View().Content), "no login is pending") {
+		t.Fatalf("missing mismatch warning:\n%s", ansi.Strip(r.View().Content))
+	}
+}
+
+func TestRootProtocolTestAndCollection(t *testing.T) {
+	r := New(testSnap(), Options{})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.routeProtocol("nxm://protocol-test/?id=abc")
+	if cmd := r.Shell().Init(); cmd != nil {
+		if msg := cmd(); msg != nil {
+			r.Update(msg)
+		}
+	}
+	if !strings.Contains(ansi.Strip(r.View().Content), "protocol registration works") {
+		t.Fatalf("missing protocol-test toast:\n%s", ansi.Strip(r.View().Content))
+	}
+	r.routeProtocol("nxm://skyrimspecialedition/collections/foo/revisions/3")
+	if cmd := r.Shell().Init(); cmd != nil {
+		if msg := cmd(); msg != nil {
+			r.Update(msg)
+		}
+	}
+	if !strings.Contains(ansi.Strip(r.View().Content), "Nexus collection link") {
+		t.Fatalf("missing collection toast:\n%s", ansi.Strip(r.View().Content))
 	}
 }
 
