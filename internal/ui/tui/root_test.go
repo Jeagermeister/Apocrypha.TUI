@@ -552,6 +552,20 @@ func TestRootApplyRunsAsJobAndCancels(t *testing.T) {
 	}
 }
 
+func TestRootProtocolMessageToasts(t *testing.T) {
+	r := New(testSnap(), Options{})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.Update(protocolMsg{args: []string{"nxm://no-mans-sky/mods/1/files/2"}})
+	if cmd := r.Shell().Init(); cmd != nil {
+		if msg := cmd(); msg != nil {
+			r.Update(msg)
+		}
+	}
+	if !strings.Contains(ansi.Strip(r.View().Content), "link received") {
+		t.Fatal("protocol link did not surface a toast")
+	}
+}
+
 func TestRootDiffAndLaunch(t *testing.T) {
 	fake := &fakeActions{snap: testSnap()}
 	r := New(testSnap(), Options{Actions: fake})
