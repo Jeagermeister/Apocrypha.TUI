@@ -2,6 +2,8 @@
 
 > Living task list. "Spec:" cites the C# reference in `/home/sirjeager/Source/Apocrypha` (via the analysis docs) that defines the behavior to port. Checkboxes are the source of truth for progress; gates/milestones live in [`03-Roadmap-and-Phases.md`](03-Roadmap-and-Phases.md).
 
+**Current state (2026-10-17, main `38b3e0b`):** Phase 0/1 complete; G1 fully verified live on NMS (50/50, 152 s tracked launch). Phase 1.8 review hardening complete except the P1-5 live Proton check. Phase 2: 2.0–2.4 (current slices), **2.3 jobs bridge**, and **2.6 single instance** done; **next = 2.5 Library v1**, then **2.7 packaging → v0.1.0**. Resume notes: [`../07-Session-Handoff-2026-10-17.md`](../07-Session-Handoff-2026-10-17.md).
+
 ## Phase 0 — Foundations
 
 - [x] 0.0 Repo scaffolding: `go.mod` (module `github.com/Jeagermeister/Apocrypha.TUI`, Go 1.27.1, CGO off), `cmd/apocrypha-tui/`, `internal/` tree per Plan 02 §1, **Makefile** (deviation → D14), `.editorconfig`, GPL-3.0 headers + NOTICE.md provenance + LICENSE. *(commit 51a3900)*
