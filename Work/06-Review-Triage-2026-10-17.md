@@ -23,7 +23,7 @@ green on this branch.
 | **P1-3** delete active loadout fails | `DesiredProvider` rejects only absent rows, not soft-deleted ones; GC roots include `kind='deleted'`; real-hook integration test | `internal/app/services.go`, `internal/app/concurrency_test.go` |
 | **P1-4** override precedence | `JournalPut` retracts the opposite kind in the same revision; test proves one row per path | `internal/domain/loadout/overrides.go`, `overrides_test.go` |
 | **P1-5** exe-in-use inert under Proton | probe scans `/proc/<pid>/maps` (mmap-loaded PEs) and stops treating `EACCES` as "in use"; tests for both | `internal/sync/executor/guard.go`, `guard_test.go` |
-| **P1-6** launch evidence | `launch_wait_ms` in `launch --json`; G1 live step requires ≥60 s; abandoned tracking logs a warning | `internal/app/launch.go`, `cmd/apocrypha/launch.go`, `scripts/g1-walkthrough.sh`, `internal/platform/linux/launch.go` |
+| **P1-6** launch evidence | `launch_wait_ms` in `launch --json`; G1 live step requires ≥60 s; **live-verified on NMS 2026-10-17: 50/50, 152 s tracked session** (`docs/g1-session-20261017-204150-275850.md`) | `internal/app/launch.go`, `cmd/apocrypha/launch.go`, `scripts/g1-walkthrough.sh`, `internal/platform/linux/launch.go` |
 | **P1-7** ctrl+C trapped | ctrl+C checked before the dialog/overlay trap; regression test | `internal/ui/shell/shell.go`, `internal/ui/tui/root_test.go` |
 | **P1-8** About `git fetch` on event loop | update check runs in a `tea.Cmd`; result delivered on the loop | `internal/ui/shell/about.go`, `shell.go`, tests |
 | **P1-9** synchronous snapshot rebuild | reload is a `tea.Cmd` (`snapshotMsg`) instead of an inline `LoadSnapshot` | `internal/ui/tui/root.go` |
@@ -94,7 +94,6 @@ and the letter-key map blessed as D-UI-15 (D25). The G1 dry pass now reports
 | Finding | Question / recommendation |
 |---|---|
 | **P1-5 (live)** Proton probe | The code now scans maps, but the claim needs one live check with a Proton game running. Add the env-gated lane from test gap #8. Recommendation: run it on NMS during the G1 launch re-run. |
-| **P1-6 (re-run)** G1 launch evidence | The committed sessions' launch steps were 30.6 s / 19.1 s / ~5 s back-to-back — not real play sessions. Re-run G1 with the new `launch_wait_ms ≥ 60s` assertion and re-issue all three artifacts (or mark the launch half unverified). Recommendation: re-run after the next slice. |
 | **P2-10** palette completeness | Help/Messages/Jobs/About now appear. Screen commands and the D-UI-3 status segments are still missing; needs the doc-16 command registry. Recommendation: one registry shared by palette, hints, and keymap sheet. |
 | **P2-17** CJK/columns | `%-30.30s` counts runes; needs one cell-aware row formatter. Recommendation: do it with the Library screen, where real mod names arrive. |
 | **P3-1** symlinked game roots | `indexer.WalkDir` does not follow a symlinked root; `EvalSymlinks` on detected paths. |
@@ -105,12 +104,13 @@ and the letter-key map blessed as D-UI-15 (D25). The G1 dry pass now reports
 
 ## Notes / corrections to the review
 
-- The review's **"P1-2 revert"** evidence is correct: `Journal.Revert` rewinds
-  all entities after `toRev`; the CLI surface reads as per-loadout. It stays
-  open deliberately (needs the owner's semantics call).
-- The review's **"P1-6 launch"** arithmetic is right: the three "live sessions"
-  are only minutes apart. The sync evidence is unaffected; the launch evidence
-  is now explicitly gated on `launch_wait_ms`.
+- The review's **"P1-2 revert"** evidence was correct: `Journal.Revert` rewinds
+  all entities after `toRev`; the old per-loadout surface lied. **Resolved:**
+  `journal revert <rev> --yes` is the explicit global verb (D23).
+- The review's **"P1-6 launch"** arithmetic was right: the three "live sessions"
+  were only minutes apart. The sync evidence is unaffected. **Resolved
+  2026-10-17:** the hardened gate re-ran live on NMS with a 152 s tracked
+  session (50/50; `docs/g1-session-20261017-204150-275850.md`).
 - The **"81.5% executor coverage"** backlog claim should state its
   `-coverpkg` methodology (the review's 27.3% package-local figure is the
   honest default). Not changed in this slice.
@@ -119,12 +119,14 @@ and the letter-key map blessed as D-UI-15 (D25). The G1 dry pass now reports
 
 ## Next slice
 
-1. **G1 live re-run** with `launch_wait_ms ≥ 60s`; Proton exe-in-use lane
-   (test gap #8) during the same run.
+1. **P1-5 Proton live check** — the second-terminal apply-while-running test
+   from `Work/02-Plan/07-G1-Live-Rerun.md` (test gap #8); NMS is already
+   installed and the gate's launch step is the natural window.
 2. Command registry (palette/hints/keymap) + D-UI-3 status segments.
-3. Remaining P2s: CJK columns, gate provenance, G1 failure cleanup, toast
-   expiry, palette command completeness.
+3. Remaining P2s: CJK columns, toast expiry, palette command completeness.
 4. Then 2.3 jobs bridge, 2.5 Library v1, 2.6 flock/socket, 2.7 packaging.
 
 Resolved 2026-10-17: global revert verb (D23), manage auto-adopt (D24),
-doc-18 dialogs + keymap amendment (D25), applied-rollback doc/test (D26).
+doc-18 dialogs + keymap amendment (D25), applied-rollback doc/test (D26),
+gate provenance + failure cleanup (P2-20/P2-23), **live G1 launch re-run on
+NMS (P1-6: 50/50, 152 s tracked session)**.

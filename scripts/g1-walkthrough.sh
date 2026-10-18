@@ -374,6 +374,7 @@ else
   # session cannot end in seconds. Require at least a minute of tracked wait
   # so the keystone evidence cannot be forged by a short-lived process (P1-6).
   jassert "launch tracked a real session (waited >= 60s)" "d.get('launch_wait_ms', 0) >= 60000"
+  log "- launch wait: **$(jget "d.get('launch_wait_ms', -1)") ms** (the tracked session; ≥60 s required)"
   log "- post-run ingest: $(jget "d['post_sync']['ingested']") file(s) ingested, $(jget "d['post_sync']['backed_up']") backed up (saves usually live outside the game folder — 0 is normal)"
   LAUNCH_RAN=1
 fi

@@ -1,5 +1,11 @@
 # G1 live re-run — operator runbook (P1-6 / P1-5)
 
+> **Executed 2026-10-17 — no need to repeat P1-6.** No Man's Sky, artifact
+> `docs/g1-session-20261017-204150-275850.md`: **50/50 assertions, 13 steps,
+> 166 s, 152 s tracked launch**, clean provenance, no residue. The remaining
+> live item is **P1-5** (the Proton exe-in-use check below), which was not
+> recorded during that run.
+
 The committed G1 sessions' launch steps were 30.6 s / 19.1 s / ~5 s, back to
 back within three minutes — they cannot be three real play sessions. The sync
 half of G1 is proven; the **launch half** is not. This runbook produces the
