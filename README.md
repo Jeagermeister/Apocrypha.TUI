@@ -15,6 +15,7 @@ make build            # -> bin/apocrypha
 make install          # binary + `apocrypha-launch` + .desktop entry + hicolor icons
 make update           # git pull --ff-only + rebuild + reinstall
 make uninstall        # remove all of it
+apocrypha             # launch the interactive TUI (in a terminal)
 apocrypha status      # run from anywhere once ~/.local/bin is on PATH
 apocrypha version     # version, Go/platform, source checkout, install prefix
 apocrypha update      # same as `make update`, from the installed command

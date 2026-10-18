@@ -56,6 +56,7 @@ func globalKeymap() *Keymap {
 	k := NewKeymap()
 	k.Bind("q", ActionQuit)
 	k.Bind("ctrl+c", ActionQuit)
+	k.Bind("f1", ActionHelp)
 	k.Bind("F1", ActionHelp)
 	k.Bind("?", ActionHelp)
 	k.Bind("ctrl+p", ActionPalette)

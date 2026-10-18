@@ -94,6 +94,12 @@ func (s *Shell) Push(scr Screen) { s.stack.Push(scr) }
 // Stack exposes the screen stack (read-only use).
 func (s *Shell) Stack() *Stack { return s.stack }
 
+// OverlayActive reports whether a modal overlay is open (tests/status).
+func (s *Shell) OverlayActive() bool { return s.overlay.Active() }
+
+// CurrentOverlay returns the open overlay, or nil (tests).
+func (s *Shell) CurrentOverlay() Overlay { return s.overlay.Current() }
+
 // OpenDialog shows a dialog (replacing any current one).
 func (s *Shell) OpenDialog(spec Spec) { s.dialog = NewDialog(spec) }
 

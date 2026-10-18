@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Apocrypha.TUI contributors
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"runtime"
+	"strconv"
+
+	"github.com/mattn/go-isatty"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/tui"
+)
+
+// tuiAvailable reports whether stdout is an interactive terminal (the no-args
+// entry only boots the TUI on a TTY; scripts/CI get the banner — D16).
+func tuiAvailable() bool { return isatty.IsTerminal(os.Stdout.Fd()) }
+
+// runTUI opens the datastore, loads the read-only snapshot, and runs the shell.
+func runTUI(ctx context.Context) error {
+	a, err := app.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = a.Close() }()
+	if err := game.NewRepo(a.DB.SQL()).SeedGames(ctx); err != nil {
+		return err
+	}
+	svc := app.NewServices(a)
+	snap := tui.LoadSnapshot(ctx, svc)
+
+	opts := tui.Options{
+		Build: shell.BuildInfo{
+			Version: version,
+			Go:      runtime.Version(),
+			OSArch:  runtime.GOOS + "/" + runtime.GOARCH,
+			Source:  sourceDir,
+			Prefix:  installPrefix,
+		},
+		CheckUpdate: func() (string, error) {
+			if sourceDir == "" {
+				return "", fmt.Errorf("no embedded checkout — release self-update lands in 7.5")
+			}
+			res, err := checkUpdate(sourceDir)
+			if err != nil {
+				return "", err
+			}
+			return res.Summary(), nil
+		},
+	}
+
+	// APOCRYPHA_TUI_DUMP renders one frame headlessly (docs/CI): no TTY needed.
+	if os.Getenv("APOCRYPHA_TUI_DUMP") != "" {
+		w, h := 118, 30
+		if n, err := strconv.Atoi(os.Getenv("APOCRYPHA_TUI_DUMP_WIDTH")); err == nil && n > 0 {
+			w = n
+		}
+		if n, err := strconv.Atoi(os.Getenv("APOCRYPHA_TUI_DUMP_HEIGHT")); err == nil && n > 0 {
+			h = n
+		}
+		fmt.Println(tui.Dump(snap, opts, w, h, os.Getenv("APOCRYPHA_TUI_DUMP_SCREEN")))
+		return nil
+	}
+
+	return tui.Run(snap, opts)
+}

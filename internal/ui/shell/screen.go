@@ -27,6 +27,11 @@ type Screen interface {
 	Hints() []Hint
 }
 
+// NavigateMsg asks the host root to push the screen with the given id. Screens
+// return it from Update via a tea.Cmd, so they can request navigation without
+// knowing the router (which lives in the TUI root and owns the services).
+type NavigateMsg struct{ ID string }
+
 // Stack is the screen stack. The bottom entry is the root and is never popped.
 type Stack struct {
 	screens []Screen
