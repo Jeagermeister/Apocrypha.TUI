@@ -145,6 +145,10 @@ type Event struct {
 	// Message is the last human-readable status text
 	// (spec: SynchronizeLoadoutJob.SetStatus phase strings, Analysis 02 §1).
 	Message string
+	// Done and Total are the byte counters from the last ReportBytes call
+	// (0 when the job reports phases only). They let the UI compute ETA.
+	Done  int64
+	Total int64
 	// Err is set on Failed terminal events only; nil otherwise.
 	Err error
 	// At is the wall-clock emission time.
@@ -155,6 +159,10 @@ type Event struct {
 type Def struct {
 	// Name is a human-readable job name (IJobDefinition.DisplayName analog).
 	Name string
+	// Kind is an optional UI icon/kind ("sync", "index", "install",
+	// "download", "launch"). The jobs panel maps it to a glyph; the jobs
+	// package itself treats it as opaque.
+	Kind string
 	// Group is an optional parent-job identifier, informational for now;
 	// collection installs will set it to the parent job's Handle.ID.
 	// spec: Sdk/Jobs/IJobGroup.cs, Backend/Jobs/JobGroupCreator.cs

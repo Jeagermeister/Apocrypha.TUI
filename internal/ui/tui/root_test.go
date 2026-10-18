@@ -7,6 +7,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -339,7 +340,7 @@ func TestRootEmptyLoadoutNameCreatesNothing(t *testing.T) {
 		t.Fatalf("empty name created %q", fake.created)
 	}
 	// Drain the queued bus event (the real event loop's waitForEvent does this).
-	if cmd := r.Init(); cmd != nil {
+	if cmd := r.Shell().Init(); cmd != nil {
 		if msg := cmd(); msg != nil {
 			r.Update(msg)
 		}
@@ -440,11 +441,11 @@ func TestRootBusyGuard(t *testing.T) {
 	fake := &fakeActions{snap: testSnap()}
 	r := New(testSnap(), Options{Actions: fake})
 
-	first := r.runAction(func(context.Context) (string, error) { return "✓ one", nil })
+	first := r.runAction(jobSpec{kind: "sync", label: "one"}, func(context.Context) (string, error) { return "✓ one", nil })
 	if first == nil {
 		t.Fatal("first action did not start")
 	}
-	if second := r.runAction(func(context.Context) (string, error) {
+	if second := r.runAction(jobSpec{kind: "sync", label: "two"}, func(context.Context) (string, error) {
 		t.Fatal("second action ran while busy")
 		return "", nil
 	}); second != nil {
@@ -455,7 +456,7 @@ func TestRootBusyGuard(t *testing.T) {
 	} else {
 		r.Update(msg)
 	}
-	if third := r.runAction(func(context.Context) (string, error) { return "✓ three", nil }); third == nil {
+	if third := r.runAction(jobSpec{kind: "sync", label: "three"}, func(context.Context) (string, error) { return "✓ three", nil }); third == nil {
 		t.Fatal("actions did not resume after the first completed")
 	}
 }
@@ -465,7 +466,7 @@ func TestRootBusyGuard(t *testing.T) {
 func TestRootActionErrorStillReloads(t *testing.T) {
 	fake := &fakeActions{snap: testSnap()}
 	r := New(testSnap(), Options{Actions: fake})
-	cmd := r.runAction(func(context.Context) (string, error) { return "", context.Canceled })
+	cmd := r.runAction(jobSpec{kind: "sync", label: "err"}, func(context.Context) (string, error) { return "", context.Canceled })
 	if cmd == nil {
 		t.Fatal("action did not start")
 	}
@@ -479,6 +480,75 @@ func TestRootActionErrorStillReloads(t *testing.T) {
 	_, reload := r.Update(res)
 	if reload == nil {
 		t.Fatal("error result did not produce a snapshot reload")
+	}
+}
+
+// blockingApplyActions keeps an apply job live until its context is cancelled.
+type blockingApplyActions struct {
+	fakeActions
+	started chan struct{}
+}
+
+func (f *blockingApplyActions) Apply(ctx context.Context, _ int64) (string, error) {
+	close(f.started)
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+// startApplyJob drives the Mods screen through the apply confirm and returns
+// the action command (the job is already running; do not execute the command
+// until the test is ready to wait for it).
+func startApplyJob(t *testing.T, r *Root) tea.Cmd {
+	t.Helper()
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, screens.OpenGameMsg{InstallationID: 1})
+	feed(r, screens.OpenLoadoutMsg{LoadoutID: 11})
+	feed(r, tea.KeyPressMsg{Text: "a", Code: 'a'})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	_, cmd := r.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("apply produced no job command")
+	}
+	return cmd
+}
+
+func TestRootApplyRunsAsJobAndCancels(t *testing.T) {
+	fake := &blockingApplyActions{
+		fakeActions: fakeActions{snap: testSnap()},
+		started:     make(chan struct{}),
+	}
+	r := New(testSnap(), Options{Actions: fake})
+	cmd := startApplyJob(t, r)
+
+	select {
+	case <-fake.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("apply job did not start")
+	}
+	live := r.Jobs().Jobs()
+	if len(live) != 1 {
+		t.Fatalf("live jobs = %d, want 1", len(live))
+	}
+
+	// ctrl+J opens the live panel with the job row.
+	r.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
+	o, ok := r.Shell().CurrentOverlay().(*shell.JobsOverlay)
+	if !ok {
+		t.Fatalf("ctrl+J opened %T, want *JobsOverlay", r.Shell().CurrentOverlay())
+	}
+	if view := ansi.Strip(o.View(100, 20)); !strings.Contains(view, "Apply Loadout A") {
+		t.Fatalf("jobs panel missing the apply job:\n%s", view)
+	}
+
+	r.jobAction(live[0].ID(), shell.JobCancel)
+	if msg := cmd(); msg == nil {
+		t.Fatal("cancelled job produced no result")
+	} else {
+		r.Update(msg)
+	}
+	if r.busy {
+		t.Fatal("busy flag stayed set after job cancellation")
 	}
 }
 

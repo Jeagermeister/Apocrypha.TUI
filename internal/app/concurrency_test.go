@@ -8,10 +8,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 )
@@ -126,6 +128,59 @@ func TestResetWithoutBaselineRefuses(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(gameDir, "Data", "game.dat")); err != nil || string(got) != "vanilla" {
 		t.Fatalf("game file changed by refused reset: %q, %v", got, err)
+	}
+}
+
+type phaseReporter struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (p *phaseReporter) Report(_ float64, msg string) {
+	p.mu.Lock()
+	p.msgs = append(p.msgs, msg)
+	p.mu.Unlock()
+}
+
+func (p *phaseReporter) WaitIfPaused(ctx context.Context) error { return ctx.Err() }
+
+func (p *phaseReporter) messages() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.msgs...)
+}
+
+// TestSyncReportsJobPhases — the executor's phase reports reach a job reporter
+// carried in the context (the TUI's jobs bridge).
+func TestSyncReportsJobPhases(t *testing.T) {
+	svc, gameDir, instID := launchFixture(t)
+	writeGameFile(t, gameDir, "Data/game.dat", "vanilla")
+
+	hexMod := archiveMod(t, svc, "mod content")
+	l, err := svc.Loadouts.Create(context.Background(), instID, "Main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := svc.Loadouts.AddModGroup(context.Background(), l.ID, "Mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Loadouts.CreateItemWithFiles(context.Background(), g.ID, "mod", []loadout.NewFile{
+		{TargetPath: "Data/mod.dat", SHA256: hexMod, Size: int64(len("mod content"))},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rep := &phaseReporter{}
+	ctx := jobs.WithReporter(context.Background(), rep)
+	if _, err := svc.SyncLoadout(ctx, l.ID); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	joined := strings.Join(rep.messages(), "\n")
+	for _, want := range []string{"indexing game folder", "planning merge", "applying loadout", "extracting"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("phase %q missing from reports:\n%s", want, joined)
+		}
 	}
 }
 

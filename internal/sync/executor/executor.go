@@ -39,6 +39,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
@@ -343,6 +344,7 @@ func (e *Executor) effectiveDesired(ctx context.Context, loadoutID int64, base [
 // loadout is currently applied (:1143-1152) → normal 3-way sync.
 func (e *Executor) Synchronize(ctx context.Context, req Request) (*Report, error) {
 	start := time.Now()
+	jobs.Report(ctx, 0.02, "checking installation")
 	if err := e.checkExecutable(ctx); err != nil {
 		return nil, err
 	}
@@ -388,11 +390,25 @@ func (e *Executor) Synchronize(ctx context.Context, req Request) (*Report, error
 	return rep, err
 }
 
+// checkpoint reports a job phase and honors a cooperative pause. It must be
+// called OUTSIDE a database write transaction (pausing while holding the
+// SQLite writer would block every other writer).
+func (e *Executor) checkpoint(ctx context.Context, percent float64, message string) error {
+	jobs.Report(ctx, percent, message)
+	return jobs.WaitIfPaused(ctx)
+}
+
 // syncNormal is the regular 3-way path (MAIN:1155-1158): scan → tree →
 // guard → classify → run.
 func (e *Executor) syncNormal(ctx context.Context, req Request) (*Report, error) {
+	if err := e.checkpoint(ctx, 0.10, "indexing game folder"); err != nil {
+		return nil, err
+	}
 	scanFiles, stats, err := e.scanDisk(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := e.checkpoint(ctx, 0.30, "planning merge"); err != nil {
 		return nil, err
 	}
 	appliedRows, err := e.syncState.LoadApplied(ctx, e.installationID)
@@ -408,6 +424,9 @@ func (e *Executor) syncNormal(ctx context.Context, req Request) (*Report, error)
 		return nil, err
 	}
 	if err := e.ProcessTree(ctx, tree); err != nil {
+		return nil, err
+	}
+	if err := e.checkpoint(ctx, 0.40, "applying loadout"); err != nil {
 		return nil, err
 	}
 	label := fmt.Sprintf("sync: apply loadout %d (installation %d)", req.LoadoutID, e.installationID)
@@ -432,8 +451,14 @@ func (e *Executor) SwitchTo(ctx context.Context, req Request) (*Report, error) {
 	if err := e.syncState.MarkSwitchInProgress(ctx, e.installationID, req.LoadoutID); err != nil {
 		return nil, err
 	}
+	if err := e.checkpoint(ctx, 0.10, "indexing game folder"); err != nil {
+		return nil, err
+	}
 	scanFiles, stats, err := e.scanDisk(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := e.checkpoint(ctx, 0.30, "planning switch"); err != nil {
 		return nil, err
 	}
 	desired, err := e.effectiveDesired(ctx, req.LoadoutID, req.Desired)
@@ -445,6 +470,9 @@ func (e *Executor) SwitchTo(ctx context.Context, req Request) (*Report, error) {
 		return nil, err
 	}
 	if err := e.ProcessTree(ctx, tree); err != nil {
+		return nil, err
+	}
+	if err := e.checkpoint(ctx, 0.40, "switching loadout"); err != nil {
 		return nil, err
 	}
 	label := fmt.Sprintf("sync: switch to loadout %d (installation %d)", req.LoadoutID, e.installationID)
@@ -467,8 +495,14 @@ func (e *Executor) ResetToVanilla(ctx context.Context, req Request) (*Report, er
 	if err := e.checkExecutable(ctx); err != nil {
 		return nil, err
 	}
+	if err := e.checkpoint(ctx, 0.10, "indexing game folder"); err != nil {
+		return nil, err
+	}
 	scanFiles, stats, err := e.scanDisk(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := e.checkpoint(ctx, 0.30, "planning reset"); err != nil {
 		return nil, err
 	}
 	tree := BuildTree(scanFiles, scanFiles, req.Desired)
@@ -476,6 +510,9 @@ func (e *Executor) ResetToVanilla(ctx context.Context, req Request) (*Report, er
 		return nil, err
 	}
 	if err := e.ProcessTree(ctx, tree); err != nil {
+		return nil, err
+	}
+	if err := e.checkpoint(ctx, 0.40, "resetting to vanilla"); err != nil {
 		return nil, err
 	}
 	label := fmt.Sprintf("sync: reset installation %d to vanilla", e.installationID)
