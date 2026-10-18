@@ -4,9 +4,9 @@
 package shell
 
 import (
-	"fmt"
-
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // BuildInfo is the version/build block the About overlay renders. The TUI root
@@ -29,6 +29,7 @@ type AboutOverlay struct {
 	status   string
 	checking bool
 	done     bool
+	theme    *theme.Theme
 }
 
 // aboutCheckMsg delivers the result of the async update check.
@@ -54,6 +55,9 @@ func (a *AboutOverlay) Title() string { return "About Apocrypha" }
 
 // Done implements Overlay.
 func (a *AboutOverlay) Done() bool { return a.done }
+
+// SetTheme opts the overlay into the design system.
+func (a *AboutOverlay) SetTheme(th *theme.Theme) { a.theme = th }
 
 // Status returns the last update-check result (tests/status line).
 func (a *AboutOverlay) Status() string { return a.status }
@@ -93,8 +97,18 @@ func (a *AboutOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 
 // View implements Overlay.
 func (a *AboutOverlay) View(width, height int) string {
-	lines := []string{styleOverlayTitle.Render("About Apocrypha"), ""}
-	add := func(k, v string) { lines = append(lines, fmt.Sprintf("  %-9s %s", k, v)) }
+	title, hint := styleOverlayTitle.Render("About Apocrypha"), "  u check for updates · esc close"
+	if a.theme != nil {
+		title = a.theme.HeadingText("About Apocrypha")
+		hint = "  " + a.theme.HintText("u check for updates · esc close")
+	}
+	lines := []string{title, ""}
+	add := func(k, v string) {
+		if a.theme != nil {
+			k = a.theme.LabelText(k)
+		}
+		lines = append(lines, "  "+padRight(k, 9)+" "+v)
+	}
 	add("version", a.info.Version)
 	if a.info.Go != "" {
 		add("go", a.info.Go)
@@ -116,6 +130,6 @@ func (a *AboutOverlay) View(width, height int) string {
 	} else {
 		lines = append(lines, "  press u to check for updates")
 	}
-	lines = append(lines, "", "  u check for updates · esc close")
+	lines = append(lines, "", hint)
 	return padFrame(lines, width, height)
 }

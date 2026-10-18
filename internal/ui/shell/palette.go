@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // Command is one palette entry: every action in the app is reachable through
@@ -26,6 +28,7 @@ type Palette struct {
 	off    int
 	done   bool
 	chosen string
+	theme  *theme.Theme
 }
 
 // NewPalette builds a palette over the given commands.
@@ -49,6 +52,9 @@ func (p *Palette) Filter() string { return p.filter }
 
 // Matches returns the current filtered commands (for tests).
 func (p *Palette) Matches() []Command { return p.match }
+
+// SetTheme opts the palette into the design system.
+func (p *Palette) SetTheme(th *theme.Theme) { p.theme = th }
 
 // Update implements Overlay.
 func (p *Palette) Update(msg tea.Msg) (Overlay, tea.Cmd) {
@@ -157,8 +163,13 @@ func fuzzyScore(pattern, s string) (int, bool) {
 
 // View implements Overlay.
 func (p *Palette) View(width, height int) string {
-	body := []string{styleOverlayTitle.Render("Command palette")}
-	body = append(body, "> "+p.filter+"█")
+	title, cursor := styleOverlayTitle.Render("Command palette"), "> "+p.filter+"█"
+	if p.theme != nil {
+		title = p.theme.HeadingText("Command palette")
+		cursor = p.theme.AccentStyle.Render("> ") + p.theme.BodyText(p.filter) + p.theme.AccentStyle.Render("█")
+	}
+	body := []string{title}
+	body = append(body, cursor)
 	if height <= len(body) {
 		return padFrame(body, width, height)
 	}
@@ -184,7 +195,11 @@ func (p *Palette) View(width, height int) string {
 	for i := p.off; i < len(p.match) && i < p.off+rows; i++ {
 		line := "  " + p.match[i].Title
 		if i == p.sel {
-			line = styleSelected.Render(padRight("▸ "+p.match[i].Title, width))
+			if p.theme != nil {
+				line = p.theme.SelectedStyle.Render(padRight("▸ "+p.match[i].Title, width))
+			} else {
+				line = styleSelected.Render(padRight("▸ "+p.match[i].Title, width))
+			}
 		}
 		body = append(body, line)
 	}

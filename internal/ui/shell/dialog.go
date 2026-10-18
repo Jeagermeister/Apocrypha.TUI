@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // Button is one dialog button (the C# DialogButtonDefinition roles collapse
@@ -53,7 +55,12 @@ type Dialog struct {
 	field bool // input field focused
 	done  bool
 	res   Result
+	theme *theme.Theme
 }
+
+// SetTheme applies the active look to an open dialog. nil keeps the legacy
+// rounded/red defaults for direct tests.
+func (d *Dialog) SetTheme(th *theme.Theme) { d.theme = th }
 
 // NewDialog builds a dialog from a spec: the default button (or the first
 // non-dangerous one, or button 0) starts selected, and an input field starts
@@ -205,21 +212,30 @@ func (d *Dialog) Box(maxW, maxH int) string {
 		lines = lines[:limit]
 	}
 
-	box := lipgloss.NewStyle().
+	st := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		Padding(0, 1).
-		Width(w).
-		Render(strings.Join(lines, "\n"))
-	return box
+		Width(w)
+	if d.theme != nil {
+		st = st.Border(d.theme.BorderBox()).BorderForeground(d.theme.Border)
+	}
+	return st.Render(strings.Join(lines, "\n"))
 }
 
 // content builds the dialog's inner lines at the given inner width.
 func (d *Dialog) content(inner int) []string {
+	title := d.spec.Title
+	if d.theme != nil {
+		title = d.theme.HeadingText(title)
+	}
 	var lines []string
-	lines = append(lines, d.spec.Title, "")
+	lines = append(lines, title, "")
 
 	wrap := lipgloss.NewStyle().Width(inner)
 	for _, para := range d.spec.Body {
+		if d.theme != nil {
+			para = d.theme.BodyText(para)
+		}
 		lines = append(lines, strings.Split(wrap.Render(para), "\n")...)
 	}
 
@@ -229,13 +245,21 @@ func (d *Dialog) content(inner int) []string {
 		if d.field {
 			caret = "█"
 		}
-		lines = append(lines, padRight(d.spec.Input.Label+": [ "+d.value+caret+" ]", inner))
+		label := d.spec.Input.Label + ": [ " + d.value + caret + " ]"
+		if d.theme != nil {
+			label = d.theme.LabelText(d.spec.Input.Label) + ": [ " + d.theme.BodyText(d.value+caret) + " ]"
+		}
+		lines = append(lines, padRight(label, inner))
 	}
 
 	lines = append(lines, "")
 	lines = append(lines, padLeft(d.buttonRow(), inner))
 	lines = append(lines, "")
-	lines = append(lines, "tab move · enter confirm · esc cancel")
+	hint := "tab move · enter confirm · esc cancel"
+	if d.theme != nil {
+		hint = d.theme.HintText(hint)
+	}
+	lines = append(lines, hint)
 	return lines
 }
 
@@ -244,10 +268,18 @@ func (d *Dialog) buttonRow() string {
 	for i, b := range d.spec.Buttons {
 		st := lipgloss.NewStyle()
 		if b.Danger {
-			st = st.Foreground(lipgloss.Color("9"))
+			if d.theme != nil {
+				st = d.theme.ErrStyle
+			} else {
+				st = st.Foreground(lipgloss.Color("9"))
+			}
 		}
 		if i == d.sel {
-			st = st.Reverse(true).Bold(true)
+			if d.theme != nil {
+				st = d.theme.SelectedStyle
+			} else {
+				st = st.Reverse(true).Bold(true)
+			}
 		}
 		parts[i] = st.Render("[ " + b.Label + " ]")
 	}

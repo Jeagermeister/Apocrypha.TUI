@@ -107,14 +107,16 @@
   `PanelBox`; dialogs/overlays remain full-surface modals. The top bar uses the
   `Apocrypha // <section>` motif, the header rule follows the border language,
   and success/warn/error toasts use their semantic colors.
-- [~] **2.8.3 Screen templates** — Home dashboard, table/list, list+detail, wizard;
-  migrate Games/Game/Mods/Library/Downloads/login/dialogs. **Home + Library
-  landed 2026-10-18:** Home is the `OPERATIONS` dashboard with side-by-side
-  managed-games/library cards and `JUMP BACK IN`; Library is the CAPS table with
-  an accent selection bar, semantic installed/update states, and a wide-screen
-  selected-item detail pane. Both render through the theme-aware screen hook and
-  were checked under all seven palettes. Remaining: Games/Game/Mods/Downloads/
-  login/dialogs.
+- [x] **2.8.3 Screen templates** — Home dashboard, table/list, list+detail, wizard;
+  migrate Games/Game/Mods/Library/Downloads/login/dialogs. **DONE 2026-10-18:**
+  Home is the `OPERATIONS` dashboard with side-by-side managed-games/library
+  cards and `JUMP BACK IN`; Library is the CAPS table with an accent selection
+  bar, semantic installed/update states, and a wide-screen selected-item detail
+  pane; Games/Game/Mods/Downloads use the same table language with semantic
+  status and sync-safety colors. Dialogs follow the active border language and
+  selection token; palette, help, jobs, About, and login overlays accept the
+  active theme. All screens render through the theme-aware hook and were checked
+  under all seven palettes.
 - **2.8.4 Shape-C sidebar** and responsive rules.
 - **2.8.5 Accessibility/fallback + golden frames + docs**.
 

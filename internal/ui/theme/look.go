@@ -156,6 +156,11 @@ func selectionStyle(t *Theme, explicit bool) lipgloss.Style {
 	return lipgloss.NewStyle().Reverse(true)
 }
 
+// BorderBox returns the Lip Gloss border for the active border language. It is
+// the seam for widgets (dialogs) that render with Lip Gloss directly rather
+// than through PanelBox.
+func (t *Theme) BorderBox() lipgloss.Border { return t.lipBorder() }
+
 // lipBorder maps the design token to a Lip Gloss border.
 func (t *Theme) lipBorder() lipgloss.Border {
 	switch t.BorderStyle {

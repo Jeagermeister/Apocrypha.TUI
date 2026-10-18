@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // Overlay is a full-content modal surface: the palette, the help sheet, the
@@ -59,6 +61,7 @@ type TextOverlay struct {
 	lines []string
 	off   int
 	done  bool
+	theme *theme.Theme
 }
 
 // NewTextOverlay builds a scrollable overlay.
@@ -110,12 +113,21 @@ func (o *TextOverlay) scroll(d int) {
 // SetLines replaces the overlay's content (the message log refreshes live).
 func (o *TextOverlay) SetLines(lines []string) { o.lines = lines }
 
+// SetTheme opts the overlay into the design system.
+func (o *TextOverlay) SetTheme(th *theme.Theme) { o.theme = th }
+
 // View implements Overlay.
 func (o *TextOverlay) View(width, height int) string {
+	title, divider := styleOverlayTitle.Render(o.title),
+		styleOverlayDim.Render(strings.Repeat("─", maxInt(0, width)))
+	if o.theme != nil {
+		title = o.theme.HeadingText(o.title)
+		divider = o.theme.Divider(maxInt(0, width))
+	}
 	body := make([]string, 0, height)
-	body = append(body, styleOverlayTitle.Render(o.title))
+	body = append(body, title)
 	if height > 1 {
-		body = append(body, styleOverlayDim.Render(strings.Repeat("─", maxInt(0, width))))
+		body = append(body, divider)
 	}
 	start := o.off
 	end := start + height - len(body)

@@ -9,15 +9,17 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 func snapWithItems() *screens.Snapshot {
 	return &screens.Snapshot{Managed: []screens.ManagedGame{{
 		ID: 1, Name: "Subnautica",
 		LoadoutList: []screens.LoadoutSummary{{
-			ID: 11, InstallationID: 1, Name: "Loadout A", ShortName: "A", Active: true,
+			ID: 11, InstallationID: 1, Name: "Loadout A", ShortName: "A", Active: true, PendingKnown: true,
 			Items: []screens.ItemSummary{
 				{ID: 101, Group: "Mods", Name: "SkyUI", Enabled: true},
 				{ID: 102, Group: "Mods", Name: "SKSE64", Enabled: false},
@@ -67,6 +69,37 @@ func TestModsBodyAndIntents(t *testing.T) {
 	}
 	if _, ok := cmd().(screens.ApplyLoadoutMsg); !ok {
 		t.Fatalf("a produced %#v, want ApplyLoadoutMsg", cmd())
+	}
+}
+
+func TestModsThemedBody(t *testing.T) {
+	for _, p := range theme.Palettes() {
+		s := New(snapWithItems(), 11)
+		s.SetTheme(theme.NewLook(p, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+		body := s.Body(114, 24)
+		plain := ansi.Strip(body)
+		for _, want := range []string{"LOADOUT A", "GROUP", "ITEM", "✓ ON", "OFF", "SkyUI", "SKSE64", "applied rev 0", "no pending changes", "▌"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("%v: missing %q:\n%s", p, want, plain)
+			}
+		}
+		for i, l := range strings.Split(body, "\n") {
+			if lipgloss.Width(l) > 114 {
+				t.Fatalf("%v: row %d over width", p, i)
+			}
+		}
+	}
+}
+
+func TestModsThemedEmpty(t *testing.T) {
+	snap := &screens.Snapshot{Managed: []screens.ManagedGame{{
+		ID: 1, Name: "Subnautica",
+		LoadoutList: []screens.LoadoutSummary{{ID: 11, Name: "Loadout A"}},
+	}}}
+	s := New(snap, 11)
+	s.SetTheme(theme.New(theme.ModConsole, theme.Standard))
+	if !strings.Contains(ansi.Strip(s.Body(80, 24)), "No items") {
+		t.Fatalf("missing themed empty state:\n%s", ansi.Strip(s.Body(80, 24)))
 	}
 }
 

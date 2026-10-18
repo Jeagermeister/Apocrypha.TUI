@@ -12,9 +12,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // Screen renders one installation's loadouts.
@@ -24,12 +26,16 @@ type Screen struct {
 	cursor int
 	off    int
 	vis    int
+	theme  *theme.Theme
 }
 
 // New builds the Game screen for an installation.
 func New(snap *screens.Snapshot, installationID int64) *Screen {
 	return &Screen{snap: snap, instID: installationID}
 }
+
+// SetTheme opts Game into the design system.
+func (s *Screen) SetTheme(th *theme.Theme) { s.theme = th }
 
 // Update handles selection and the loadout actions. Global chrome keys stay with
 // the shell.
@@ -108,6 +114,14 @@ func (s *Screen) Hints() []shell.Hint {
 
 // Body implements shell.Screen.
 func (s *Screen) Body(width, height int) string {
+	if s.theme != nil {
+		return s.themedBody(width, height)
+	}
+	return s.legacyBody(width, height)
+}
+
+// legacyBody is the pre-2.8 renderer retained for direct tests.
+func (s *Screen) legacyBody(width, height int) string {
 	g, ok := s.game()
 	lines := []string{"", "  " + strings.ToUpper(s.Title()), ""}
 	if !ok {
@@ -150,6 +164,104 @@ func (s *Screen) Body(width, height int) string {
 	}
 	lines = append(lines, "", "  enter open · n new · c clone · delete delete · x unmanage · esc back")
 	return shell.PadFrame(lines, width, height)
+}
+
+// themedBody is the Direction B loadout table. The installation path is a
+// metadata line under the CAPS section header; the table keeps the same fields
+// and actions as the legacy renderer.
+func (s *Screen) themedBody(width, height int) string {
+	th := s.theme
+	g, ok := s.game()
+	if !ok {
+		return shell.PadFrame([]string{"", "  " + th.HeadingText("Game"), "", "  " + th.MetaText("Installation not found (was it unmanaged?)")}, width, height)
+	}
+	lines := []string{
+		"",
+		"  " + th.Section(g.Name, maxInt(1, width-2)),
+		"  " + th.MetaText(g.Path),
+		"",
+	}
+	footer := []string{"", "  " + th.HintText("enter open · n new · c clone · delete delete · x unmanage · esc back")}
+	list := g.LoadoutList
+	if len(list) == 0 {
+		lines = append(lines,
+			"  "+th.BodyText("No loadouts yet."),
+			"",
+			"  "+th.HintText("press n to create one"),
+			"",
+			"  "+th.HintText("n new · esc back"),
+		)
+		return shell.PadFrame(append(lines, footer...), width, height)
+	}
+
+	s.vis = height - len(lines) - len(footer) - 2
+	if s.vis < 1 {
+		s.vis = 1
+	}
+	s.clamp()
+
+	contentW := maxInt(10, width-2)
+	shortW, activeW, lastW := 7, 9, 18
+	nameW := contentW - (shortW + activeW + lastW + 6)
+	if nameW < 12 {
+		nameW = 12
+	}
+	row := func(short, name, active, last string) string {
+		return "  " + padCell(short, shortW, false) + "  " +
+			padCell(name, nameW, false) + "  " +
+			padCell(active, activeW, false) + "  " +
+			padCell(last, lastW, false)
+	}
+	lines = append(lines, row(
+		th.LabelText("Short"), th.LabelText("Name"), th.LabelText("Active"), th.LabelText("Last applied"),
+	), "  "+th.Divider(contentW))
+
+	end := s.off + s.vis
+	if end > len(list) {
+		end = len(list)
+	}
+	for i := s.off; i < end; i++ {
+		lo := list[i]
+		active, activeCell := "—", th.FaintStyle.Render("—")
+		if lo.Active {
+			active, activeCell = "✓ ACTIVE", th.OKStyle.Render("✓ ACTIVE")
+		}
+		last, lastCell := "never", th.FaintStyle.Render("never")
+		if !lo.LastApplied.IsZero() {
+			last = lo.LastApplied.Local().Format("2006-01-02 15:04")
+			lastCell = th.MetaText(last)
+		}
+		line := row(th.CodeText(lo.ShortName), th.BodyText(lo.Name), activeCell, lastCell)
+		if i == s.cursor {
+			plain := row("▌ "+lo.ShortName, lo.Name, active, last)
+			line = th.SelectedStyle.Render(padCell(plain, width, false))
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, footer...)
+	return shell.PadFrame(lines, width, height)
+}
+
+func padCell(s string, width int, right bool) string {
+	if width <= 0 {
+		return ""
+	}
+	s = ansi.Truncate(s, width, "")
+	gap := width - lipgloss.Width(s)
+	if gap <= 0 {
+		return s
+	}
+	if right {
+		return strings.Repeat(" ", gap) + s
+	}
+	return s + strings.Repeat(" ", gap)
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func (s *Screen) game() (screens.ManagedGame, bool) {

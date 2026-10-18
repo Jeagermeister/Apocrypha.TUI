@@ -9,6 +9,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // LoginIntent is a login-overlay request the root executes (the overlay is a
@@ -67,6 +69,7 @@ type LoginOverlay struct {
 	err        string
 	submitting bool
 	done       bool
+	theme      *theme.Theme
 }
 
 // NewLoginOverlay builds the overlay. If the session is already live it opens
@@ -78,6 +81,9 @@ func NewLoginOverlay(v LoginView) *LoginOverlay {
 	}
 	return o
 }
+
+// SetTheme opts the login wizard into the design system.
+func (o *LoginOverlay) SetTheme(th *theme.Theme) { o.theme = th }
 
 // Title implements Overlay.
 func (o *LoginOverlay) Title() string { return "Nexus login" }
@@ -259,7 +265,11 @@ func intent(kind LoginIntent, value string) tea.Cmd {
 
 // View implements Overlay.
 func (o *LoginOverlay) View(width, height int) string {
-	lines := []string{styleOverlayTitle.Render("Nexus login — OAuth2 + PKCE"), ""}
+	title := styleOverlayTitle.Render("Nexus login — OAuth2 + PKCE")
+	if o.theme != nil {
+		title = o.theme.HeadingText("Nexus login — OAuth2 + PKCE")
+	}
+	lines := []string{title, ""}
 	switch o.phase {
 	case LoginSuccess:
 		lines = append(lines, o.successLines(width)...)
@@ -292,7 +302,7 @@ func (o *LoginOverlay) startLines(width int) []string {
 		lines = append(lines, "    "+o.err, "")
 	}
 	lines = append(lines,
-		renderLoginButtons([]string{"Cancel", "Use API key", "Paste callback…"}, o.sel),
+		o.renderLoginButtons([]string{"Cancel", "Use API key", "Paste callback…"}, o.sel),
 		"",
 		"  ←→ button · enter confirm · o open browser · esc cancel",
 	)
@@ -314,7 +324,7 @@ func (o *LoginOverlay) pasteLines(width int) []string {
 		lines = append(lines, "    "+o.err, "")
 	}
 	lines = append(lines,
-		renderLoginButtons([]string{"Cancel", "Submit"}, o.sel),
+		o.renderLoginButtons([]string{"Cancel", "Submit"}, o.sel),
 		"",
 		"  type · enter submit · esc back",
 	)
@@ -336,7 +346,7 @@ func (o *LoginOverlay) apiKeyLines(width int) []string {
 		lines = append(lines, "    "+o.err, "")
 	}
 	lines = append(lines,
-		renderLoginButtons([]string{"Cancel", "Submit"}, o.sel),
+		o.renderLoginButtons([]string{"Cancel", "Submit"}, o.sel),
 		"",
 		"  type · enter submit · esc back",
 	)
@@ -369,7 +379,7 @@ func (o *LoginOverlay) successLines(width int) []string {
 	if o.err != "" {
 		lines = append(lines, "  "+o.err, "")
 	}
-	lines = append(lines, renderLoginButtons([]string{"Close"}, 0), "", "  enter/esc close")
+	lines = append(lines, o.renderLoginButtons([]string{"Close"}, 0), "", "  enter/esc close")
 	return lines
 }
 
@@ -385,11 +395,15 @@ func (o *LoginOverlay) remaining() string {
 	return fmt.Sprintf("waiting for callback · %d:%02d remaining (3-min window)", secs/60, secs%60)
 }
 
-func renderLoginButtons(labels []string, sel int) string {
+func (o *LoginOverlay) renderLoginButtons(labels []string, sel int) string {
 	parts := make([]string, len(labels))
 	for i, l := range labels {
 		if i == sel {
-			parts[i] = styleSelected.Render("[" + l + "]")
+			if o.theme != nil {
+				parts[i] = o.theme.SelectedStyle.Render("[" + l + "]")
+			} else {
+				parts[i] = styleSelected.Render("[" + l + "]")
+			}
 		} else {
 			parts[i] = "[" + l + "]"
 		}

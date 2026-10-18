@@ -9,8 +9,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 func snap() *screens.Snapshot {
@@ -67,6 +69,36 @@ func TestDownloadsBodyAndControls(t *testing.T) {
 	body = s.Body(118, 30)
 	if strings.Contains(body, "Ordinator") || !strings.Contains(body, "Static Mesh") {
 		t.Fatalf("game filter did not narrow:\n%s", body)
+	}
+}
+
+func TestDownloadsThemedBody(t *testing.T) {
+	for _, p := range theme.Palettes() {
+		s := New(snap())
+		s.SetTheme(theme.NewLook(p, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+		body := s.Body(114, 24)
+		plain := ansi.Strip(body)
+		for _, want := range []string{"DOWNLOADS", "NAME", "PROGRESS", "RATE", "STATE", "Ordinator", "████", "45%", "downloading", "paused", "✓ done", "3.2 MB/s", "▌"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("%v: missing %q:\n%s", p, want, plain)
+			}
+		}
+		for i, l := range strings.Split(body, "\n") {
+			if lipgloss.Width(l) > 114 {
+				t.Fatalf("%v: row %d over width", p, i)
+			}
+		}
+	}
+}
+
+func TestDownloadsThemedNarrow(t *testing.T) {
+	s := New(snap())
+	s.SetTheme(theme.New(theme.ModConsole, theme.Standard))
+	body := s.Body(40, 12)
+	for i, l := range strings.Split(body, "\n") {
+		if lipgloss.Width(l) > 40 {
+			t.Fatalf("narrow row %d is %d cells", i, lipgloss.Width(l))
+		}
 	}
 }
 

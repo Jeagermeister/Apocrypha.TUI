@@ -444,6 +444,50 @@ func TestShellContentPanel(t *testing.T) {
 	}
 }
 
+// TestOverlayTheme — the overlay primitives accept the active theme and use
+// CAPS headings/selection tokens without changing their key behavior.
+func TestOverlayTheme(t *testing.T) {
+	th := theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeB)
+	text := NewTextOverlay("Keys", []string{"enter open"})
+	text.SetTheme(th)
+	if plain := ansi.Strip(text.View(40, 8)); !strings.Contains(plain, "KEYS") {
+		t.Fatalf("text overlay title not themed:\n%s", plain)
+	}
+	pal := NewPalette([]Command{{ID: "x", Title: "Apply loadout"}})
+	pal.SetTheme(th)
+	if plain := ansi.Strip(pal.View(40, 8)); !strings.Contains(plain, "COMMAND PALETTE") {
+		t.Fatalf("palette title not themed:\n%s", plain)
+	}
+	login := NewLoginOverlay(LoginView{})
+	login.SetTheme(th)
+	if plain := ansi.Strip(login.View(80, 24)); !strings.Contains(plain, "NEXUS LOGIN") {
+		t.Fatalf("login title not themed:\n%s", plain)
+	}
+}
+
+// TestDialogTheme — dialogs follow the active border language and selection
+// token while preserving the focus trap and button labels.
+func TestDialogTheme(t *testing.T) {
+	d := NewDialog(Spec{
+		Title:   "Delete loadout?",
+		Body:    []string{"This cannot be undone."},
+		Buttons: []Button{{ID: "cancel", Label: "Cancel", Default: true}, {ID: "del", Label: "Delete", Danger: true}},
+	})
+	d.SetTheme(theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderASCII, theme.ShapeB))
+	box := ansi.Strip(d.Box(80, 24))
+	if !strings.Contains(box, "+") || !strings.Contains(box, "DELETE LOADOUT?") {
+		t.Fatalf("ascii dialog missing border/title:\n%s", box)
+	}
+	d.SetTheme(theme.NewLook(theme.Dracula, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+	box = ansi.Strip(d.Box(80, 24))
+	if !strings.Contains(box, "╔") {
+		t.Fatalf("heavy dialog missing double border:\n%s", box)
+	}
+	if !strings.Contains(box, "[ Cancel ]") || !strings.Contains(box, "[ Delete ]") {
+		t.Fatalf("dialog buttons missing:\n%s", box)
+	}
+}
+
 // TestShellSetTheme — switching palettes at runtime repaints the chrome and
 // refreshes theme-aware screens without a resize/restart.
 func TestShellSetTheme(t *testing.T) {

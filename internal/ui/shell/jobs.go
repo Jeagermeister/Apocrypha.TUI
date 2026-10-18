@@ -9,6 +9,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // JobAction is a control intent emitted by the jobs panel.
@@ -43,11 +45,12 @@ type JobView struct {
 // with its bar, rate, ETA and state. It is pure presentation over a JobView
 // snapshot; the host refreshes it as job events arrive.
 type JobsOverlay struct {
-	jobs []JobView
-	sel  int
-	off  int
-	done bool
-	act  func(id string, action JobAction)
+	jobs  []JobView
+	sel   int
+	off   int
+	done  bool
+	act   func(id string, action JobAction)
+	theme *theme.Theme
 }
 
 // NewJobsOverlay builds the panel. act may be nil (tests/render-only).
@@ -57,6 +60,9 @@ func NewJobsOverlay(jobs []JobView, act func(id string, action JobAction)) *Jobs
 
 // Title implements Overlay.
 func (o *JobsOverlay) Title() string { return "Jobs" }
+
+// SetTheme opts the panel into the design system.
+func (o *JobsOverlay) SetTheme(th *theme.Theme) { o.theme = th }
 
 // Done implements Overlay.
 func (o *JobsOverlay) Done() bool { return o.done }
@@ -151,12 +157,19 @@ func (o *JobsOverlay) View(width, height int) string {
 		}
 	}
 	meta := fmt.Sprintf("%d running · %d total", running, len(o.jobs))
+	title, divider, dim := styleOverlayTitle.Render("Jobs"),
+		styleOverlayDim.Render(strings.Repeat("─", maxInt(0, width))), styleOverlayDim
+	if o.theme != nil {
+		title = o.theme.HeadingText("Jobs")
+		divider = o.theme.Divider(maxInt(0, width))
+		dim = o.theme.HintStyle
+	}
 	body := []string{
-		styleOverlayTitle.Render("Jobs") + styleOverlayDim.Render("  "+meta),
-		styleOverlayDim.Render(strings.Repeat("─", maxInt(0, width))),
+		title + dim.Render("  "+meta),
+		divider,
 	}
 	if len(o.jobs) == 0 {
-		body = append(body, "  (no active jobs)", "", styleOverlayDim.Render("  esc close"))
+		body = append(body, "  (no active jobs)", "", dim.Render("  esc close"))
 		return padFrame(body, width, height)
 	}
 	detail := ""
@@ -186,14 +199,18 @@ func (o *JobsOverlay) View(width, height int) string {
 	for i := o.off; i < len(o.jobs) && i < o.off+rows; i++ {
 		line := jobRow(width, o.jobs[i])
 		if i == o.sel {
-			line = styleSelected.Render(padRight(line, width))
+			if o.theme != nil {
+				line = o.theme.SelectedStyle.Render(padRight(line, width))
+			} else {
+				line = styleSelected.Render(padRight(line, width))
+			}
 		}
 		body = append(body, line)
 	}
 	if detail != "" {
-		body = append(body, styleOverlayDim.Render(clip(detail, width)))
+		body = append(body, dim.Render(clip(detail, width)))
 	}
-	body = append(body, styleOverlayDim.Render(clip(footer, width)))
+	body = append(body, dim.Render(clip(footer, width)))
 	return padFrame(body, width, height)
 }
 

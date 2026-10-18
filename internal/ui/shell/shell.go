@@ -126,6 +126,12 @@ func (s *Shell) SetTheme(th *theme.Theme) {
 	for _, scr := range s.stack.screens {
 		applyScreenTheme(scr, th)
 	}
+	if s.dialog != nil {
+		s.dialog.SetTheme(th)
+	}
+	if s.overlay.Current() != nil {
+		applyOverlayTheme(s.overlay.Current(), th)
+	}
 }
 
 // Push activates a screen on top of the stack.
@@ -171,10 +177,26 @@ func (s *Shell) SetStatus(segs []Segment) { s.status = segs }
 func (s *Shell) CurrentOverlay() Overlay { return s.overlay.Current() }
 
 // OpenDialog shows a dialog (replacing any current one).
-func (s *Shell) OpenDialog(spec Spec) { s.dialog = NewDialog(spec) }
+func (s *Shell) OpenDialog(spec Spec) {
+	s.dialog = NewDialog(spec)
+	s.dialog.SetTheme(s.theme)
+}
 
 // OpenOverlay opens a modal overlay (the root uses it for the diff preview).
-func (s *Shell) OpenOverlay(o Overlay) { s.overlay.Open(o) }
+func (s *Shell) OpenOverlay(o Overlay) {
+	applyOverlayTheme(o, s.theme)
+	s.overlay.Open(o)
+}
+
+type overlayThemeAware interface {
+	SetTheme(*theme.Theme)
+}
+
+func applyOverlayTheme(o Overlay, th *theme.Theme) {
+	if t, ok := o.(overlayThemeAware); ok {
+		t.SetTheme(th)
+	}
+}
 
 // DialogResult returns the last closed dialog's result.
 func (s *Shell) DialogResult() (Result, bool) {

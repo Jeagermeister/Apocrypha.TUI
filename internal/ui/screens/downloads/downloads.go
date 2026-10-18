@@ -12,9 +12,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // Screen renders the transfer table.
@@ -24,10 +26,14 @@ type Screen struct {
 	off    int
 	vis    int
 	game   string // "" = all
+	theme  *theme.Theme
 }
 
 // New builds the screen over the shared snapshot.
 func New(snap *screens.Snapshot) *Screen { return &Screen{snap: snap} }
+
+// SetTheme opts Downloads into the design system.
+func (s *Screen) SetTheme(th *theme.Theme) { s.theme = th }
 
 // Update handles selection and row controls. Global chrome keys stay with the
 // shell.
@@ -102,6 +108,14 @@ func (s *Screen) Hints() []shell.Hint {
 
 // Body implements shell.Screen.
 func (s *Screen) Body(width, height int) string {
+	if s.theme != nil {
+		return s.themedBody(width, height)
+	}
+	return s.legacyBody(width, height)
+}
+
+// legacyBody is the pre-2.8 renderer retained for direct tests.
+func (s *Screen) legacyBody(width, height int) string {
 	s.vis = height - 6
 	if s.vis < 1 {
 		s.vis = 1
@@ -143,6 +157,136 @@ func (s *Screen) Body(width, height int) string {
 	}
 	lines = append(lines, "", "  space pause/resume · x cancel · g game · esc back")
 	return shell.PadFrame(lines, width, height)
+}
+
+// themedBody is the Direction B transfer table: CAPS labels, a semantic
+// progress bar, and colored rate/state cells.
+func (s *Screen) themedBody(width, height int) string {
+	th := s.theme
+	lines := []string{"", "  " + th.Section("Downloads", maxInt(1, width-2)), ""}
+	filter := "  " + th.HintText("/ all games") + "   " + th.HintText("g cycles")
+	if s.game != "" {
+		filter = "  " + th.MetaText("game: "+s.game) + "   " + th.HintText("g cycles · esc back")
+	}
+	lines = append(lines, filter, "")
+
+	footer := []string{"", "  " + th.HintText("space pause/resume · x cancel · g game · esc back")}
+	list := s.list()
+	if len(s.snap.Downloads) == 0 {
+		lines = append(lines,
+			"  "+th.BodyText("(nothing here yet)"),
+			"",
+			"  "+th.HintText("downloads queued from nxm:// links appear here"),
+		)
+		return shell.PadFrame(append(lines, footer...), width, height)
+	}
+	if len(list) == 0 {
+		lines = append(lines, "  "+th.MetaText("(no downloads for this game)"))
+		return shell.PadFrame(append(lines, footer...), width, height)
+	}
+
+	s.vis = height - len(lines) - len(footer) - 2
+	if s.vis < 1 {
+		s.vis = 1
+	}
+	s.clamp()
+
+	contentW := maxInt(10, width-2)
+	sizeW, rateW, stateW := 8, 9, 11
+	nameW := contentW - (sizeW + 12 + 1 + 4 + rateW + stateW + 8)
+	if nameW < 12 {
+		nameW = 12
+	}
+	row := func(name, size, bar, pct, rate, state string) string {
+		return "  " + padCell(name, nameW, false) + "  " +
+			padCell(size, sizeW, true) + "  " +
+			padCell(bar, 12, false) + " " +
+			padCell(pct, 4, true) + "  " +
+			padCell(rate, rateW, true) + "  " +
+			padCell(state, stateW, false)
+	}
+	lines = append(lines, row(
+		th.LabelText("Name"), th.LabelText("Size"), th.LabelText("Progress"),
+		th.LabelText("%"), th.LabelText("Rate"), th.LabelText("State"),
+	), "  "+th.Divider(contentW))
+
+	end := s.off + s.vis
+	if end > len(list) {
+		end = len(list)
+	}
+	for i := s.off; i < end; i++ {
+		d := list[i]
+		rate := "—"
+		if d.Status == "running" {
+			rate = rateText(d.Rate)
+		}
+		state := stateText(d)
+		stateCell := th.AccentStyle.Render(state)
+		switch d.Status {
+		case "completed":
+			stateCell = th.OKStyle.Render(state)
+		case "failed":
+			stateCell = th.ErrStyle.Render(state)
+		case "cancelled":
+			stateCell = th.FaintStyle.Render(state)
+		case "paused", "queued":
+			stateCell = th.WarnStyle.Render(state)
+		}
+		bar := themedProgressBar(th, d.Progress, 12)
+		line := row(
+			th.BodyText(d.Name), th.MetaText(sizeText(d.FileSize)), bar,
+			th.CodeText(fmt.Sprintf("%3.0f%%", d.Progress*100)),
+			th.MetaText(rate), stateCell,
+		)
+		if i == s.cursor {
+			plain := row("▌ "+d.Name, sizeText(d.FileSize), progressBar(d.Progress, 12),
+				fmt.Sprintf("%3.0f%%", d.Progress*100), rate, state)
+			line = th.SelectedStyle.Render(padCell(plain, width, false))
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, footer...)
+	return shell.PadFrame(lines, width, height)
+}
+
+func themedProgressBar(th *theme.Theme, p float64, width int) string {
+	if p < 0 {
+		p = 0
+	}
+	if p > 1 {
+		p = 1
+	}
+	n := int(p*float64(width) + 0.5)
+	if n > width {
+		n = width
+	}
+	if n < 0 {
+		n = 0
+	}
+	return th.AccentStyle.Render(strings.Repeat("█", n)) +
+		th.FaintStyle.Render(strings.Repeat("░", width-n))
+}
+
+func padCell(s string, width int, right bool) string {
+	if width <= 0 {
+		return ""
+	}
+	s = ansi.Truncate(s, width, "")
+	gap := width - lipgloss.Width(s)
+	if gap <= 0 {
+		return s
+	}
+	if right {
+		return strings.Repeat(" ", gap) + s
+	}
+	return s + strings.Repeat(" ", gap)
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func stateText(d screens.DownloadSummary) string {

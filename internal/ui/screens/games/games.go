@@ -8,12 +8,15 @@ package games
 
 import (
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 // Screen renders the Games surface.
@@ -22,10 +25,14 @@ type Screen struct {
 	cursor int
 	off    int
 	vis    int
+	theme  *theme.Theme
 }
 
 // New builds the Games screen over the shared snapshot.
 func New(snap *screens.Snapshot) *Screen { return &Screen{snap: snap} }
+
+// SetTheme opts Games into the design system.
+func (s *Screen) SetTheme(th *theme.Theme) { s.theme = th }
 
 // Update handles selection + the manage/open actions. Global chrome keys (esc,
 // F1, ctrl+P, q) stay with the shell.
@@ -106,6 +113,14 @@ func (s *Screen) Hints() []shell.Hint {
 
 // Body implements shell.Screen.
 func (s *Screen) Body(width, height int) string {
+	if s.theme != nil {
+		return s.themedBody(width, height)
+	}
+	return s.legacyBody(width, height)
+}
+
+// legacyBody is the pre-2.8 renderer retained for direct tests.
+func (s *Screen) legacyBody(width, height int) string {
 	s.vis = height - 6 // title, blank, header, blank + footer
 	if s.vis < 1 {
 		s.vis = 1
@@ -145,6 +160,97 @@ func (s *Screen) Body(width, height int) string {
 	}
 	lines = append(lines, "", "  enter open · m manage · esc back")
 	return shell.PadFrame(lines, width, height)
+}
+
+// themedBody is the Direction B table template for store installs.
+func (s *Screen) themedBody(width, height int) string {
+	th := s.theme
+	lines := []string{"", "  " + th.Section("Games", maxInt(1, width-2)), ""}
+	footer := []string{"", "  " + th.HintText("enter open · m manage · x unmanage · esc back")}
+	if len(s.snap.Detected) == 0 {
+		lines = append(lines,
+			"  "+th.BodyText("No store installations detected."),
+			"",
+			"  "+th.MetaText("Apocrypha scans Steam libraries; install a game and retry."),
+			"",
+			"  "+th.HintText("esc back"),
+		)
+		return shell.PadFrame(append(lines, footer...), width, height)
+	}
+
+	s.vis = height - len(lines) - len(footer) - 2 // header + divider
+	if s.vis < 1 {
+		s.vis = 1
+	}
+	s.clamp()
+
+	contentW := maxInt(10, width-2)
+	nameW := 28
+	storeW := 16
+	statusW := 12
+	pathW := contentW - (nameW + storeW + statusW + 6)
+	if pathW < 10 {
+		pathW = 10
+	}
+	row := func(name, store, status, path string) string {
+		return "  " + padCell(name, nameW, false) + "  " +
+			padCell(store, storeW, false) + "  " +
+			padCell(status, statusW, false) + "  " +
+			padCell(path, pathW, false)
+	}
+	lines = append(lines, row(
+		th.LabelText("Name"), th.LabelText("Store"), th.LabelText("Status"), th.LabelText("Path"),
+	), "  "+th.Divider(contentW))
+
+	end := s.off + s.vis
+	if end > len(s.snap.Detected) {
+		end = len(s.snap.Detected)
+	}
+	for i := s.off; i < end; i++ {
+		d := s.snap.Detected[i]
+		status, statusCell := "detected", th.FaintStyle.Render("detected")
+		switch {
+		case d.Managed:
+			status, statusCell = "managed", th.OKStyle.Render("managed")
+		case d.Supported:
+			status, statusCell = "supported", th.LinkStyle.Render("supported")
+		}
+		line := row(
+			th.BodyText(d.Name),
+			th.CodeText("steam:"+d.StoreID),
+			statusCell,
+			th.MetaText(d.Path),
+		)
+		if i == s.cursor {
+			plain := row("▌ "+d.Name, "steam:"+d.StoreID, status, d.Path)
+			line = th.SelectedStyle.Render(padCell(plain, width, false))
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, footer...)
+	return shell.PadFrame(lines, width, height)
+}
+
+func padCell(s string, width int, right bool) string {
+	if width <= 0 {
+		return ""
+	}
+	s = ansi.Truncate(s, width, "")
+	gap := width - lipgloss.Width(s)
+	if gap <= 0 {
+		return s
+	}
+	if right {
+		return strings.Repeat(" ", gap) + s
+	}
+	return s + strings.Repeat(" ", gap)
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func (s *Screen) selected() (screens.DetectedGame, bool) {

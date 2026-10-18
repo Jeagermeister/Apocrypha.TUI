@@ -10,8 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 func TestGameBody(t *testing.T) {
@@ -43,6 +45,41 @@ func TestGameBody(t *testing.T) {
 	}
 	if !strings.Contains(s.Summary(), "2 loadouts") {
 		t.Fatalf("summary = %q", s.Summary())
+	}
+}
+
+func TestGameThemedBody(t *testing.T) {
+	snap := screens.Snapshot{Managed: []screens.ManagedGame{{
+		ID: 1, Name: "Subnautica", Path: "/games/Subnautica",
+		LoadoutList: []screens.LoadoutSummary{
+			{ID: 11, Name: "Loadout A", ShortName: "A", Active: true, LastApplied: time.Now()},
+			{ID: 12, Name: "Loadout B", ShortName: "B"},
+		},
+	}}}
+	for _, p := range theme.Palettes() {
+		s := New(&snap, 1)
+		s.SetTheme(theme.NewLook(p, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+		body := s.Body(114, 24)
+		plain := ansi.Strip(body)
+		for _, want := range []string{"SUBNAUTICA", "/games/Subnautica", "SHORT", "Loadout A", "✓ ACTIVE", "never", "▌"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("%v: missing %q:\n%s", p, want, plain)
+			}
+		}
+		for i, l := range strings.Split(body, "\n") {
+			if lipgloss.Width(l) > 114 {
+				t.Fatalf("%v: row %d over width", p, i)
+			}
+		}
+	}
+}
+
+func TestGameThemedMissing(t *testing.T) {
+	s := New(&screens.Snapshot{}, 99)
+	s.SetTheme(theme.New(theme.ModConsole, theme.Standard))
+	body := s.Body(80, 24)
+	if !strings.Contains(ansi.Strip(body), "not found") {
+		t.Fatalf("missing themed not-found state:\n%s", ansi.Strip(body))
 	}
 }
 
