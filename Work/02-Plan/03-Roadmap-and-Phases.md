@@ -44,6 +44,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 | 2.5 | Library screen v1 (local files): add-from-path → ingest → pattern-match install (`domain/library` installer chain + Generic module) → appears in loadout | Install a zip mod from disk end-to-end |
 | 2.6 | Single-instance flock + unix-socket skeleton (no handlers yet) | Second instance exits cleanly with message |
 | 2.7 | v0.1.0 tag (GoReleaser: tar.gz; AppImage recipe drafted) | Installable artifact from CI |
+| 2.8 | **Complete design enhancement (v2)**: tokenized color/type/border system, casing policy, panel/border language, Home dashboard, list+detail, wizard, shape-C sidebar | Owner-approved mockups; every screen uses the shared design system; 80/118/140 goldens + fallbacks green |
 
 **Gate G2 (demo):** manage Steam game → loadout → install local mod → apply → launch → toggle → re-apply, all keyboard-driven.
 
@@ -117,7 +118,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 |---|---|
 | **M0** (G0) | Foundations green in CI; fixtures harvested |
 | **M1** (G1) | **Keystone**: synchronizer proven headlessly on a real game with the full scenario suite |
-| **M2** (G2) | v0.1.0: daily-driver loop in the TUI with local mods |
+| **M2** (G2) | v0.1.0: daily-driver loop in the TUI with local mods; **2.8 design enhancement follows the beta** |
 | **M3** (G3) | Nexus: one-click download → install → apply |
 | **M4** (G4) | Bethesda-grade modding: FOMOD + load order + diagnostics |
 | **M5** (G5) | Thunderstore/BepInEx + parity checklist closed |

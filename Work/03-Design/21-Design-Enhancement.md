@@ -1,0 +1,104 @@
+# 21 — Design Enhancement (v2 look & layout)
+
+> **Owner-directed, 2026-10-18.** The beta proves the flows; the current look is
+> too plain: few colors, generic text treatment, inconsistent casing, almost no
+> borders, and one dominant layout. This is a complete visual/design pass, not a
+> theme tweak.
+>
+> Tracked as **backlog 2.8**; design review/sign-off gates implementation. Cross-
+> references: `20-Wireframes` (00–18), D-UI-1…D-UI-15, `internal/ui/theme`,
+> `internal/ui/shell`, screens.
+
+## Owner requirements
+
+- **More color** — the current six palettes × three densities are mostly
+  foreground accents; body surfaces, panels, headers, selection, focus, borders,
+  and status roles need a real semantic color system.
+- **Text has character** — section titles in CAPS, labels/eyebrows distinct from
+  body, consistent casing rules, stronger hierarchy (not one generic style).
+- **Borders** — content panels, tables, dialogs, overlays, and grouped sections
+  should have deliberate border language (rounded/heavy/ascii variants, not just
+  the dialog primitive).
+- **Layout variety** — different shapes/layouts per context (sidebar shapes
+  A/B/C, list/detail split, wizard/step layouts, full-bleed vs inset panels),
+  not every screen looking like the same table in a box.
+- Keep the terminal-first constraints: 80×24 minimum, frame contract, no
+  color-only information, `NO_COLOR`/16-color fallback, Unicode + ASCII border
+  options.
+
+## Audit of the current UI
+
+- Theme: `internal/ui/theme` — 6 palettes, 3 densities, semantic fg colors,
+  selected = reverse video, full-bleed truecolor paint for non-dark palettes.
+- Chrome: 1-line top bar + rule + status + command bar. No content panel border.
+- Dialogs/overlays: the only strong bordered surfaces (rounded dialog box).
+- Screens: mostly `PadFrame(lines)` with ad-hoc `fmt` columns; tables are
+  text-aligned rows; headers are plain uppercase strings.
+- Typography: some uppercase section headers, some lowercase hints; no shared
+  roles or casing policy.
+- Layout: Home/Games/Game/Mods/Library/Downloads all use the same full-width
+  content area; no list/detail split, no shape-C sidebar, no contextual panes.
+
+## Design-system proposal
+
+### Tokens (not raw colors at call sites)
+
+| Group | Roles |
+|---|---|
+| Surfaces | canvas, panel, panel-raised, header, selection, focus, gutter |
+| Text | title, heading, body, label/eyebrow, meta, faint, link, code |
+| Semantic | ok, warn, error, info, success, progress, paused, disabled |
+| Borders | neutral, subtle, focus, danger, ok; styles rounded / heavy / ascii |
+| Type | `HEADING` (Caps), `LABEL` (Caps or small-caps), `Body`, `Meta`, `Code`, `Hint` |
+| Space | 0/1/2/4 cell rhythm; density-scaled row pitch |
+| Layout | list, list+detail, panel grid, wizard, full-bleed |
+
+- Extend `Theme` with surface/border/type tokens and **border renderers**; keep
+  each token mapped to fg/bg sequences so full-bleed paint still works.
+- Add `BorderStyle` (rounded/heavy/ascii/none) and `LayoutShape` (A/B/C) to
+  theme/settings. Theme remains the only package importing Lip Gloss.
+- Casing policy: section headers CAPS; column labels CAPS; body/name/version
+  mixed; hints lowercase; buttons Title Case. Encode as helpers, not per-screen
+  literals.
+
+### Screen templates
+
+1. **Table/list** (Games, Library, Downloads): optional panel border, a header
+   rule, stronger column labels, selection bar with accent, status glyphs.
+2. **List + detail** (Library detail, Mods): left list / right detail pane;
+   collapses to list-only at narrow widths (D-UI-13).
+3. **Wizard** (login, FOMOD later): step header, progress rail, bordered content,
+   footer buttons.
+4. **Dashboard/Home**: cards/panels for managed games, recent activity, library
+   totals; not a plain list.
+5. **Shape-C sidebar** (D-UI-5): implement the deferred responsive sidebar;
+   collapses below 110 cols.
+
+### Constraints / acceptance
+
+- Frame contract stays: exactly height rows, each ≤ width cells.
+- Contrast: check text/selection on every palette; no color-only state.
+- `NO_COLOR` and 16-color fallback retain hierarchy via borders/case/glyphs.
+- Headless goldens for 80×24, 118×30, 140×32 on Home, Games, Library, Downloads,
+  Mods, login, dialogs, jobs.
+- Owner sign-off on mockups (three directions) **before** broad implementation.
+- Keyboard map and information architecture unchanged unless explicitly agreed.
+
+## Work breakdown (backlog 2.8)
+
+- **2.8.0 Audit + three visual directions** (mockups/frames): palette roles,
+  casing, borders, layout shapes; owner picks.
+- **2.8.1 Theme tokens + border/type helpers**; settings for palette, density,
+  border style, shape; tests.
+- **2.8.2 Shell chrome + panel frame**; content borders/headers; status/cmd bar
+  polish.
+- **2.8.3 Screen templates** — Home dashboard, table/list, list+detail, wizard;
+  migrate Games/Game/Mods/Library/Downloads/login/dialogs.
+- **2.8.4 Shape-C sidebar** and responsive rules.
+- **2.8.5 Accessibility/fallback + golden frames + docs**.
+
+## Placement / priority
+
+Big item, after the live beta work (free-account lane, FOMOD wizard, P1-5) and
+before the v1.0 hardening/packaging pass. It is substantial enough to land as
+its own multi-PR slice; mockups first, then tokens, then screens.

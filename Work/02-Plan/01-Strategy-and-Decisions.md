@@ -291,3 +291,24 @@ This preserves `BetterRewardsCombined/...` exactly under `GAMEDATA/MODS`, matchi
 The completion toast and specific installer-refusal reason remain in place. Tests cover the NMS tree preservation/filtering.
 
 **FOMOD safety (same live session).** A FOMOD archive (e.g. Faster Scanning, which ships four mutually exclusive EXML variants) must **never** fall through to whole-archive copying: that would deploy all variants at once. `Generic.Execute` now detects `fomod/ModuleConfig.xml` and returns `NotSupported("FOMOD installer required …")`; the journal sub-transaction rolls back. The FOMOD wizard remains Phase 4, so such mods stay in the library uninstalled until then.
+
+### D39 — Owner-directed design enhancement v2 *(2026-10-18)*
+
+**Request.** The owner asked for a complete visual/design pass: more colors,
+non-generic text with deliberate CAPS/lowercase rules, borders, and different
+layouts — not another palette-only tweak. Tracked as **backlog 2.8** with a
+dedicated design doc (`Work/03-Design/21-Design-Enhancement.md`) and a
+cross-cutting big-item entry.
+
+**Approach.** Treat the look as a token-based design system, not per-screen
+literals: semantic surface/text/border/type/progress roles in `internal/ui/theme`
+(all still mapped through the full-bleed paint pass), border styles
+(rounded/heavy/ascii/none), a casing policy encoded in helpers, and screen
+templates (dashboard, table/list, list+detail, wizard, shape-C sidebar). The
+owner signs off on three mockup directions before broad implementation.
+
+**Constraints.** Preserve the D-UI-4 frame contract, keyboard map and information
+architecture; no color-only state; `NO_COLOR`/16-color fallbacks; goldens at
+80×24, 118×30, 140×32. Land after the live beta blockers (free-account lane,
+FOMOD wizard, P1-5) and before the v1.0 packaging/hardening pass; it is large
+enough for its own multi-PR series.
