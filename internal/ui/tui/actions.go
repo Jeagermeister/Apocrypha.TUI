@@ -6,11 +6,15 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os/exec"
+	"strings"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/platform/linux"
+	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 )
@@ -46,6 +50,18 @@ type Actions interface {
 	InstallLibraryItem(ctx context.Context, loadoutID, itemID int64) (string, error)
 	// DeleteLibraryItems removes library rows + linked loadout groups.
 	DeleteLibraryItems(ctx context.Context, ids []int64) (string, error)
+	// NexusLoginStart starts a PKCE flow and returns the authorize URL.
+	NexusLoginStart(ctx context.Context) (nexusauth.Flow, error)
+	// NexusLoginComplete validates the callback and persists the session.
+	NexusLoginComplete(ctx context.Context, flow nexusauth.Flow, callback string) (string, error)
+	// NexusSetAPIKey stores an API key.
+	NexusSetAPIKey(ctx context.Context, key string) (string, error)
+	// NexusLogout clears the OAuth session.
+	NexusLogout(ctx context.Context) (string, error)
+	// NexusOpenURL hands the authorize URL to the desktop.
+	NexusOpenURL(ctx context.Context, url string) error
+	// NexusCopyURL copies the authorize URL to the clipboard.
+	NexusCopyURL(ctx context.Context, text string) (string, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -205,6 +221,56 @@ func (a serviceActions) DeleteLibraryItems(ctx context.Context, ids []int64) (st
 		return "", err
 	}
 	return fmt.Sprintf("✓ Deleted %d library item(s); removed %d linked group(s)", rep.Items, rep.Groups), nil
+}
+
+func (a serviceActions) NexusLoginStart(ctx context.Context) (nexusauth.Flow, error) {
+	return nexusauth.NewFlow(a.svc.NexusAuth.Config)
+}
+
+func (a serviceActions) NexusLoginComplete(ctx context.Context, flow nexusauth.Flow, callback string) (string, error) {
+	code, err := flow.ValidateCallback(callback)
+	if err != nil {
+		return "", err
+	}
+	tok, err := a.svc.NexusAuth.Login(ctx, flow, code)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("✓ Logged in to Nexus Mods (token expires %s)",
+		tok.ExpiresAt.Local().Format("2006-01-02 15:04")), nil
+}
+
+func (a serviceActions) NexusSetAPIKey(ctx context.Context, key string) (string, error) {
+	if err := a.svc.NexusAuth.SetAPIKey(ctx, key); err != nil {
+		return "", err
+	}
+	return "✓ Stored Nexus API key", nil
+}
+
+func (a serviceActions) NexusLogout(ctx context.Context) (string, error) {
+	if err := a.svc.NexusAuth.Logout(ctx); err != nil {
+		return "", err
+	}
+	return "✓ Logged out of Nexus Mods", nil
+}
+
+func (a serviceActions) NexusOpenURL(ctx context.Context, url string) error {
+	return linux.OpenURI(ctx, url)
+}
+
+func (a serviceActions) NexusCopyURL(ctx context.Context, text string) (string, error) {
+	for _, argv := range [][]string{
+		{"wl-copy"},
+		{"xclip", "-selection", "clipboard"},
+		{"xsel", "--clipboard", "--input"},
+	} {
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		cmd.Stdin = strings.NewReader(text)
+		if err := cmd.Run(); err == nil {
+			return "copied the authorize URL to the clipboard", nil
+		}
+	}
+	return "", fmt.Errorf("no clipboard tool found (wl-copy/xclip/xsel) — the URL is in ctrl+L")
 }
 
 func (a serviceActions) Launch(ctx context.Context, installationID, loadoutID int64) (string, error) {

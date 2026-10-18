@@ -39,6 +39,15 @@ func runTUI(ctx context.Context, inst *instance.Instance, initial []string) erro
 	if err != nil {
 		return err
 	}
+	// The auth manager runs on job goroutines; a non-blocking channel carries
+	// the session-expired signal to the TUI event loop (3.2).
+	authExpired := make(chan struct{}, 1)
+	svc.NexusAuth.OnSessionExpired = func() {
+		select {
+		case authExpired <- struct{}{}:
+		default:
+		}
+	}
 	actions := tui.NewActions(svc)
 	snap := actions.Snapshot(ctx)
 
@@ -50,8 +59,9 @@ func runTUI(ctx context.Context, inst *instance.Instance, initial []string) erro
 			Source:  sourceDir,
 			Prefix:  installPrefix,
 		},
-		Actions: actions,
-		Context: ctx,
+		Actions:     actions,
+		Context:     ctx,
+		AuthExpired: authExpired,
 		CheckUpdate: func() (string, error) {
 			if sourceDir == "" {
 				return "", fmt.Errorf("no embedded checkout — release self-update lands in 7.5")

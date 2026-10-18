@@ -65,11 +65,23 @@ type LibraryItemSummary struct {
 	Usages      []string // "Loadout (Game)" for the delete warning
 }
 
+// NexusAuthSummary is the token-free Nexus session state the shell/status
+// line and login overlay render (3.2).
+type NexusAuthSummary struct {
+	LoggedIn     bool
+	Expired      bool
+	ExpiresAt    time.Time
+	APIKeySet    bool
+	APIKeyStored bool
+	APIKeyEnv    bool
+}
+
 // Snapshot is the read-only view of the world the screens render.
 type Snapshot struct {
-	Managed  []ManagedGame
-	Detected []DetectedGame
-	Library  []LibraryItemSummary
+	Managed   []ManagedGame
+	Detected  []DetectedGame
+	Library   []LibraryItemSummary
+	NexusAuth NexusAuthSummary
 }
 
 // Intent messages. Screens return these from Update via a tea.Cmd; the TUI root

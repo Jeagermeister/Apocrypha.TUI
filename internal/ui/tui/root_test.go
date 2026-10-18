@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 )
@@ -155,6 +156,11 @@ type fakeActions struct {
 	addedPath     string
 	installedItem int64
 	libraryDelete bool
+	nexusCallback string
+	nexusKey      string
+	nexusLogout   bool
+	nexusOpened   string
+	nexusCopied   string
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -226,6 +232,38 @@ func (f *fakeActions) InstallLibraryItem(_ context.Context, _, itemID int64) (st
 func (f *fakeActions) DeleteLibraryItems(context.Context, []int64) (string, error) {
 	f.libraryDelete = true
 	return "✓ Deleted", nil
+}
+
+func (f *fakeActions) NexusLoginStart(context.Context) (nexusauth.Flow, error) {
+	return nexusauth.Flow{
+		AuthorizeURL: "https://users.nexusmods.com/oauth/authorize?state=test",
+		State:        "test", Verifier: "verifier",
+	}, nil
+}
+
+func (f *fakeActions) NexusLoginComplete(_ context.Context, _ nexusauth.Flow, callback string) (string, error) {
+	f.nexusCallback = callback
+	return "✓ Logged in to Nexus Mods", nil
+}
+
+func (f *fakeActions) NexusSetAPIKey(_ context.Context, key string) (string, error) {
+	f.nexusKey = key
+	return "✓ Stored Nexus API key", nil
+}
+
+func (f *fakeActions) NexusLogout(context.Context) (string, error) {
+	f.nexusLogout = true
+	return "✓ Logged out", nil
+}
+
+func (f *fakeActions) NexusOpenURL(_ context.Context, url string) error {
+	f.nexusOpened = url
+	return nil
+}
+
+func (f *fakeActions) NexusCopyURL(_ context.Context, text string) (string, error) {
+	f.nexusCopied = text
+	return "copied", nil
 }
 
 func TestRootManageGame(t *testing.T) {
@@ -567,6 +605,76 @@ func TestRootApplyRunsAsJobAndCancels(t *testing.T) {
 	}
 	if r.busy {
 		t.Fatal("busy flag stayed set after job cancellation")
+	}
+}
+
+func TestRootNexusLoginFlow(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+
+	r.Update(shell.LoginIntentMsg{Intent: shell.LoginOpen})
+	o, ok := r.Shell().CurrentOverlay().(*shell.LoginOverlay)
+	if !ok || o.Phase() != shell.LoginStart {
+		t.Fatalf("overlay = %#v", r.Shell().CurrentOverlay())
+	}
+
+	// Cancel · Use API key · Paste callback… → select Paste and open it.
+	r.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if o.Phase() != shell.LoginPaste {
+		t.Fatalf("phase = %v", o.Phase())
+	}
+	r.Update(tea.PasteMsg{Content: "nxm://oauth/callback?code=the-code&state=test"})
+	_, cmd := r.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("submit returned no command")
+	}
+	_, resultCmd := r.Update(cmd()) // overlay intent -> root starts the exchange
+	if resultCmd == nil {
+		t.Fatal("login exchange returned no command")
+	}
+	r.Update(resultCmd()) // exchange result -> success state
+	if fake.nexusCallback != "nxm://oauth/callback?code=the-code&state=test" {
+		t.Fatalf("callback = %q", fake.nexusCallback)
+	}
+	if o.Phase() != shell.LoginSuccess {
+		t.Fatalf("phase after submit = %v", o.Phase())
+	}
+	// Close returns to the previous screen.
+	if _, closeCmd := r.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); closeCmd != nil {
+		r.Update(closeCmd())
+	}
+	if r.Shell().OverlayActive() {
+		t.Fatal("overlay did not close")
+	}
+}
+
+func TestRootAuthExpiredReprompts(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	r.Update(authExpiredMsg{})
+	o, ok := r.Shell().CurrentOverlay().(*shell.LoginOverlay)
+	if !ok {
+		t.Fatalf("no login overlay: %#v", r.Shell().CurrentOverlay())
+	}
+	if !strings.Contains(o.Error(), "session expired") {
+		t.Fatalf("expired overlay error = %q", o.Error())
+	}
+}
+
+func TestRootNexusStatusSegment(t *testing.T) {
+	r := sized(t)
+	if !strings.Contains(ansi.Strip(r.View().Content), "⚡ not logged in") {
+		t.Fatalf("missing logged-out status:\n%s", ansi.Strip(r.View().Content))
+	}
+	snap := testSnap()
+	snap.NexusAuth = screens.NexusAuthSummary{LoggedIn: true}
+	r.Update(snapshotMsg{snap: snap})
+	if !strings.Contains(ansi.Strip(r.View().Content), "⚡ Nexus") {
+		t.Fatalf("missing logged-in status:\n%s", ansi.Strip(r.View().Content))
 	}
 }
 
