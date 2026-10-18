@@ -466,8 +466,13 @@ func (s *Shell) sidebar(width, height int) string {
 		}
 	}
 	lines = append(lines, "", th.LabelText("System"), "", th.MetaText("Apocrypha"))
-	if limit := height - 2; limit >= 0 && len(lines) > limit {
-		lines = lines[:limit]
+	if limit := height - 2; limit >= 0 {
+		for len(lines) < limit {
+			lines = append(lines, "")
+		}
+		if len(lines) > limit {
+			lines = lines[:limit]
+		}
 	}
 	return th.PanelBox("Navigation", lines, width)
 }

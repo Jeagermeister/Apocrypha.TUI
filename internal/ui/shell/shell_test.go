@@ -503,10 +503,14 @@ func TestShellSidebarShapeC(t *testing.T) {
 		t.Fatalf("content not inset beside the rail:\n%s", plain)
 	}
 	frameRows(t, out, 118, 30)
-	for i, l := range strings.Split(out, "\n") {
+	lines := strings.Split(out, "\n")
+	for i, l := range lines {
 		if got := lipgloss.Width(ansi.Strip(l)); got != 118 {
 			t.Fatalf("row %d width = %d, want 118", i, got)
 		}
+	}
+	if !strings.Contains(ansi.Strip(lines[27]), "╚") {
+		t.Fatalf("rail did not reach the bottom of the body:\n%s", ansi.Strip(lines[27]))
 	}
 
 	s.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
