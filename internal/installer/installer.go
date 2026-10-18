@@ -79,6 +79,7 @@ func Install(ctx context.Context, store *loadout.Store, loadoutID int64, item li
 
 // runChain executes the candidate list inside the caller's revision.
 func runChain(ctx context.Context, jtx *journal.Tx, loadoutID int64, item library.Item, root *library.TreeNode, chain []Installer) (ChainResult, error) {
+	var lastReason string
 	for idx, inst := range chain {
 		if !inst.Supports(item, root) {
 			continue
@@ -99,6 +100,7 @@ func runChain(ctx context.Context, jtx *journal.Tx, loadoutID int64, item librar
 			return ChainResult{}, rollbackSavepoint(ctx, jtx, sp, execErr)
 		}
 		if !res.Supported {
+			lastReason = res.Reason
 			if err := rollbackOnly(ctx, jtx, sp); err != nil {
 				return ChainResult{}, err
 			}
@@ -109,6 +111,9 @@ func runChain(ctx context.Context, jtx *journal.Tx, loadoutID int64, item librar
 		}
 		res.GroupID = group.ID
 		return ChainResult{Installer: inst.Name(), Result: res}, nil
+	}
+	if lastReason != "" {
+		return ChainResult{}, fmt.Errorf("installer: no installer supports %q: %s", item.Name, lastReason)
 	}
 	return ChainResult{}, fmt.Errorf("installer: no installer supports %q", item.Name)
 }
@@ -178,7 +183,13 @@ func (g *Generic) Execute(ctx context.Context, jtx *journal.Tx, item library.Ite
 		}
 		return Success(group.ID), nil
 	}
-	return NotSupported("found no matching targets"), nil
+	reason := "found no matching targets"
+	if len(g.Targets) > 0 {
+		t := g.Targets[0]
+		reason = fmt.Sprintf("found no matching targets (wanted %s under %s)",
+			strings.Join(t.KnownValidFileExtensions, "/"), t.Destination)
+	}
+	return NotSupported(reason), nil
 }
 
 // findMatch is TryInstallForTarget + TryGetMatch: BFS over the tree looking

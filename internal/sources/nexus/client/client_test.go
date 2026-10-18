@@ -118,6 +118,45 @@ func TestDownloadLinkLanes(t *testing.T) {
 	}
 }
 
+func TestIdentityUsesOAuthUserinfo(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "apocrypha.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/oauth/userinfo" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer oauth-token" {
+			t.Errorf("Authorization = %q", got)
+		}
+		_ = json.NewEncoder(w).Encode(UserInfo{
+			Sub: "42", Name: "Jaeger", MembershipRoles: []string{"member", "premium"},
+		})
+	}))
+	defer srv.Close()
+	authStore := nexusauth.NewStore(d.SQL())
+	if err := authStore.Save(ctx, nexusauth.Token{
+		AccessToken: "oauth-token", RefreshToken: "refresh",
+		ExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mgr := nexusauth.NewManager(authStore, nexusauth.Config{APIURL: srv.URL})
+	c := New(srv.Client(), mgr, Config{APIURL: srv.URL, UsersURL: srv.URL})
+	who, err := c.Identity(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if who.UserID != 42 || who.Name != "Jaeger" || !who.Premium {
+		t.Fatalf("identity = %+v", who)
+	}
+}
+
 func TestPremiumDenialRoutesToNXM(t *testing.T) {
 	c, _ := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"premium only"}`, http.StatusForbidden)

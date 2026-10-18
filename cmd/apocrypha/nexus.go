@@ -167,14 +167,14 @@ func newNexusValidateCmd() *cobra.Command {
 		Short: "Check the Nexus session/API key and show the account tier",
 		Args:  cobra.NoArgs,
 		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, _ []string) error {
-			resp, err := svc.NexusAPI.Validate(ctx)
+			who, err := svc.NexusAPI.Identity(ctx)
 			if err != nil {
 				return err
 			}
 			info := nexusValidate{
-				Name: resp.Data.Name, UserID: resp.Data.UserID,
-				Premium: resp.Data.IsPremium, Supporter: resp.Data.IsSupporter,
-				HourlyLimit: resp.Metadata.HourlyLimit, HourlyLeft: resp.Metadata.HourlyRemaining,
+				Name: who.Name, UserID: who.UserID,
+				Premium: who.Premium, Supporter: who.Supporter,
+				HourlyLimit: who.Metadata.HourlyLimit, HourlyLeft: who.Metadata.HourlyRemaining,
 			}
 			if jsonOutput {
 				return renderJSON(out, info)
@@ -186,10 +186,10 @@ func newNexusValidateCmd() *cobra.Command {
 				tier = "supporter"
 			}
 			fmt.Fprintf(out, "✓ %s (user %d, %s)\n", info.Name, info.UserID, tier)
-			if resp.Metadata.Seen {
+			if who.Metadata.Seen && (who.Metadata.HourlyLimit > 0 || who.Metadata.DailyLimit > 0) {
 				fmt.Fprintf(out, "  API budget: hourly %d/%d · daily %d/%d\n",
-					resp.Metadata.HourlyRemaining, resp.Metadata.HourlyLimit,
-					resp.Metadata.DailyRemaining, resp.Metadata.DailyLimit)
+					who.Metadata.HourlyRemaining, who.Metadata.HourlyLimit,
+					who.Metadata.DailyRemaining, who.Metadata.DailyLimit)
 			}
 			return nil
 		}),

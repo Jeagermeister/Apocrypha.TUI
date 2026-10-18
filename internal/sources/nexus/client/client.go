@@ -80,6 +80,52 @@ func (c *Client) Validate(ctx context.Context) (Response[ValidateInfo], error) {
 	return Response[ValidateInfo]{Data: out, Metadata: meta, StatusCode: status}, err
 }
 
+// Identity is the token-free account summary used by `nexus validate`.
+type Identity struct {
+	UserID    uint64
+	Name      string
+	Premium   bool
+	Supporter bool
+	Metadata  Metadata
+}
+
+// Identity validates whichever auth mode is active: an API key uses
+// /users/validate.json (the OAuth bearer is not accepted there); OAuth uses
+// /oauth/userinfo and maps membership_roles.
+func (c *Client) Identity(ctx context.Context) (Identity, error) {
+	if c.Auth == nil {
+		return Identity{}, errors.New("nexus: no auth manager")
+	}
+	if key, err := c.Auth.APIKey(ctx); err != nil {
+		return Identity{}, err
+	} else if strings.TrimSpace(key) != "" {
+		resp, err := c.Validate(ctx)
+		if err != nil {
+			return Identity{}, err
+		}
+		return Identity{
+			UserID: resp.Data.UserID, Name: resp.Data.Name,
+			Premium: resp.Data.IsPremium, Supporter: resp.Data.IsSupporter,
+			Metadata: resp.Metadata,
+		}, nil
+	}
+	resp, err := c.UserInfo(ctx)
+	if err != nil {
+		return Identity{}, err
+	}
+	out := Identity{Name: resp.Data.Name, Metadata: resp.Metadata}
+	out.UserID, _ = strconv.ParseUint(resp.Data.Sub, 10, 64)
+	for _, role := range resp.Data.MembershipRoles {
+		switch strings.ToLower(role) {
+		case "premium", "lifetimepremium":
+			out.Premium = true
+		case "supporter":
+			out.Supporter = true
+		}
+	}
+	return out, nil
+}
+
 // UserInfo calls the OAuth userinfo endpoint.
 func (c *Client) UserInfo(ctx context.Context) (Response[UserInfo], error) {
 	var out UserInfo

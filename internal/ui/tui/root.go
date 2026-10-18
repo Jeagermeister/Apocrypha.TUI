@@ -158,13 +158,14 @@ type Root struct {
 	jobLast   map[string]jobs.Event
 	jobMeta   map[string]jobMeta
 
-	protocol        <-chan []string
-	initialProtocol []string
-	authExpired     <-chan struct{}
-	loginFlow       nexusauth.Flow
-	downloads       *download.Manager
-	pendingNXMMod   *nexusprotocol.URL
-	downloadDone    int
+	protocol         <-chan []string
+	initialProtocol  []string
+	authExpired      <-chan struct{}
+	loginFlow        nexusauth.Flow
+	downloads        *download.Manager
+	pendingNXMMod    *nexusprotocol.URL
+	downloadDone     int
+	downloadNotified map[string]bool
 }
 
 // New builds the root with Home as the initial screen.
@@ -175,14 +176,15 @@ func New(snap screens.Snapshot, opts Options) *Root {
 	}
 	r := &Root{
 		snap: &snap, actions: opts.Actions, ctx: ctx,
-		jobs:            jobs.New(),
-		jobEvents:       make(chan jobs.Event, 64),
-		jobLast:         make(map[string]jobs.Event),
-		jobMeta:         make(map[string]jobMeta),
-		protocol:        opts.Protocol,
-		initialProtocol: opts.InitialProtocol,
-		authExpired:     opts.AuthExpired,
-		downloads:       opts.Downloads,
+		jobs:             jobs.New(),
+		jobEvents:        make(chan jobs.Event, 64),
+		jobLast:          make(map[string]jobs.Event),
+		jobMeta:          make(map[string]jobMeta),
+		protocol:         opts.Protocol,
+		initialProtocol:  opts.InitialProtocol,
+		authExpired:      opts.AuthExpired,
+		downloads:        opts.Downloads,
+		downloadNotified: map[string]bool{},
 	}
 	r.shell = shell.New(home.New(r.snap), shell.ShellOptions{
 		Build:       opts.Build,
@@ -313,6 +315,18 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for _, d := range r.snap.Downloads {
 				if d.Status == "completed" {
 					done++
+					if !r.downloadNotified[d.ID] {
+						r.downloadNotified[d.ID] = true
+						r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelSuccess,
+							Text: "✓ Downloaded " + d.Name + " — install it from the Library"})
+					}
+				} else if d.Status == "failed" && !r.downloadNotified[d.ID] {
+					r.downloadNotified[d.ID] = true
+					msg := "! download failed: " + d.Name
+					if d.Error != "" {
+						msg += " — " + d.Error
+					}
+					r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelError, Text: msg})
 				}
 			}
 			if done > r.downloadDone {
