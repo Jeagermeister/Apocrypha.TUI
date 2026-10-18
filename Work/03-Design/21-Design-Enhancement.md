@@ -25,6 +25,12 @@
 - Keep the terminal-first constraints: 80×24 minimum, frame contract, no
   color-only information, `NO_COLOR`/16-color fallback, Unicode + ASCII border
   options.
+- **Multiple palettes stay first-class.** Direction B is the default `mod
+  console` palette, not a hard-coded look: `dark`, `dracula`, `nord`, `tokyo
+  night`, `monokai`, and `light` remain selectable via `palette` in
+  `config.toml`; `WithPalette`/`WithDensity`/`WithBorderStyle`/`WithShape` and
+  `Shell.SetTheme` provide the runtime seam. Theme-aware screens re-render on a
+  live switch.
 
 ## Audit of the current UI
 
@@ -96,12 +102,16 @@
   `border_style`, `layout_shape` with validation and canonicalization. The TUI
   resolves the look from config. Tests cover parsing, tokens, casing, panel
   geometry, and config validation.
-- [~] **2.8.2 Shell chrome + panel frame**; content borders/headers; status/cmd bar
-  polish. **Content panel landed 2026-10-18:** normal screens render into an
-  inset, double-line `PanelBox`; dialogs/overlays remain full-surface modals.
-  Remaining here: top-bar/header hierarchy and status/cmd bar styling.
-- **2.8.3 Screen templates** — Home dashboard, table/list, list+detail, wizard;
-  migrate Games/Game/Mods/Library/Downloads/login/dialogs.
+- [x] **2.8.2 Shell chrome + panel frame**; content borders/headers; status/cmd bar
+  polish. **DONE 2026-10-18:** normal screens render into an inset, double-line
+  `PanelBox`; dialogs/overlays remain full-surface modals. The top bar uses the
+  `Apocrypha // <section>` motif, the header rule follows the border language,
+  and success/warn/error toasts use their semantic colors.
+- [~] **2.8.3 Screen templates** — Home dashboard, table/list, list+detail, wizard;
+  migrate Games/Game/Mods/Library/Downloads/login/dialogs. **Home dashboard
+  landed 2026-10-18:** Direction B-style `OPERATIONS` section, side-by-side
+  managed-games/library cards, `JUMP BACK IN`, and a theme-aware screen hook.
+  Remaining: Games/Game/Mods/Library/Downloads/login/dialogs.
 - **2.8.4 Shape-C sidebar** and responsive rules.
 - **2.8.5 Accessibility/fallback + golden frames + docs**.
 

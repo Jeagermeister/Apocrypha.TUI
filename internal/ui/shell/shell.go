@@ -40,10 +40,11 @@ type Shell struct {
 	overlay OverlayHost
 	dialog  *Dialog
 
-	status   []Segment
-	toast    string
-	log      []Event
-	commands []Command
+	status     []Segment
+	toast      string
+	toastLevel Level
+	log        []Event
+	commands   []Command
 
 	dialogResult *Result
 	lastCommand  string
@@ -90,6 +91,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		width:       80,
 		height:      24,
 	}
+	applyScreenTheme(root, th)
 	// The global command surface is always reachable from the palette
 	// (D-UI-11); screens add their own entries as they land.
 	for _, c := range []Command{
@@ -113,12 +115,44 @@ func New(root Screen, opts ShellOptions) *Shell {
 // Bus returns the shell's event bus (screens publish through it).
 func (s *Shell) Bus() *Bus { return s.bus }
 
+// SetTheme swaps the resolved look at runtime (settings/theme cycling). Screens
+// that opt into the theme-aware hook are refreshed in place; the next frame
+// uses the new palette/border language immediately.
+func (s *Shell) SetTheme(th *theme.Theme) {
+	if th == nil {
+		return
+	}
+	s.theme = th
+	for _, scr := range s.stack.screens {
+		applyScreenTheme(scr, th)
+	}
+}
+
 // Push activates a screen on top of the stack.
-func (s *Shell) Push(scr Screen) { s.stack.Push(scr) }
+func (s *Shell) Push(scr Screen) {
+	applyScreenTheme(scr, s.theme)
+	s.stack.Push(scr)
+}
 
 // ReplaceRoot resets navigation to a single root screen (e.g. Games after an
 // unmanage — doc 18: "navigation resets to the Games root").
-func (s *Shell) ReplaceRoot(scr Screen) { s.stack.Replace(scr) }
+func (s *Shell) ReplaceRoot(scr Screen) {
+	applyScreenTheme(scr, s.theme)
+	s.stack.Replace(scr)
+}
+
+// themeAware is the optional screen hook for design-system rendering. Keeping
+// it optional means existing screens and tests continue to work unchanged while
+// migrated screens receive the active theme (including live palette switches).
+type themeAware interface {
+	SetTheme(*theme.Theme)
+}
+
+func applyScreenTheme(scr Screen, th *theme.Theme) {
+	if t, ok := scr.(themeAware); ok {
+		t.SetTheme(th)
+	}
+}
 
 // Stack exposes the screen stack (read-only use).
 func (s *Shell) Stack() *Stack { return s.stack }
@@ -315,6 +349,7 @@ func (s *Shell) onEvent(e Event) {
 		return // log-only events never replace the toast
 	}
 	s.toast = toastText(e.Level, e.Text)
+	s.toastLevel = e.Level
 }
 
 // toastText gives every toast exactly one severity icon (doc 16:163) and
@@ -351,7 +386,7 @@ func (s *Shell) Frame() string {
 
 	lines := []string{s.topBar(w)}
 	if t.RuleLines > 0 {
-		lines = append(lines, t.Rule.Render(clip(strings.Repeat("─", w), w)))
+		lines = append(lines, t.RuleLine(w))
 	}
 	lines = append(lines, strings.Split(body, "\n")...)
 	statusRow := len(lines)
@@ -394,7 +429,8 @@ func (s *Shell) bodyRegion(w, h int) string {
 }
 
 func (s *Shell) topBar(w int) string {
-	left := s.theme.AppTitle.Render("Apocrypha") + "   " + s.breadcrumbStyled()
+	left := s.theme.AppTitle.Render("Apocrypha") + " " +
+		s.theme.DimStyle.Render("//") + " " + s.breadcrumbStyled()
 	right := s.theme.HeaderMeta.Render(s.stack.Top().Summary())
 	return padBetween(left, right, w)
 }
@@ -427,7 +463,16 @@ func (s *Shell) cmdLine(w int) string {
 func (s *Shell) statusSegments() []Segment {
 	var segs []Segment
 	if s.toast != "" {
-		segs = append(segs, Segment{Prio: PrioToast, Text: s.toast})
+		text := s.toast
+		switch s.toastLevel {
+		case LevelSuccess:
+			text = s.theme.OKStyle.Render(text)
+		case LevelWarn:
+			text = s.theme.WarnStyle.Render(text)
+		case LevelError:
+			text = s.theme.ErrStyle.Render(text)
+		}
+		segs = append(segs, Segment{Prio: PrioToast, Text: text})
 	}
 	if s.jobCount != nil {
 		if n := s.jobCount(); n > 0 {

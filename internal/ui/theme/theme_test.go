@@ -149,6 +149,67 @@ func TestModConsoleLook(t *testing.T) {
 	}
 }
 
+// TestEveryPaletteBuilds — all bundled themes must resolve complete token sets
+// with every border language. This is the multi-theme guard: adding a palette
+// or a border variant cannot silently leave a role unset.
+func TestEveryPaletteBuilds(t *testing.T) {
+	for _, p := range Palettes() {
+		if got, ok := ParsePalette(p.String()); !ok || got != p {
+			t.Fatalf("palette round trip %v -> %v,%v", p, got, ok)
+		}
+		for _, bs := range BorderStyles() {
+			th := NewLook(p, Standard, bs, ShapeB)
+			if th.Palette != p || th.BorderStyle != bs {
+				t.Fatalf("%v/%v resolved %v/%v", p, bs, th.Palette, th.BorderStyle)
+			}
+			for name, c := range map[string]interface{}{
+				"accent": th.Accent, "ok": th.OK, "warn": th.Warn, "err": th.Err,
+				"heading": th.Heading, "border": th.Border,
+			} {
+				if c == nil {
+					t.Fatalf("%v: %s token is nil", p, name)
+				}
+			}
+			if th.HeadingStyle.GetForeground() == nil || th.BodyStyle.GetForeground() == nil {
+				t.Fatalf("%v/%v: type styles missing foreground", p, bs)
+			}
+			if !p.FullBleed() {
+				continue
+			}
+			if th.SelectedStyle.GetBackground() == nil {
+				t.Fatalf("%v: full palette has no selection background", p)
+			}
+			if bs != BorderNone && th.PanelStyle.GetBorderStyle().Top == "" {
+				t.Fatalf("%v/%v: panel border missing", p, bs)
+			}
+		}
+	}
+}
+
+func TestWithLookPreservesOtherAxes(t *testing.T) {
+	base := NewLook(ModConsole, Heavy, BorderASCII, ShapeC)
+	alt := base.WithPalette(Dracula)
+	if alt.Palette != Dracula || alt.Density != Heavy || alt.BorderStyle != BorderASCII || alt.Shape != ShapeC {
+		t.Fatalf("WithPalette changed another axis: %+v", alt)
+	}
+	if got := alt.WithDensity(Compact); got.Palette != Dracula || got.Density != Compact || got.Shape != ShapeC {
+		t.Fatalf("WithDensity changed another axis: %+v", got)
+	}
+	if got := alt.WithBorderStyle(BorderRounded); got.BorderStyle != BorderRounded || got.Palette != Dracula {
+		t.Fatalf("WithBorderStyle changed another axis: %+v", got)
+	}
+	if got := alt.WithShape(ShapeA); got.Shape != ShapeA || got.Density != Heavy {
+		t.Fatalf("WithShape changed another axis: %+v", got)
+	}
+	if got := alt.WithLook(TokyoNight, Compact, BorderHeavy, ShapeB); got.Palette != TokyoNight ||
+		got.Density != Compact || got.BorderStyle != BorderHeavy || got.Shape != ShapeB {
+		t.Fatalf("WithLook = %+v", got)
+	}
+	if got := PalettesByName(); len(got) != len(Palettes()) || got[1] != "mod console" {
+		t.Fatalf("PalettesByName = %v", got)
+	}
+}
+
 func TestPanelBoxBorderLanguages(t *testing.T) {
 	for _, bs := range BorderStyles() {
 		th := NewLook(ModConsole, Standard, bs, ShapeB)

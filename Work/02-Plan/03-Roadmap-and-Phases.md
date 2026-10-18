@@ -44,7 +44,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 | 2.5 | Library screen v1 (local files): add-from-path → ingest → pattern-match install (`domain/library` installer chain + Generic module) → appears in loadout | Install a zip mod from disk end-to-end |
 | 2.6 | Single-instance flock + unix-socket skeleton (no handlers yet) | Second instance exits cleanly with message |
 | 2.7 | v0.1.0 tag (GoReleaser: tar.gz; AppImage recipe drafted) | Installable artifact from CI |
-| 2.8 | **Complete design enhancement (v2)**: tokenized color/type/border system, casing policy, panel/border language, Home dashboard, list+detail, wizard, shape-C sidebar | Owner-approved mockups; every screen uses the shared design system; 80/118/140 goldens + fallbacks green. **In progress 2026-10-18:** Direction B (Mod Console) selected; 2.8.1 tokens/settings and the content panel are live. |
+| 2.8 | **Complete design enhancement (v2)**: tokenized color/type/border system, casing policy, panel/border language, Home dashboard, list+detail, wizard, shape-C sidebar | Owner-approved mockups; every screen uses the shared design system; 80/118/140 goldens + fallbacks green. **In progress 2026-10-18:** Direction B (Mod Console) selected as the default; 2.8.1 tokens/settings, 2.8.2 shell chrome, and the theme-aware Home dashboard are live. All seven palettes remain selectable. |
 
 **Gate G2 (demo):** manage Steam game → loadout → install local mod → apply → launch → toggle → re-apply, all keyboard-driven.
 

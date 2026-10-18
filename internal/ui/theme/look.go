@@ -109,6 +109,43 @@ func DefaultPalette() PaletteID { return ModConsole }
 // DefaultDensity is the standard row pitch.
 func DefaultDensity() Density { return Standard }
 
+// WithPalette returns the same look in another palette. It is the runtime/
+// settings seam for switching themes without changing density, border, or
+// layout shape.
+func (t *Theme) WithPalette(p PaletteID) *Theme {
+	return NewLook(p, t.Density, t.BorderStyle, t.Shape)
+}
+
+// WithDensity returns the same look at another row pitch.
+func (t *Theme) WithDensity(d Density) *Theme {
+	return NewLook(t.Palette, d, t.BorderStyle, t.Shape)
+}
+
+// WithBorderStyle returns the same look with another border language.
+func (t *Theme) WithBorderStyle(bs BorderStyle) *Theme {
+	return NewLook(t.Palette, t.Density, bs, t.Shape)
+}
+
+// WithShape returns the same look with another responsive layout shape.
+func (t *Theme) WithShape(shape LayoutShape) *Theme {
+	return NewLook(t.Palette, t.Density, t.BorderStyle, shape)
+}
+
+// WithLook returns the same palette in a complete alternate look.
+func (t *Theme) WithLook(p PaletteID, d Density, bs BorderStyle, shape LayoutShape) *Theme {
+	return NewLook(p, d, bs, shape)
+}
+
+// PalettesByName returns the canonical names for settings/help output.
+func PalettesByName() []string {
+	ps := Palettes()
+	names := make([]string, len(ps))
+	for i, p := range ps {
+		names[i] = p.String()
+	}
+	return names
+}
+
 // selectionStyle resolves the selection token. The terminal-background palette
 // has no surface colors, so it falls back to reverse video; full palettes use
 // an explicit selected background/foreground.

@@ -9,9 +9,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
 
 func assertFrame(t *testing.T, body string, w, h int) []string {
@@ -42,6 +44,27 @@ func TestHomeBody(t *testing.T) {
 	}
 	if s.Title() != "Home" || !strings.Contains(s.Summary(), "1") {
 		t.Fatalf("title/summary = %q / %q", s.Title(), s.Summary())
+	}
+}
+
+// TestHomeDashboardSwitchesTheme — the Direction B dashboard is theme-agnostic:
+// the same cards/rows render under Mod Console, Dracula, Nord, and Light.
+func TestHomeDashboardSwitchesTheme(t *testing.T) {
+	snap := screens.Snapshot{
+		Managed: []screens.ManagedGame{{Name: "No Man's Sky", Loadouts: 1, Active: "Loadout A"}},
+		Library: []screens.LibraryItemSummary{{Name: "Better Rewards", InstalledIn: 1}},
+	}
+	for _, p := range theme.Palettes() {
+		s := New(&snap)
+		s.SetTheme(theme.NewLook(p, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+		body := s.Body(114, 24)
+		assertFrame(t, body, 114, 24)
+		plain := ansi.Strip(body)
+		for _, want := range []string{"OPERATIONS", "MANAGED GAMES", "LIBRARY", "No Man's Sky", "JUMP BACK IN"} {
+			if !strings.Contains(plain, want) {
+				t.Fatalf("%v: dashboard missing %q", p, want)
+			}
+		}
 	}
 }
 

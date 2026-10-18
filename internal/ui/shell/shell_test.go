@@ -21,6 +21,7 @@ type fakeScreen struct {
 	title, summary string
 	hints          []Hint
 	lastKey        string
+	theme          *theme.Theme
 }
 
 func (f *fakeScreen) Update(msg tea.Msg) (Screen, tea.Cmd) {
@@ -32,9 +33,10 @@ func (f *fakeScreen) Update(msg tea.Msg) (Screen, tea.Cmd) {
 func (f *fakeScreen) Body(w, h int) string {
 	return padFrame([]string{fmt.Sprintf("screen %s %dx%d", f.title, w, h)}, w, h)
 }
-func (f *fakeScreen) Title() string   { return f.title }
-func (f *fakeScreen) Summary() string { return f.summary }
-func (f *fakeScreen) Hints() []Hint   { return f.hints }
+func (f *fakeScreen) Title() string           { return f.title }
+func (f *fakeScreen) Summary() string         { return f.summary }
+func (f *fakeScreen) Hints() []Hint           { return f.hints }
+func (f *fakeScreen) SetTheme(t *theme.Theme) { f.theme = t }
 
 // ---------- key helpers ----------
 
@@ -440,6 +442,31 @@ func TestShellContentPanel(t *testing.T) {
 			t.Fatalf("row %d width = %d, want 118", i, got)
 		}
 	}
+}
+
+// TestShellSetTheme — switching palettes at runtime repaints the chrome and
+// refreshes theme-aware screens without a resize/restart.
+func TestShellSetTheme(t *testing.T) {
+	root := &fakeScreen{title: "Home", summary: "sum", hints: []Hint{{"enter", "open"}}}
+	s := New(root, ShellOptions{Theme: theme.NewLook(theme.Dark, theme.Standard, theme.BorderHeavy, theme.ShapeB)})
+	s.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if root.theme == nil || root.theme.Palette != theme.Dark {
+		t.Fatalf("root did not receive the initial theme: %+v", root.theme)
+	}
+	next := theme.NewLook(theme.ModConsole, theme.Compact, theme.BorderASCII, theme.ShapeB)
+	s.SetTheme(next)
+	if root.theme != next {
+		t.Fatalf("root theme not refreshed: %p != %p", root.theme, next)
+	}
+	out := s.Frame()
+	if !strings.Contains(out, "\x1b[48;2;18;12;26") {
+		t.Fatal("frame did not switch to the mod console canvas")
+	}
+	plain := ansi.Strip(out)
+	if !strings.Contains(plain, "+") || !strings.Contains(plain, "-") {
+		t.Fatalf("ascii border language not applied:\n%s", plain)
+	}
+	frameRows(t, out, 80, 24)
 }
 
 // TestShellCompactDensityFrame — compact omits the rule row but keeps the frame.
