@@ -31,6 +31,12 @@ type Options struct {
 	CheckUpdate func() (string, error)
 	Actions     Actions
 	Context     context.Context
+	// Protocol carries links handed to the running instance (nxm://,
+	// ror2mm://) through the single-instance socket. nil in headless dumps.
+	Protocol <-chan []string
+	// InitialProtocol are args this process was started with (became the
+	// instance itself); delivered once after Init.
+	InitialProtocol []string
 }
 
 // actionResultMsg is the async completion of an Actions call.
@@ -53,6 +59,9 @@ type snapshotMsg struct{ snap screens.Snapshot }
 
 // jobEventMsg is one background-job event delivered to the event loop.
 type jobEventMsg jobs.Event
+
+// protocolMsg is a protocol link handed over by the single-instance socket.
+type protocolMsg struct{ args []string }
 
 // jobMeta is the UI-side metadata that does not belong in the job package.
 type jobMeta struct {
@@ -101,6 +110,9 @@ type Root struct {
 	jobEvents chan jobs.Event
 	jobLast   map[string]jobs.Event
 	jobMeta   map[string]jobMeta
+
+	protocol        <-chan []string
+	initialProtocol []string
 }
 
 // New builds the root with Home as the initial screen.
@@ -111,10 +123,12 @@ func New(snap screens.Snapshot, opts Options) *Root {
 	}
 	r := &Root{
 		snap: &snap, actions: opts.Actions, ctx: ctx,
-		jobs:      jobs.New(),
-		jobEvents: make(chan jobs.Event, 64),
-		jobLast:   make(map[string]jobs.Event),
-		jobMeta:   make(map[string]jobMeta),
+		jobs:            jobs.New(),
+		jobEvents:       make(chan jobs.Event, 64),
+		jobLast:         make(map[string]jobs.Event),
+		jobMeta:         make(map[string]jobMeta),
+		protocol:        opts.Protocol,
+		initialProtocol: opts.InitialProtocol,
 	}
 	r.shell = shell.New(home.New(r.snap), shell.ShellOptions{
 		Build:       opts.Build,
@@ -128,7 +142,9 @@ func New(snap screens.Snapshot, opts Options) *Root {
 }
 
 // Init implements tea.Model.
-func (r *Root) Init() tea.Cmd { return tea.Batch(r.shell.Init(), r.waitForJobEvent()) }
+func (r *Root) Init() tea.Cmd {
+	return tea.Batch(r.shell.Init(), r.waitForJobEvent(), r.waitForProtocol(), r.initialProtocolCmd())
+}
 
 // Update implements tea.Model: root intents and action results first, then the
 // shell, then the dialog result the shell just produced.
@@ -267,6 +283,14 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			delete(r.jobMeta, ev.JobID)
 		}
 		return r, r.waitForJobEvent()
+	case protocolMsg:
+		if len(m.args) > 0 {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "protocol", Level: shell.LevelInfo,
+				Text: "link received: " + strings.Join(m.args, " ") + " (NXM handling lands in Phase 3)",
+			})
+		}
+		return r, r.waitForProtocol()
 	}
 
 	model, cmd := r.shell.Update(msg)
@@ -357,6 +381,31 @@ func (r *Root) waitForJobEvent() tea.Cmd {
 		select {
 		case ev := <-r.jobEvents:
 			return jobEventMsg(ev)
+		case <-r.ctx.Done():
+			return nil
+		}
+	}
+}
+
+// initialProtocolCmd delivers the args this process started with, once.
+func (r *Root) initialProtocolCmd() tea.Cmd {
+	if len(r.initialProtocol) == 0 {
+		return nil
+	}
+	args := append([]string(nil), r.initialProtocol...)
+	return func() tea.Msg { return protocolMsg{args: args} }
+}
+
+// waitForProtocol waits for the next link handed over by the single-instance
+// socket. Quitting cancels r.ctx (the instance channel is never closed).
+func (r *Root) waitForProtocol() tea.Cmd {
+	if r.protocol == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		select {
+		case args := <-r.protocol:
+			return protocolMsg{args: args}
 		case <-r.ctx.Done():
 			return nil
 		}

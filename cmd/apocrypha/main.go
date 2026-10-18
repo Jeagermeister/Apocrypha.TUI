@@ -8,12 +8,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/instance"
 )
 
 // Stamped at build time via -ldflags (see the Makefile's LDFLAGS).
@@ -43,7 +46,11 @@ func newRootCmd() *cobra.Command {
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
-		RunE:          runRoot,
+		// Protocol links are positional args to the root, not subcommands
+		// (without this Cobra rejects `apocrypha nxm://…` as an unknown
+		// command before RunE ever sees it — D28).
+		Args: cobra.ArbitraryArgs,
+		RunE: runRoot,
 	}
 	root.AddCommand(newStatusCmd())
 	root.AddCommand(newGameCmd())
@@ -63,23 +70,57 @@ func newRootCmd() *cobra.Command {
 var jsonOutput bool
 
 func runRoot(cmd *cobra.Command, args []string) error {
-	if len(args) > 0 {
-		// Protocol-link handoff (nxm://, ror2mm://) is wired in Phase 3 via the
-		// single-instance socket (spec: Analysis 05 §6, Plan 02 §5).
-		return fmt.Errorf("protocol links are not handled yet (Phase 3): %s", args[0])
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	// No args on a terminal → the interactive shell (D16). Scripts/CI (no TTY)
-	// get the banner so the no-args form stays script-safe. The dump env is the
-	// headless frame-capture escape hatch.
-	if tuiAvailable() || os.Getenv("APOCRYPHA_TUI_DUMP") != "" {
-		ctx := cmd.Context()
-		if ctx == nil {
-			ctx = context.Background()
+	for _, a := range args {
+		if !isProtocolLink(a) {
+			return fmt.Errorf("unrecognized argument %q (expected nxm:// or ror2mm://)", a)
 		}
-		return runTUI(ctx)
 	}
+
+	// Headless frame capture must work beside a running TUI (docs/CI), so the
+	// dump path deliberately bypasses the singleton.
+	if os.Getenv("APOCRYPHA_TUI_DUMP") != "" {
+		return runTUI(ctx, nil, args)
+	}
+
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "apocrypha %s — no TTY; the interactive TUI needs a terminal.\n", version)
-	fmt.Fprintln(out, "Use `apocrypha --help` for commands, or `apocrypha status` to verify the datastore.")
-	return nil
+	interactive := tuiAvailable()
+	if !interactive && len(args) == 0 {
+		fmt.Fprintf(out, "apocrypha %s — no TTY; the interactive TUI needs a terminal.\n", version)
+		fmt.Fprintln(out, "Use `apocrypha --help` for commands, or `apocrypha status` to verify the datastore.")
+		return nil
+	}
+
+	opts := instance.DefaultOptions()
+	inst, err := instance.Acquire(opts)
+	if errors.Is(err, instance.ErrAlreadyRunning) {
+		if len(args) > 0 {
+			if ferr := instance.Forward(opts, args); ferr != nil {
+				return fmt.Errorf("hand off to the running instance: %w", ferr)
+			}
+			fmt.Fprintln(out, "handed off to the running Apocrypha instance")
+			return nil
+		}
+		fmt.Fprintln(out, "Apocrypha is already running.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = inst.Close() }()
+
+	if !interactive {
+		// We acquired the lock but cannot show a TUI in this process (the
+		// browser handoff with no running instance). Release via defer and
+		// explain; Phase 3's registration may launch a terminal instead.
+		return fmt.Errorf("no running Apocrypha instance to handle %s — start the TUI first", args[0])
+	}
+	return runTUI(ctx, inst, args)
+}
+
+func isProtocolLink(s string) bool {
+	return strings.HasPrefix(s, "nxm://") || strings.HasPrefix(s, "ror2mm://")
 }

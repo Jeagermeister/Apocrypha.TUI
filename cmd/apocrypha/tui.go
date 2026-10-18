@@ -14,6 +14,7 @@ import (
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/instance"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/tui"
 )
@@ -23,7 +24,9 @@ import (
 func tuiAvailable() bool { return isatty.IsTerminal(os.Stdout.Fd()) }
 
 // runTUI opens the datastore, loads the read-only snapshot, and runs the shell.
-func runTUI(ctx context.Context) error {
+// inst is nil for headless dumps; otherwise it is the acquired single instance
+// whose socket feeds protocol links into the root.
+func runTUI(ctx context.Context, inst *instance.Instance, initial []string) error {
 	a, err := app.Open(ctx)
 	if err != nil {
 		return err
@@ -56,6 +59,10 @@ func runTUI(ctx context.Context) error {
 			}
 			return res.Summary(), nil
 		},
+	}
+	if inst != nil {
+		opts.Protocol = inst.Messages()
+		opts.InitialProtocol = initial
 	}
 
 	// APOCRYPHA_TUI_DUMP renders one frame headlessly (docs/CI): no TTY needed.
