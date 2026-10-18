@@ -111,6 +111,23 @@ func (s *Shell) DialogResult() (Result, bool) {
 	return *s.dialogResult, true
 }
 
+// TakeDialogResult returns and clears the last closed dialog's result. The root
+// consumes it after the shell handled the key that closed the dialog.
+func (s *Shell) TakeDialogResult() (Result, bool) {
+	if s.dialogResult == nil {
+		return Result{}, false
+	}
+	r := *s.dialogResult
+	s.dialogResult = nil
+	return r, true
+}
+
+// DialogActive reports whether a dialog is open (tests/status).
+func (s *Shell) DialogActive() bool { return s.dialog != nil }
+
+// CurrentDialog returns the open dialog, or nil (tests).
+func (s *Shell) CurrentDialog() *Dialog { return s.dialog }
+
 // LastCommand returns the last palette command id that ran.
 func (s *Shell) LastCommand() string { return s.lastCommand }
 

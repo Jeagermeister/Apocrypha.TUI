@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Apocrypha.TUI contributors
 
 // Package game is the Game (loadouts) screen: the loadouts of one managed
-// installation (Analysis 03 doc 03). Read-only for now; create/clone/delete
-// land with the next 2.4 slice.
+// installation (Analysis 03 doc 03). It supports selection plus create (n),
+// clone (c), and delete (x) through the shell's dialog primitive.
 package game
 
 import (
@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
@@ -20,6 +21,9 @@ import (
 type Screen struct {
 	snap   *screens.Snapshot
 	instID int64
+	cursor int
+	off    int
+	vis    int
 }
 
 // New builds the Game screen for an installation.
@@ -27,8 +31,39 @@ func New(snap *screens.Snapshot, installationID int64) *Screen {
 	return &Screen{snap: snap, instID: installationID}
 }
 
-// Update has no screen-local keys yet (esc is the shell's back).
-func (s *Screen) Update(tea.Msg) (shell.Screen, tea.Cmd) { return s, nil }
+// Update handles selection and the loadout actions. Global chrome keys stay with
+// the shell.
+func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
+	key, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return s, nil
+	}
+	switch key.String() {
+	case "up", "k":
+		s.move(-1)
+	case "down", "j":
+		s.move(1)
+	case "pgup", "pageup":
+		s.move(-s.pageSize())
+	case "pgdn", "pgdown", "pagedown":
+		s.move(s.pageSize())
+	case "home", "g":
+		s.selectRow(0)
+	case "end", "G":
+		s.selectRow(len(s.list()) - 1)
+	case "n":
+		return s, func() tea.Msg { return screens.CreateLoadoutMsg{InstallationID: s.instID} }
+	case "c":
+		if lo, ok := s.selected(); ok {
+			return s, func() tea.Msg { return screens.CloneLoadoutMsg{LoadoutID: lo.ID} }
+		}
+	case "x":
+		if lo, ok := s.selected(); ok {
+			return s, func() tea.Msg { return screens.DeleteLoadoutMsg{LoadoutID: lo.ID, Name: lo.Name} }
+		}
+	}
+	return s, nil
+}
 
 // Title implements shell.Screen.
 func (s *Screen) Title() string {
@@ -48,7 +83,12 @@ func (s *Screen) Summary() string {
 
 // Hints implements shell.Screen.
 func (s *Screen) Hints() []shell.Hint {
-	return []shell.Hint{{Key: "esc", Action: "back"}}
+	return []shell.Hint{
+		{Key: "n", Action: "new"},
+		{Key: "c", Action: "clone"},
+		{Key: "x", Action: "delete"},
+		{Key: "esc", Action: "back"},
+	}
 }
 
 // Body implements shell.Screen.
@@ -59,18 +99,26 @@ func (s *Screen) Body(width, height int) string {
 		lines = append(lines, "  Installation not found (was it unmanaged?)")
 		return shell.PadFrame(lines, width, height)
 	}
-	if len(g.LoadoutList) == 0 {
-		lines = append(lines,
-			"  No loadouts yet.",
-			"",
-			"  Create one from the CLI for now:",
-			"    apocrypha loadout create "+g.Name,
-		)
+
+	s.vis = height - 6 // title, blank, header + blank, footer
+	if s.vis < 1 {
+		s.vis = 1
+	}
+	s.clamp()
+
+	list := g.LoadoutList
+	if len(list) == 0 {
+		lines = append(lines, "  No loadouts yet.", "", "  press n to create one", "", "  n new · esc back")
 		return shell.PadFrame(lines, width, height)
 	}
 
 	lines = append(lines, fmt.Sprintf("    %-5s %-26.26s %-6s %s", "SHORT", "NAME", "ACTIVE", "LAST APPLIED"))
-	for _, lo := range g.LoadoutList {
+	end := s.off + s.vis
+	if end > len(list) {
+		end = len(list)
+	}
+	for i := s.off; i < end; i++ {
+		lo := list[i]
 		active := ""
 		if lo.Active {
 			active = "✓"
@@ -79,9 +127,13 @@ func (s *Screen) Body(width, height int) string {
 		if !lo.LastApplied.IsZero() {
 			last = lo.LastApplied.Local().Format("2006-01-02 15:04")
 		}
-		lines = append(lines, fmt.Sprintf("    %-5s %-26.26s %-6s %s", lo.ShortName, lo.Name, active, last))
+		line := fmt.Sprintf("    %-5s %-26.26s %-6s %s", lo.ShortName, lo.Name, active, last)
+		if i == s.cursor {
+			line = lipgloss.NewStyle().Reverse(true).Render(line)
+		}
+		lines = append(lines, line)
 	}
-	lines = append(lines, "", "  create/clone/delete from the TUI lands next · esc back")
+	lines = append(lines, "", "  n new · c clone · x delete · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 
@@ -92,4 +144,68 @@ func (s *Screen) game() (screens.ManagedGame, bool) {
 		}
 	}
 	return screens.ManagedGame{}, false
+}
+
+func (s *Screen) list() []screens.LoadoutSummary {
+	g, ok := s.game()
+	if !ok {
+		return nil
+	}
+	return g.LoadoutList
+}
+
+func (s *Screen) selected() (screens.LoadoutSummary, bool) {
+	list := s.list()
+	if s.cursor < 0 || s.cursor >= len(list) {
+		return screens.LoadoutSummary{}, false
+	}
+	return list[s.cursor], true
+}
+
+func (s *Screen) pageSize() int {
+	if s.vis <= 1 {
+		return 1
+	}
+	return s.vis
+}
+
+func (s *Screen) move(delta int) {
+	if len(s.list()) == 0 {
+		return
+	}
+	s.selectRow(s.cursor + delta)
+}
+
+func (s *Screen) selectRow(i int) {
+	n := len(s.list())
+	if n == 0 {
+		s.cursor, s.off = 0, 0
+		return
+	}
+	if i < 0 {
+		i = 0
+	}
+	if i > n-1 {
+		i = n - 1
+	}
+	s.cursor = i
+	s.clamp()
+}
+
+func (s *Screen) clamp() {
+	if s.vis < 1 {
+		s.vis = 1
+	}
+	if s.cursor < s.off {
+		s.off = s.cursor
+	}
+	if s.cursor >= s.off+s.vis {
+		s.off = s.cursor - s.vis + 1
+	}
+	if max := len(s.list()) - s.vis; s.off > max {
+		s.off = max
+	}
+	if s.off < 0 {
+		s.off = 0
+	}
 }

@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Apocrypha.TUI contributors
 
 // Package tui wires the Bubble Tea root: the shell chrome, the screen router,
-// and the action intents. This is the only place that composes ui/shell with
-// concrete screens and the domain services.
+// the dialog flows, and the action intents. This is the only place that composes
+// ui/shell with concrete screens and the domain services.
 package tui
 
 import (
 	"context"
+	"fmt"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -18,14 +19,31 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 )
 
-// Options carries the build/update wiring the shell's About overlay needs and
-// the domain actions the screens request.
+// Options carries the build/update wiring the About overlay needs and the domain
+// actions the screens request.
 type Options struct {
 	Build       shell.BuildInfo
 	CheckUpdate func() (string, error)
 	Actions     Actions
 	Context     context.Context
 }
+
+// actionResultMsg is the async completion of an Actions call.
+type actionResultMsg struct {
+	text   string
+	level  shell.Level
+	reload bool
+}
+
+type pendingKind int
+
+const (
+	pendingNone pendingKind = iota
+	pendingCreateLoadout
+	pendingCloneLoadout
+	pendingDeleteLoadout
+	pendingUnmanage
+)
 
 // Root is the top-level tea.Model: it owns the shell, the shared snapshot, and
 // the action surface. Screens emit intent messages; the root executes them.
@@ -34,6 +52,9 @@ type Root struct {
 	snap    *screens.Snapshot
 	actions Actions
 	ctx     context.Context
+
+	pending   pendingKind
+	pendingID int64
 }
 
 // New builds the root with Home as the initial screen.
@@ -53,7 +74,8 @@ func New(snap screens.Snapshot, opts Options) *Root {
 // Init implements tea.Model.
 func (r *Root) Init() tea.Cmd { return r.shell.Init() }
 
-// Update implements tea.Model: root intents first, then the shell.
+// Update implements tea.Model: root intents and action results first, then the
+// shell, then the dialog result the shell just produced.
 func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case shell.NavigateMsg:
@@ -65,13 +87,52 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		r.shell.Push(game.New(r.snap, m.InstallationID))
 		return r, nil
 	case screens.ManageGameMsg:
-		r.manage(m.StoreID)
+		return r, r.runAction(func(ctx context.Context) (string, error) {
+			_, name, err := r.actions.Manage(ctx, m.StoreID)
+			if err != nil {
+				return "", err
+			}
+			return "✓ Managed " + name, nil
+		})
+	case screens.CreateLoadoutMsg:
+		r.pending, r.pendingID = pendingCreateLoadout, m.InstallationID
+		r.shell.OpenDialog(nameDialog("New loadout", "Create", "create"))
+		return r, nil
+	case screens.CloneLoadoutMsg:
+		r.pending, r.pendingID = pendingCloneLoadout, m.LoadoutID
+		r.shell.OpenDialog(nameDialog("Clone loadout", "Clone", "clone"))
+		return r, nil
+	case screens.DeleteLoadoutMsg:
+		r.pending, r.pendingID = pendingDeleteLoadout, m.LoadoutID
+		r.shell.OpenDialog(destructiveDialog(
+			"Delete loadout?",
+			[]string{fmt.Sprintf("Delete %q?", m.Name), "This cannot be undone."},
+			"Delete", "delete"))
+		return r, nil
+	case screens.UnmanageGameMsg:
+		r.pending, r.pendingID = pendingUnmanage, m.InstallationID
+		r.shell.OpenDialog(destructiveDialog(
+			"Unmanage "+m.Name+"?",
+			[]string{
+				"This removes its loadouts from management.",
+				"Game files on disk are NOT touched; library archives are kept.",
+			},
+			"Unmanage", "unmanage"))
+		return r, nil
+	case actionResultMsg:
+		if m.reload {
+			r.reload()
+		}
+		r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: m.level, Text: m.text})
 		return r, nil
 	}
 
 	model, cmd := r.shell.Update(msg)
 	if s, ok := model.(*shell.Shell); ok {
 		r.shell = s
+	}
+	if res, ok := r.shell.TakeDialogResult(); ok {
+		return r, r.onDialog(res)
 	}
 	return r, cmd
 }
@@ -82,22 +143,55 @@ func (r *Root) View() tea.View { return r.shell.View() }
 // Shell exposes the shell (tests).
 func (r *Root) Shell() *shell.Shell { return r.shell }
 
-// manage promotes a detected game and refreshes the snapshot.
-func (r *Root) manage(storeID string) {
+// runAction runs an Actions call off the UI goroutine and reports back.
+func (r *Root) runAction(fn func(context.Context) (string, error)) tea.Cmd {
 	if r.actions == nil {
-		return
+		return nil
 	}
-	_, name, err := r.actions.Manage(r.ctx, storeID)
-	if err != nil {
-		r.shell.Bus().Publish(shell.Event{
-			Kind: "game", Level: shell.LevelError, Text: "! manage failed: " + err.Error(),
-		})
-		return
+	return func() tea.Msg {
+		text, err := fn(r.ctx)
+		if err != nil {
+			return actionResultMsg{text: "! " + err.Error(), level: shell.LevelError}
+		}
+		return actionResultMsg{text: text, level: shell.LevelSuccess, reload: true}
 	}
-	r.reload()
-	r.shell.Bus().Publish(shell.Event{
-		Kind: "game", Level: shell.LevelSuccess, Text: "✓ Managed " + name,
-	})
+}
+
+// onDialog dispatches a closed dialog to its pending action.
+func (r *Root) onDialog(res shell.Result) tea.Cmd {
+	kind := r.pending
+	r.pending = pendingNone
+	if res.Cancelled || r.actions == nil {
+		return nil
+	}
+	id := r.pendingID
+	switch kind {
+	case pendingCreateLoadout:
+		if res.ButtonID == "create" {
+			return r.runAction(func(ctx context.Context) (string, error) {
+				return r.actions.CreateLoadout(ctx, id, res.Input)
+			})
+		}
+	case pendingCloneLoadout:
+		if res.ButtonID == "clone" {
+			return r.runAction(func(ctx context.Context) (string, error) {
+				return r.actions.CloneLoadout(ctx, id, res.Input)
+			})
+		}
+	case pendingDeleteLoadout:
+		if res.ButtonID == "delete" {
+			return r.runAction(func(ctx context.Context) (string, error) {
+				return r.actions.DeleteLoadout(ctx, id)
+			})
+		}
+	case pendingUnmanage:
+		if res.ButtonID == "unmanage" {
+			return r.runAction(func(ctx context.Context) (string, error) {
+				return r.actions.Unmanage(ctx, id)
+			})
+		}
+	}
+	return nil
 }
 
 // reload re-reads the world into the shared snapshot; screens render from it on
@@ -117,6 +211,29 @@ func (r *Root) screen(id string) (shell.Screen, bool) {
 		return games.New(r.snap), true
 	}
 	return nil, false
+}
+
+func nameDialog(title, actionLabel, actionID string) shell.Spec {
+	return shell.Spec{
+		Title: title,
+		Body:  []string{"Leave the name empty to use the default."},
+		Input: &shell.InputField{Label: "Name"},
+		Buttons: []shell.Button{
+			{ID: "cancel", Label: "Cancel"},
+			{ID: actionID, Label: actionLabel, Default: true},
+		},
+	}
+}
+
+func destructiveDialog(title string, body []string, actionLabel, actionID string) shell.Spec {
+	return shell.Spec{
+		Title: title,
+		Body:  body,
+		Buttons: []shell.Button{
+			{ID: "cancel", Label: "Cancel", Default: true},
+			{ID: actionID, Label: actionLabel, Danger: true},
+		},
+	}
 }
 
 // Run boots the interactive program.

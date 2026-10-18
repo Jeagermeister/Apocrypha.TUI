@@ -55,6 +55,12 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		if d, ok := s.selected(); ok && d.Managed {
 			return s, func() tea.Msg { return screens.OpenGameMsg{InstallationID: d.ID} }
 		}
+	case "x":
+		if d, ok := s.selected(); ok && d.Managed {
+			return s, func() tea.Msg {
+				return screens.UnmanageGameMsg{InstallationID: d.ID, Name: d.Name}
+			}
+		}
 	}
 	return s, nil
 }
@@ -78,6 +84,7 @@ func (s *Screen) Hints() []shell.Hint {
 	return []shell.Hint{
 		{Key: "enter", Action: "open"},
 		{Key: "m", Action: "manage"},
+		{Key: "x", Action: "unmanage"},
 		{Key: "esc", Action: "back"},
 	}
 }
