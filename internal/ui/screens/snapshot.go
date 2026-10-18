@@ -8,6 +8,15 @@ package screens
 
 import "time"
 
+// ItemSummary is one item (mod) in a loadout with its effective enablement
+// (the three-level item/group/parent-disabled rule).
+type ItemSummary struct {
+	ID      int64
+	Group   string
+	Name    string
+	Enabled bool
+}
+
 // LoadoutSummary is one loadout of a managed game.
 type LoadoutSummary struct {
 	ID          int64
@@ -15,6 +24,7 @@ type LoadoutSummary struct {
 	ShortName   string
 	Active      bool
 	LastApplied time.Time
+	Items       []ItemSummary
 }
 
 // ManagedGame is one managed installation plus its loadout summary.
@@ -65,6 +75,20 @@ type DeleteLoadoutMsg struct {
 	LoadoutID int64
 	Name      string
 }
+
+// OpenLoadoutMsg opens the Mods-in-loadout screen for a loadout.
+type OpenLoadoutMsg struct{ LoadoutID int64 }
+
+// ToggleItemMsg toggles one item's enabled state.
+type ToggleItemMsg struct {
+	LoadoutID int64
+	ItemID    int64
+	Name      string
+	Enabled   bool
+}
+
+// ApplyLoadoutMsg applies a loadout (the full sync cycle).
+type ApplyLoadoutMsg struct{ LoadoutID int64 }
 
 // UnmanageGameMsg opens the unmanage confirm for a managed installation.
 type UnmanageGameMsg struct {

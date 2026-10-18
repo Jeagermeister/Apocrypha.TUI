@@ -9,6 +9,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/games"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/home"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/mods"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 )
 
@@ -119,6 +121,17 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			},
 			"Unmanage", "unmanage"))
 		return r, nil
+	case screens.OpenLoadoutMsg:
+		r.shell.Push(mods.New(r.snap, m.LoadoutID))
+		return r, nil
+	case screens.ToggleItemMsg:
+		return r, r.runAction(func(ctx context.Context) (string, error) {
+			return r.actions.ToggleItem(ctx, m.LoadoutID, m.ItemID, m.Enabled)
+		})
+	case screens.ApplyLoadoutMsg:
+		return r, r.runAction(func(ctx context.Context) (string, error) {
+			return r.actions.Apply(ctx, m.LoadoutID)
+		})
 	case actionResultMsg:
 		if m.reload {
 			r.reload()
@@ -249,7 +262,19 @@ func Run(snap screens.Snapshot, opts Options) error {
 func Dump(snap screens.Snapshot, opts Options, width, height int, screenID string) string {
 	r := New(snap, opts)
 	r.Update(tea.WindowSizeMsg{Width: width, Height: height})
-	if screenID != "" && screenID != "home" {
+	switch {
+	case screenID == "" || screenID == "home":
+	case strings.HasPrefix(screenID, "game:"):
+		var id int64
+		if _, err := fmt.Sscanf(screenID, "game:%d", &id); err == nil {
+			r.Update(screens.OpenGameMsg{InstallationID: id})
+		}
+	case strings.HasPrefix(screenID, "mods:"):
+		var id int64
+		if _, err := fmt.Sscanf(screenID, "mods:%d", &id); err == nil {
+			r.Update(screens.OpenLoadoutMsg{LoadoutID: id})
+		}
+	default:
 		r.Update(shell.NavigateMsg{ID: screenID})
 	}
 	return r.View().Content

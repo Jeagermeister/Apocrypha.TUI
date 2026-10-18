@@ -21,7 +21,10 @@ func testSnap() screens.Snapshot {
 		Managed: []screens.ManagedGame{{
 			ID: 1, Name: "Subnautica", Path: "/games/Subnautica", StoreID: "264710",
 			Loadouts: 1, Active: "Loadout A",
-			LoadoutList: []screens.LoadoutSummary{{ID: 11, Name: "Loadout A", ShortName: "A", Active: true}},
+			LoadoutList: []screens.LoadoutSummary{{
+				ID: 11, Name: "Loadout A", ShortName: "A", Active: true,
+				Items: []screens.ItemSummary{{ID: 101, Group: "Mods", Name: "SkyUI", Enabled: true}},
+			}},
 		}},
 		Detected: []screens.DetectedGame{{
 			Name: "Subnautica", StoreID: "264710", Path: "/games/Subnautica",
@@ -139,11 +142,14 @@ func TestRootHelpAndAbout(t *testing.T) {
 
 // fakeActions is the test double for the root's domain surface.
 type fakeActions struct {
-	snap      screens.Snapshot
-	managed   bool
-	unmanaged bool
-	deleted   bool
-	created   string
+	snap          screens.Snapshot
+	managed       bool
+	unmanaged     bool
+	deleted       bool
+	created       string
+	toggled       int64
+	toggleEnabled bool
+	applied       bool
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -180,6 +186,17 @@ func (f *fakeActions) DeleteLoadout(context.Context, int64) (string, error) {
 func (f *fakeActions) Unmanage(context.Context, int64) (string, error) {
 	f.unmanaged = true
 	return "✓ Unmanaged", nil
+}
+
+func (f *fakeActions) ToggleItem(_ context.Context, _, itemID int64, enabled bool) (string, error) {
+	f.toggled = itemID
+	f.toggleEnabled = enabled
+	return "✓ toggled", nil
+}
+
+func (f *fakeActions) Apply(context.Context, int64) (string, error) {
+	f.applied = true
+	return "✓ applied", nil
 }
 
 func TestRootManageGame(t *testing.T) {
@@ -283,5 +300,27 @@ func TestRootUnmanageConfirm(t *testing.T) {
 	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !fake.unmanaged {
 		t.Fatal("unmanage was not executed")
+	}
+}
+
+func TestRootToggleAndApply(t *testing.T) {
+	fake := &fakeActions{snap: testSnap()}
+	r := New(testSnap(), Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+
+	feed(r, screens.OpenGameMsg{InstallationID: 1})
+	feed(r, screens.OpenLoadoutMsg{LoadoutID: 11})
+	if got := r.Shell().Stack().Top().Title(); got != "Loadout A" {
+		t.Fatalf("top = %q, want Loadout A", got)
+	}
+
+	feed(r, tea.KeyPressMsg{Text: " ", Code: ' '})
+	if fake.toggled != 101 || fake.toggleEnabled {
+		t.Fatalf("toggle = %d/%v, want 101/false", fake.toggled, fake.toggleEnabled)
+	}
+
+	feed(r, tea.KeyPressMsg{Text: "a", Code: 'a'})
+	if !fake.applied {
+		t.Fatal("apply was not executed")
 	}
 }

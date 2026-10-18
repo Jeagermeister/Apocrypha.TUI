@@ -32,6 +32,30 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 						sum.Active = true
 						g.Active = lo.Name
 					}
+					if groups, err := svc.Loadouts.Groups(ctx, lo.ID); err == nil {
+						disabled := make(map[int64]bool, len(groups))
+						for _, grp := range groups {
+							disabled[grp.ID] = grp.Disabled
+						}
+						for _, grp := range groups {
+							parentDisabled := false
+							if grp.ParentID != nil {
+								parentDisabled = disabled[*grp.ParentID]
+							}
+							items, err := svc.Loadouts.Items(ctx, grp.ID)
+							if err != nil {
+								continue
+							}
+							for _, it := range items {
+								sum.Items = append(sum.Items, screens.ItemSummary{
+									ID:      it.ID,
+									Group:   grp.Name,
+									Name:    it.Name,
+									Enabled: !it.Disabled && !grp.Disabled && !parentDisabled,
+								})
+							}
+						}
+					}
 					g.LoadoutList = append(g.LoadoutList, sum)
 				}
 			}
