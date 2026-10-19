@@ -31,7 +31,7 @@ func TestDiagnoseWorkspace(t *testing.T) {
 			t.Errorf("diagnostic without a title: %+v", d)
 		}
 	}
-	for _, want := range []string{"storage", "config", "database", "cas", "journal", "nexus", "downloads", "installation", "loadout"} {
+	for _, want := range []string{"storage", "config", "database", "cas", "journal", "nexus", "protontricks", "downloads", "installation", "loadout"} {
 		if !sources[want] {
 			t.Errorf("report missing %q emitter (sources: %v)", want, sources)
 		}

@@ -33,6 +33,7 @@ func (s *Services) Diagnose(ctx context.Context, installationID, loadoutID int64
 	out = append(out, s.diagnoseLoadout(ctx, installationID, loadoutID)...)
 	out = append(out, s.diagnoseNexus(ctx)...)
 	out = append(out, s.diagnoseProtocol(ctx)...)
+	out = append(out, s.diagnoseProtontricks()...)
 	out = append(out, s.diagnoseDownloads()...)
 	diagnosis.Sort(out)
 	return diagnosis.Report{Entries: out, GeneratedAt: started, Duration: time.Since(started)}
@@ -464,6 +465,30 @@ func (s *Services) diagnoseProtocol(ctx context.Context) []diagnosis.Diagnostic 
 		return []diagnosis.Diagnostic{{Severity: diagnosis.Info, Source: src, Title: "nxm:// → " + handler,
 			Detail: "Browser → single-instance handoff is registered."}}
 	}
+}
+
+// diagnoseProtontricks reports the optional protontricks tool. The app does
+// not require it today: the only Proton mutation (BepInEx's winhttp override)
+// is a direct user.reg patch, so no winetricks-style wrapping is needed.
+func (s *Services) diagnoseProtontricks() []diagnosis.Diagnostic {
+	src := "protontricks"
+	pt, ok := linux.FindProtontricks()
+	if !ok {
+		return []diagnosis.Diagnostic{{
+			Severity: diagnosis.Info, Source: src,
+			Title:  "protontricks not installed (not required)",
+			Detail: "Current Proton fixes are direct (BepInEx winhttp is patched in user.reg).\nInstall protontricks only if you use it for other game tools.",
+		}}
+	}
+	kind := "native"
+	if pt.Flatpak {
+		kind = "flatpak"
+	}
+	return []diagnosis.Diagnostic{{
+		Severity: diagnosis.Info, Source: src,
+		Title:  "protontricks available — " + kind,
+		Detail: pt.Path + "\nDetected for support/advanced tooling; Apocrypha does not wrap it for the current flows.",
+	}}
 }
 
 // diagnoseDownloads summarizes transfer state.

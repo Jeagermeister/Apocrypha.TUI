@@ -400,5 +400,10 @@ func ChainForGame(g *game.Game, opts ...ChainOptions) []Installer {
 			chain = append(chain, opts[0].BepInEx)
 		}
 	}
+	// BepInEx-family games use the harvested install rules (5.2) before the
+	// flat generic fallback.
+	if g.Module == game.ModuleBepInEx && len(g.PluginRoutes) > 0 {
+		chain = append(chain, &BepInExPlugin{Routes: g.PluginRoutes})
+	}
 	return append(chain, &Generic{Targets: g.InstallTargets})
 }

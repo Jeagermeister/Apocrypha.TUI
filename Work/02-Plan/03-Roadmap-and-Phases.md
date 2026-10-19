@@ -81,7 +81,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 | # | Work item | Exit criterion |
 |---|---|---|
 | 5.1 | ~~Thunderstore API + ror2mm handler + dependency resolver~~ **DEFERRED (D41: Nexus-only online source)** | Revisit only if a Thunderstore source is re-scoped |
-| 5.2 | `games/bepinex`: ecosystem-schema loader (harvested JSON → ~200 games), pack/plugin install-rule routing, winhttp user.reg patcher (fixtures ported), protontricks detection/wrapping | **Core live-verified 2026-10-18** — Subnautica loader + Map plugin loaded; schema-driven registry/protontricks wrapping remain |
+| 5.2 | `games/bepinex`: ecosystem-schema loader (harvested JSON → ~200 games), pack/plugin install-rule routing, winhttp user.reg patcher (fixtures ported), protontricks detection/wrapping | **DONE 2026-10-19** — 210 BepInEx games from the harvested schema, schema plugin router, live Subnautica load, winhttp patch, protontricks detection (wrapping not needed; D42) |
 | 5.3 | ~~mod.io source (api-key, expiring links, MD5 verify)~~ **DEFERRED (D41: Nexus-only online source)** | Revisit only if a mod.io source is re-scoped |
 | 5.4 | Diagnostics framework generalization + Revisions screen (list/diff/revert) + Settings screen (3-widget data-driven editor) | Revisions/Settings/welcome/self-update/uninstall/diff-polish/diagnostics landed 2026-10-18/19 |
 | 5.5 | Local game-version recognition: depotcache protobuf parsing + local file hashing + hashdb + Recognize job/footer button | Login-free vanilla recognition on a real Steam install (spec: Analysis 04 §6) |

@@ -351,3 +351,34 @@ planned near-term; roadmap 5.1/5.3 and 7.6 record the deferral; the target
 architecture sketch keeps the adapters with a scope note. Protocol
 `associate-ror2mm` remains callable but is no longer part of the quick-start
 story.
+
+### D42 — BepInEx registry from the harvested schema; no protontricks wrapping *(2026-10-19)*
+
+**Decision.** The BepInEx family registry is generated from the C# app's
+vendored ecosystem schema (`ecosystem-schema.json`, schema 0.3.0) by
+`scripts/harvest-bepinex-schema.py`, filtered exactly like
+`EcosystemSchemaParser.Parse` (packageLoader=bepinex, visible game instances,
+supported tracking methods, Steam app ids, unique ids) and committed as
+`internal/domain/game/ecosystem_games.json`. 210 games land; rows whose Steam
+app ids are already served by the hand-written registry (Subnautica et al.) are
+excluded, and a test rejects duplicate app ids across the combined registry.
+Nexus numeric ids come from the generated mapping; human domains are resolved
+through the vendored Nexus games catalog so `nxm://<domain>/…` links can route.
+
+**Install rules.** `installer.BepInExPlugin` consumes the schema's per-game
+rules rather than a single flat plugin target. This keeps the common
+Thunderstore package shapes working: a wrapper folder is stripped once,
+`plugins/` maps to the default route, explicit `BepInEx/...` trees stay rooted,
+`config`/`patchers`/`monomod` route under BepInEx, `.mm.dll` matches before
+`.dll` by longest suffix, and documentation/Thunderstore metadata are dropped.
+Loader packs still belong to `BepInExLoader`.
+
+**protontricks.** `platform/linux.FindProtontricks` detects native and Flatpak
+installs and Diagnostics reports the result, but the app deliberately does not
+wrap protontricks: the only Proton mutation it needs today (BepInEx's winhttp
+DLL override) is a direct, backed-up `user.reg` patch, which is safer than
+shelling out to winetricks. Wrapping stays available if a future game-tool flow
+actually needs winetricks components.
+
+**Out of scope.** The schema's non-BepInEx loader families (MelonLoader,
+Shimloader, GDWeave, …) are not imported; the BepInEx filter is intentional.
