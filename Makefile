@@ -19,7 +19,7 @@ LDFLAGS := -X main.version=$(VERSION) \
 	-X 'main.sourceDir=$(CURDIR)' \
 	-X 'main.installPrefix=$(PREFIX)'
 
-.PHONY: all build install uninstall update test race vet fmt fmt-check lint tidy cover clean g1 release-check snapshot release
+.PHONY: all build install uninstall update test race vet fmt fmt-check lint ci hooks tidy cover clean g1 release-check snapshot release
 
 all: build
 
@@ -113,6 +113,18 @@ lint:
 		echo "golangci-lint not installed; install it (go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0)"; \
 		exit 1; \
 	fi
+
+# Every CI gate in workflow order with the workflow's linter pin and test floor
+# (scripts/ci.sh reads both from .gitea/workflows/ci.yaml).
+ci:
+	./scripts/ci.sh
+
+# Link the tracked hooks into this clone's .git/hooks (no commits on main,
+# gofmt on staged Go files). Links rather than core.hooksPath, so any hooks
+# already in .git/hooks or a global hooks setup keep working.
+hooks:
+	@d=$$(git rev-parse --git-common-dir)/hooks; mkdir -p "$$d"; \
+	for h in .githooks/*; do ln -sfn "$(CURDIR)/$$h" "$$d/$$(basename $$h)"; echo "linked $$h"; done
 
 tidy:
 	$(GO) mod tidy

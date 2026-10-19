@@ -20,7 +20,8 @@ apocrypha status      # run from anywhere once ~/.local/bin is on PATH
 apocrypha version     # version, Go/platform, source checkout, install prefix
 apocrypha update      # same as `make update`, from the installed command
 apocrypha update --check   # up to date, or N commits behind upstream
-make test race lint   # the same gates CI runs
+make ci               # every CI gate, same order and linter pin as CI
+make hooks            # once per clone: enable the repo's git hooks
 make snapshot         # GoReleaser: dist/ tar.gz + checksums + .deb/.rpm/Arch
 ```
 

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Linked into .git/hooks by `make hooks`. Bypass deliberately with `git commit --no-verify`.
+set -euo pipefail
+
+branch=$(git symbolic-ref --short -q HEAD || true)
+if [ "$branch" = "main" ]; then
+	echo "pre-commit: refusing to commit on main — create a branch first (git switch -c <name>)" >&2
+	exit 1
+fi
+
+# Check the staged content, not the working tree: that is what CI will see.
+unformatted=()
+while IFS= read -r -d '' f; do
+	if [ -n "$(git show ":$f" | gofmt -l)" ]; then
+		unformatted+=("$f")
+	fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.go')
+if [ ${#unformatted[@]} -gt 0 ]; then
+	echo "pre-commit: gofmt needed (CI gate) — run gofmt -w and re-stage:" >&2
+	printf '  %s\n' "${unformatted[@]}" >&2
+	exit 1
+fi
