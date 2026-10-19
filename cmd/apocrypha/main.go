@@ -40,8 +40,8 @@ func newRootCmd() *cobra.Command {
 		Short: "Apocrypha TUI — terminal-native mod manager",
 		Long: "Apocrypha TUI is a terminal-native mod manager for Linux: git-like loadouts with\n" +
 			"revisions/diff/revert, a 3-way-merge synchronizer that never blind-overwrites game\n" +
-			"folders, content-addressed file storage, and Nexus Mods / Thunderstore / mod.io\n" +
-			"integration with Proton-aware launching.\n\n" +
+			"folders, content-addressed file storage, Nexus Mods integration, local archive\n" +
+			"import, and Proton-aware launching.\n\n" +
 			"It is a clean-break Go rewrite of Apocrypha; see NOTICE.md for provenance.",
 		Version:       version,
 		SilenceUsage:  true,
