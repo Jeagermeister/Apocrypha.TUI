@@ -76,13 +76,13 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 
 **Gate G4:** real Skyrim SE modlist: FOMOD installs with choices, plugin order managed, missing-master diagnostics fire, apply/launch via SKSE.
 
-## Phase 5 — Thunderstore/BepInEx & Parity Features — ~3–4 weeks
+## Phase 5 — BepInEx & Parity Features — ~3–4 weeks
 
 | # | Work item | Exit criterion |
 |---|---|---|
-| 5.1 | Thunderstore API + ror2mm handler + dependency resolver (**port the 12 scenarios first**) | Resolver scenarios green; ror2mm one-click installs a RoR2/Valheim-style modpack |
+| 5.1 | ~~Thunderstore API + ror2mm handler + dependency resolver~~ **DEFERRED (D41: Nexus-only online source)** | Revisit only if a Thunderstore source is re-scoped |
 | 5.2 | `games/bepinex`: ecosystem-schema loader (harvested JSON → ~200 games), pack/plugin install-rule routing, winhttp user.reg patcher (fixtures ported), protontricks detection/wrapping | **Core live-verified 2026-10-18** — Subnautica loader + Map plugin loaded; schema-driven registry/protontricks wrapping remain |
-| 5.3 | mod.io source (api-key, expiring links, MD5 verify) | BG3-deferred but source works via a test game |
+| 5.3 | ~~mod.io source (api-key, expiring links, MD5 verify)~~ **DEFERRED (D41: Nexus-only online source)** | Revisit only if a mod.io source is re-scoped |
 | 5.4 | Diagnostics framework generalization + Revisions screen (list/diff/revert) + Settings screen (3-widget data-driven editor) | Revisions/Settings/welcome/self-update/uninstall/diff-polish landed 2026-10-18/19; Diagnostics framework remains |
 | 5.5 | Local game-version recognition: depotcache protobuf parsing + local file hashing + hashdb + Recognize job/footer button | Login-free vanilla recognition on a real Steam install (spec: Analysis 04 §6) |
 
@@ -108,7 +108,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 | 7.3 | Packaging: AppImage (libfuse2 note), .deb, desktop entry + icons + protocol self-test on clean VM; coexistence test with the C# app installed (Q1 naming applied) | Clean-VM install → one-click link → TUI handles it |
 | 7.4 | Docs: README, keyboard map, migration notes from the C# app, CONTRIBUTING; CHANGELOG | Docs complete |
 | 7.5 | Self-update checker (GitHub releases, skip-version) | Update prompt works |
-| 7.6 | **v0.9 → v1.0.0** tag (scope: Waves-1 games, Nexus+Thunderstore+mod.io, collections) | Release live |
+| 7.6 | **v0.9 → v1.0.0** tag (scope: Waves-1 games, Nexus Mods + local archives, collections) | Release live |
 
 **Post-v1.0 (explicitly out of this roadmap):** Wave-2 games (Stardew/SMAPI, Cyberpunk/REDmod, BG3 paks, Bannerlord), GOG/Heroic + wine-prefix wrapping, advanced manual installer UI, collection publishing, remote hash-DB feed (Q3), kitty/sixel FOMOD images, localization, Windows.
 
@@ -131,6 +131,6 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 P0 ─► P1 ─► P2(v0.1) ─► P3 ─► P4 ─► P5 ─► P6 ─► P7(v1.0)
            │      ▲
            2.1 spike gates all screens
-P5.3 (mod.io) independent — any time after P3
+P5.1/P5.3 (Thunderstore/mod.io) deferred (D41); local archives already cover manual installs
 P6 needs P3 (downloads) + P4.3 (FOMOD presets)
 ```

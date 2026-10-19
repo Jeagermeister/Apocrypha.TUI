@@ -329,3 +329,25 @@ strip, UPPERCASE heading/label chips, and accent-bar selection. Implement from
 this direction in 2.8.1 onward; carry B's documented reduced-chrome fallback for
 narrow widths and `NO_COLOR`/16-color terminals. The other directions remain in
 the design doc as reference, not commitments.
+
+### D41 — Nexus-only online source scope *(2026-10-19)*
+
+**Decision.** Nexus Mods is the only online mod *source* for now. The
+Thunderstore integration (5.1, including the `ror2mm://` handler and dependency
+resolver) and the mod.io integration (5.3) are **deferred, not deleted**: their
+backlog/roadmap rows stay recorded with the original scope so a future
+re-scoping starts from the harvested specs. Local archive import stays
+first-class, and BepInEx *game support* (5.2) is unaffected — it is loader
+routing, not a source adapter.
+
+**Why.** Focus the beta and the v1.0 surface on one well-exercised online lane
+(Nexus: OAuth/API-key, NXM handoff, premium/free download links, update badges)
+instead of maintaining three half-validated source integrations. The owner
+will revisit other sources after the Nexus path and the local flow are locked
+down.
+
+**Doc effects.** README no longer advertises Thunderstore/mod.io as shipped or
+planned near-term; roadmap 5.1/5.3 and 7.6 record the deferral; the target
+architecture sketch keeps the adapters with a scope note. Protocol
+`associate-ror2mm` remains callable but is no longer part of the quick-start
+story.
