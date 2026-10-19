@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strings"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
@@ -190,25 +191,61 @@ func (a serviceActions) Diff(ctx context.Context, loadoutID int64) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	var lines []string
+	return diffLines(entries), nil
+}
+
+// diffLines renders the pending-apply preview (wireframe 12, flat-list form):
+// a `+N −N ~N files · size` summary, a blank line, then one marker+path line
+// per change sorted by path. The file-tree shape stays deferred (Work/05).
+func diffLines(entries []executor.DiffEntry) []string {
+	type change struct {
+		marker string
+		path   string
+	}
+	added, modified, removed := 0, 0, 0
+	var total int64
+	var changes []change
 	for _, e := range entries {
 		var marker string
 		switch e.Change {
 		case executor.ChangeAdded:
-			marker = "+"
+			marker, added = "+", added+1
 		case executor.ChangeModified:
-			marker = "~"
+			marker, modified = "~", modified+1
 		case executor.ChangeRemoved:
-			marker = "-"
+			marker, removed = "-", removed+1
 		default:
 			continue
 		}
-		lines = append(lines, marker+" "+e.Path)
+		changes = append(changes, change{marker: marker, path: e.Path})
+		total += e.Size
 	}
-	if len(lines) == 0 {
-		lines = []string{"(no pending changes)"}
+	if len(changes) == 0 {
+		return []string{"(no pending changes)"}
 	}
-	return lines, nil
+	sort.Slice(changes, func(i, j int) bool { return changes[i].path < changes[j].path })
+	lines := []string{
+		fmt.Sprintf("+%d −%d ~%d files · %s", added, removed, modified, humanSize(total)),
+		"",
+	}
+	for _, c := range changes {
+		lines = append(lines, c.marker+" "+c.path)
+	}
+	return lines
+}
+
+// humanSize mirrors the wireframe's summary units (B / KB / MB / GB).
+func humanSize(n int64) string {
+	switch {
+	case n < 1024:
+		return fmt.Sprintf("%d B", n)
+	case n < 1024*1024:
+		return fmt.Sprintf("%.0f KB", float64(n)/1024)
+	case n < 1024*1024*1024:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	default:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1024*1024*1024))
+	}
 }
 
 func (a serviceActions) AddLibraryFile(ctx context.Context, path string) (string, error) {

@@ -7,6 +7,12 @@
 
 ## First-run welcome tour — 4 steps
 
+> **IMPLEMENTED 2026-10-19 (5.4) — compact note, not yet the tour:** the TUI
+> auto-opens a one-page welcome note on first run with an empty world (value
+> props + the g/l/a/F4 path), persists `welcome_shown`, and replays it from the
+> palette ("Show welcome note"). The 4-step wizard below (storage path, live
+> theme preview, scan results) remains the long-term shape.
+
 Entry: first run with the welcome flag unset (Analysis 03 §b2 — C# gate `WelcomeSettings.HasShownWelcomeMessage`); replayable anytime via palette "Show welcome tour" (D-UI-11). Dot stepper `● ○ ○ ○` in the title. `esc` skips with a toast that advertises the palette replay. Production: Finish persists the storage path + chosen theme and sets the first-run flag (mockup toasts the summary).
 
 ### Frame — step 0 (intro) · hybrid · standard · dark · 118×30

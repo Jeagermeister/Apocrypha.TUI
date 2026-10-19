@@ -1,0 +1,24 @@
+Apocrypha // Home                                                 1 game managed
+════════════════════════════════════════════════════════════════════════════════
+WELCOME TO APOCRYPHA
+────────────────────────────────────────────────────────────────────────────────
+
+  A local-first, terminal-native mod manager for Linux.
+
+  WHAT YOU GET
+  · journal-backed loadouts — every apply is revertable
+  · content-addressed storage — files backed up on change
+  · Nexus and local archives in one library
+  · keyboard-first; 80×24 and up
+
+  NEXT
+  1. press g — detect and manage a game
+  2. press l — add and install mods from the Library
+  3. open the loadout: a applies · F4 shows revisions
+
+  Theme, storage and more live in Settings (ctrl+P → Go to Settings).
+
+  enter start · esc dismiss · ctrl+P replays this note
+
+⇣ 1 active · 1 paused · 45% · 3.2 MB/s │ ⚡ not logged in                       
+g games · l library · d downloads · ? help     F1 help · ctrl+P palette · q quit

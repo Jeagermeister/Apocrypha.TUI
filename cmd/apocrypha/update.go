@@ -5,65 +5,67 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/config"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/release"
 )
 
 // newUpdateCmd updates an installed dev build from the checkout it was built
-// from: fast-forward that checkout, then rebuild + reinstall (binary, launcher,
-// desktop entry, icons). Release builds will use the download-based self-updater
-// (plan task 7.5) instead of shelling out to git/make.
+// from (fast-forward + rebuild + reinstall), and checks the release feed for
+// packaged builds. In-place download/replace lands with 7.5.
 func newUpdateCmd() *cobra.Command {
 	var checkOnly bool
+	var skipTag string
+	var unskip bool
 	cmd := &cobra.Command{
 		Use:   "update",
-		Short: "Update this build from its source checkout (--check to preview)",
-		Long: "Update an installed build from the git checkout it was built from:\n" +
-			"`git pull --ff-only`, then `make install` (binary, launcher, desktop\n" +
-			"entry, icons). With --check, only report whether the checkout is behind\n" +
-			"its upstream.\n\n" +
-			"Works for builds produced by `make` in a checkout; a downloaded release\n" +
-			"will use the release self-updater instead (task 7.5).",
+		Short: "Update a dev build from its checkout, or check the release feed",
+		Long: "For builds produced by `make` in a checkout: `git pull --ff-only`, then\n" +
+			"`make install` (binary, launcher, desktop entry, icons). With --check,\n" +
+			"only report whether the checkout is behind its upstream.\n\n" +
+			"For packaged/archive releases: check the project's release feed and\n" +
+			"report the matching asset for this install (5.4 checks; in-place\n" +
+			"self-update lands in 7.5). Private feeds need APOCRYPHA_RELEASE_TOKEN.\n\n" +
+			"--skip vX.Y.Z silences one release tag; --unskip clears it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if sourceDir == "" {
-				return fmt.Errorf("update: this build has no embedded source checkout — " +
-					"reinstall it, or use the release self-updater (plan task 7.5)")
-			}
-			if _, err := os.Stat(filepath.Join(sourceDir, ".git")); err != nil {
-				return fmt.Errorf("update: %s is not a git checkout: %w", sourceDir, err)
+			out := cmd.OutOrStdout()
+			switch {
+			case skipTag != "" && unskip:
+				return fmt.Errorf("update: --skip and --unskip are mutually exclusive")
+			case skipTag != "":
+				return setSkipVersion(out, skipTag)
+			case unskip:
+				return setSkipVersion(out, "")
 			}
 
-			out := cmd.OutOrStdout()
-			if checkOnly {
-				res, err := checkUpdate(sourceDir)
-				if err != nil {
-					return err
+			if sourceDir != "" {
+				if _, err := os.Stat(filepath.Join(sourceDir, ".git")); err == nil {
+					return runCheckoutUpdate(out, sourceDir, checkOnly)
 				}
-				if jsonOutput {
-					return renderJSON(out, res)
-				}
-				fmt.Fprintln(out, res.Summary())
-				return nil
 			}
-			if jsonOutput {
-				return fmt.Errorf("update: --json is only meaningful with --check (applying streams git/make output)")
-			}
-			return runUpdate(out, sourceDir, installPrefix)
+			return runReleaseUpdate(out, checkOnly)
 		},
 	}
 	cmd.Flags().BoolVar(&checkOnly, "check", false, "check for updates without applying them")
+	cmd.Flags().StringVar(&skipTag, "skip", "", "silence this release tag (e.g. v0.2.0)")
+	cmd.Flags().BoolVar(&unskip, "unskip", false, "clear the skipped release tag")
 	return cmd
 }
 
-// updateCheck is the machine-readable result of `update --check`.
+// updateCheck is the machine-readable result of a checkout `update --check`.
 type updateCheck struct {
 	Upstream string `json:"upstream"`
 	Ahead    int    `json:"ahead"`
@@ -110,6 +112,156 @@ func checkUpdate(dir string) (updateCheck, error) {
 	res.Behind, _ = strconv.Atoi(fields[1])
 	res.UpToDate = res.Behind == 0
 	return res, nil
+}
+
+// runCheckoutUpdate handles checkout-built installs (the existing dev lane).
+func runCheckoutUpdate(out io.Writer, dir string, checkOnly bool) error {
+	if checkOnly {
+		res, err := checkUpdate(dir)
+		if err != nil {
+			return err
+		}
+		if jsonOutput {
+			return renderJSON(out, res)
+		}
+		fmt.Fprintln(out, res.Summary())
+		return nil
+	}
+	if jsonOutput {
+		return fmt.Errorf("update: --json is only meaningful with --check (applying streams git/make output)")
+	}
+	return runUpdate(out, dir, installPrefix)
+}
+
+// releaseCheck is the machine-readable result of a release `update --check`.
+type releaseCheck struct {
+	Installed  string `json:"installed"`
+	Latest     string `json:"latest,omitempty"`
+	Available  bool   `json:"available"`
+	Skipped    bool   `json:"skipped"`
+	UpToDate   bool   `json:"up_to_date"`
+	Method     string `json:"method"`
+	Asset      string `json:"asset,omitempty"`
+	AssetURL   string `json:"asset_url,omitempty"`
+	ReleaseURL string `json:"release_url,omitempty"`
+}
+
+// Summary renders the release check for humans.
+func (r releaseCheck) Summary() string {
+	if !r.Available {
+		return fmt.Sprintf("✓ up to date (%s is the latest release)", r.Latest)
+	}
+	if r.Skipped {
+		return fmt.Sprintf("· %s available but skipped — `apocrypha update --unskip` to be reminded", r.Latest)
+	}
+	line := fmt.Sprintf("⇣ %s available (installed %s)", r.Latest, r.Installed)
+	if r.Asset != "" {
+		line += " — " + r.Asset
+	} else {
+		line += " — no matching " + release.AssetHint(release.Method(r.Method)) + " asset"
+	}
+	if r.ReleaseURL != "" {
+		line += "\n   " + r.ReleaseURL
+	}
+	return line
+}
+
+// runReleaseUpdate checks the release feed; applying is 7.5's job.
+func runReleaseUpdate(out io.Writer, checkOnly bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	res, err := checkRelease(ctx, version)
+	if err != nil {
+		return err
+	}
+	if jsonOutput {
+		return renderJSON(out, res)
+	}
+	fmt.Fprintln(out, res.Summary())
+	if checkOnly || res.UpToDate {
+		return nil
+	}
+	fmt.Fprintln(out, "   download the asset above (or use your package manager); in-place self-update lands in 7.5")
+	return nil
+}
+
+// checkRelease queries the release feed, compares against current and matches
+// the install's asset. Skip-version is read from the config file.
+func checkRelease(ctx context.Context, current string) (releaseCheck, error) {
+	rel, err := release.NewClient().Latest(ctx)
+	if err != nil {
+		return releaseCheck{}, err
+	}
+	method := release.DetectMethod(executablePath())
+	res := releaseCheck{
+		Installed:  current,
+		Latest:     rel.Tag,
+		Method:     string(method),
+		ReleaseURL: rel.URL,
+	}
+	res.Available = release.IsNewer(current, rel.Tag)
+	if asset, ok := release.PickAsset(rel.Assets, runtime.GOARCH, method); ok {
+		res.Asset, res.AssetURL = asset.Name, asset.DownloadURL
+	}
+	if res.Available {
+		if cfg, err := config.Load(); err == nil &&
+			cfg.Settings.SkipUpdateVersion != "" &&
+			release.SameVersion(cfg.Settings.SkipUpdateVersion, rel.Tag) {
+			res.Skipped = true
+		}
+	}
+	res.UpToDate = !res.Available || res.Skipped
+	return res, nil
+}
+
+func executablePath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return exe
+}
+
+// setSkipVersion persists (or clears) the skipped release tag.
+func setSkipVersion(out io.Writer, tag string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	cfg.Settings.SkipUpdateVersion = strings.TrimSpace(tag)
+	if err := cfg.Save(); err != nil {
+		return err
+	}
+	if jsonOutput {
+		return renderJSON(out, map[string]string{"skipped_version": cfg.Settings.SkipUpdateVersion})
+	}
+	if tag == "" {
+		fmt.Fprintln(out, "✓ update reminders restored (no skipped version)")
+		return nil
+	}
+	fmt.Fprintf(out, "✓ skipping %s — `apocrypha update --unskip` to undo\n", tag)
+	return nil
+}
+
+// checkAppUpdate is the TUI About overlay's async check: checkout builds use
+// git, packaged builds use the release feed.
+func checkAppUpdate() (string, error) {
+	if sourceDir != "" {
+		if _, err := os.Stat(filepath.Join(sourceDir, ".git")); err == nil {
+			res, err := checkUpdate(sourceDir)
+			if err != nil {
+				return "", err
+			}
+			return res.Summary(), nil
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	res, err := checkRelease(ctx, version)
+	if err != nil {
+		return "", err
+	}
+	return res.Summary(), nil
 }
 
 // runUpdate performs the fast-forward and reinstall, streaming both commands'

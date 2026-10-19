@@ -59,6 +59,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newJournalCmd())
 	root.AddCommand(newLaunchCmd())
 	root.AddCommand(newUpdateCmd())
+	root.AddCommand(newUninstallCmd())
 	root.AddCommand(newVersionCmd())
 	root.AddCommand(newAssociateNxmCmd())
 	root.AddCommand(newAssociateRor2mmCmd())

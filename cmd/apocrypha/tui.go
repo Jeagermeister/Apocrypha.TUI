@@ -67,16 +67,7 @@ func runTUI(ctx context.Context, inst *instance.Instance, initial []string) erro
 		Downloads:   svc.Downloads,
 		Theme:       themeFromSettings(a.Config.Settings.Palette, a.Config.Settings.Density, a.Config.Settings.BorderStyle, a.Config.Settings.LayoutShape),
 		Config:      a.Config,
-		CheckUpdate: func() (string, error) {
-			if sourceDir == "" {
-				return "", fmt.Errorf("no embedded checkout — release self-update lands in 7.5")
-			}
-			res, err := checkUpdate(sourceDir)
-			if err != nil {
-				return "", err
-			}
-			return res.Summary(), nil
-		},
+		CheckUpdate: checkAppUpdate,
 	}
 	if inst != nil {
 		opts.Protocol = inst.Messages()
