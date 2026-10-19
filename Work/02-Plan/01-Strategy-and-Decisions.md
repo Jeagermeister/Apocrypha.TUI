@@ -382,3 +382,35 @@ actually needs winetricks components.
 
 **Out of scope.** The schema's non-BepInEx loader families (MelonLoader,
 Shimloader, GDWeave, …) are not imported; the BepInEx filter is intentional.
+
+### D43 — FOMOD preset-choice persistence *(2026-10-19)*
+
+**Model.** A preset is the C# collection `Choices` shape — a name-based tree of
+steps → groups → selected option names (with the recorded index for duplicate
+names), not the engine's boolean index selection. One format therefore serves
+manual reinstalls and Phase 6 collections. `PresetFromSelection` records every
+step/group (empty choice lists included) so replay can distinguish "chosen none"
+from "the preset predates this group".
+
+**Scope and storage.** Migration 0011 stores one preset per
+`(library item, loadout)` plus a `NULL`-loadout library default. Per-loadout rows
+let the same archive be installed as different variants in two loadouts; a new
+loadout falls back to the default when one exists. Choices are install
+configuration, not game content, so they are **not journaled** — the files they
+produce already are. The 3.7 update copies presets from the old library item to
+its replacement before reinstalling, or the update would lose them.
+
+**Replay.** Matching is name-first (case-insensitive fallback), then the recorded
+step position when the name changed (reported as a remap), then the recorded
+option index/occurrence for duplicate names. The result is repaired to a valid
+selection: Required always included; ExactlyOne/AtMostOne trimmed to the first
+selection; ExactlyOne/AtLeastOne filled from PreSelected/first usable. An empty
+preset means model defaults. Every missing/remapped/repaired item is reported,
+never silently applied to the wrong variant.
+
+**Flow.** A successful wizard install saves the choice set. The wizard prefills
+from it and shows the restore/repair notice (`d` resets to defaults). Reinstall
+and update replay the preset non-interactively; a FOMOD **without** a recorded
+preset is still refused on reinstall rather than guessing defaults. Collections
+will use the same ApplyPreset path in preset mode (6.3) with the manifest's
+choices authoritative.

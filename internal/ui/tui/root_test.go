@@ -166,6 +166,7 @@ type fakeActions struct {
 	nexusCopied   string
 	nexusDownload nexusprotocol.URL
 	fomodCfg      *fomodengine.Config
+	fomodPreset   *fomodengine.Preset
 	fomodSel      *fomodengine.Selection
 	revertedTo    int64
 }
@@ -236,8 +237,8 @@ func (f *fakeActions) InstallLibraryItem(_ context.Context, _, itemID int64) (st
 	return "✓ Installed", nil
 }
 
-func (f *fakeActions) FomodConfig(context.Context, int64) (*fomodengine.Config, error) {
-	return f.fomodCfg, nil
+func (f *fakeActions) FomodConfig(context.Context, int64, int64) (*fomodengine.Config, *fomodengine.Preset, error) {
+	return f.fomodCfg, f.fomodPreset, nil
 }
 
 func (f *fakeActions) InstallLibraryItemWithFomod(_ context.Context, _, itemID int64, sel *fomodengine.Selection) (string, error) {
@@ -979,5 +980,47 @@ func TestRootDiffAndLaunch(t *testing.T) {
 	feed(r, tea.KeyPressMsg{Text: "l", Code: 'l'})
 	if !fake.launched {
 		t.Fatal("launch was not executed")
+	}
+}
+
+// TestRootFomodPresetPrefillsWizard — the saved preset reaches the wizard and
+// is shown as a restore notice (4.4).
+func TestRootFomodPresetPrefillsWizard(t *testing.T) {
+	snap := testSnap()
+	snap.Library = []screens.LibraryItemSummary{{ID: 7, Name: "Faster Scanning", Version: "7.0", Source: "nexus"}}
+	cfg := &fomodengine.Config{
+		ModuleName: "Faster Scanning",
+		Steps: []fomodengine.Step{{
+			Name: "Scanning Options",
+			Groups: []fomodengine.Group{{
+				Name: "Speed", Type: fomodengine.SelectExactlyOne,
+				Options: []fomodengine.Option{
+					{Name: "1 sec", Type: fomodengine.TypeOptional},
+					{Name: "Instant", Type: fomodengine.TypeOptional},
+				},
+			}},
+		}},
+	}
+	preset := &fomodengine.Preset{Type: "fomod", Options: []fomodengine.PresetStep{{
+		Name: "Scanning Options", Groups: []fomodengine.PresetGroup{{
+			Name: "Speed", Choices: []fomodengine.PresetChoice{{Name: "Instant", Idx: 1}},
+		}},
+	}}}
+	fake := &fakeActions{snap: snap, fomodCfg: cfg, fomodPreset: preset}
+	r := New(snap, Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+	feed(r, tea.KeyPressMsg{Text: "l", Code: 'l'})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // install confirm
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	o, ok := r.Shell().CurrentOverlay().(*shell.FomodOverlay)
+	if !ok {
+		t.Fatalf("overlay = %T", r.Shell().CurrentOverlay())
+	}
+	if sel := o.Selection(); !sel.Steps[0].Groups[0].Options[1] {
+		t.Fatalf("preset did not prefill: %+v", sel)
+	}
+	if view := ansi.Strip(o.View(100, 24)); !strings.Contains(view, "preset restored") {
+		t.Fatalf("restore notice missing:\n%s", view)
 	}
 }

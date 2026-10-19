@@ -1189,7 +1189,7 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 			loadoutID := r.pendingLoadoutID
 			name := r.pendingName
 			if r.actions != nil {
-				cfg, err := r.actions.FomodConfig(r.ctx, id)
+				cfg, preset, err := r.actions.FomodConfig(r.ctx, id, loadoutID)
 				if err != nil {
 					r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: shell.LevelError, Text: err.Error()})
 					return nil
@@ -1201,7 +1201,7 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 					if lo, ok := r.loadoutByID(loadoutID); ok {
 						target = lo.Name
 					}
-					r.shell.OpenOverlay(shell.NewFomodOverlay(cfg, name, target))
+					r.shell.OpenOverlay(shell.NewFomodOverlay(cfg, name, target, preset))
 					return nil
 				}
 			}

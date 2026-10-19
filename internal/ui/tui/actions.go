@@ -54,8 +54,8 @@ type Actions interface {
 	AddLibraryFile(ctx context.Context, path string) (string, error)
 	// InstallLibraryItem runs the game installer chain into a loadout.
 	InstallLibraryItem(ctx context.Context, loadoutID, itemID int64) (string, error)
-	// FomodConfig parses a FOMOD item's choices for the wizard.
-	FomodConfig(ctx context.Context, itemID int64) (*fomodengine.Config, error)
+	// FomodConfig parses a FOMOD item's choices and its saved preset.
+	FomodConfig(ctx context.Context, itemID, loadoutID int64) (*fomodengine.Config, *fomodengine.Preset, error)
 	// InstallLibraryItemWithFomod installs with the wizard's selection.
 	InstallLibraryItemWithFomod(ctx context.Context, loadoutID, itemID int64, sel *fomodengine.Selection) (string, error)
 	// DeleteLibraryItems removes library rows + linked loadout groups.
@@ -275,8 +275,8 @@ func (a serviceActions) InstallLibraryItem(ctx context.Context, loadoutID, itemI
 	return fmt.Sprintf("✓ Installed %s (group %d, %s) — apply to deploy", name, res.GroupID, res.Installer), nil
 }
 
-func (a serviceActions) FomodConfig(ctx context.Context, itemID int64) (*fomodengine.Config, error) {
-	return a.svc.FomodConfig(ctx, itemID)
+func (a serviceActions) FomodConfig(ctx context.Context, itemID, loadoutID int64) (*fomodengine.Config, *fomodengine.Preset, error) {
+	return a.svc.FomodConfig(ctx, itemID, loadoutID)
 }
 
 func (a serviceActions) InstallLibraryItemWithFomod(ctx context.Context, loadoutID, itemID int64, sel *fomodengine.Selection) (string, error) {

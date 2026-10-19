@@ -464,7 +464,7 @@ func TestFomodOverlayWalk(t *testing.T) {
 			}}},
 		},
 	}
-	o := NewFomodOverlay(cfg, "Sample", "Loadout A")
+	o := NewFomodOverlay(cfg, "Sample", "Loadout A", nil)
 	o.SetTheme(theme.New(theme.ModConsole, theme.Standard))
 	view := ansi.Strip(o.View(80, 24))
 	for _, want := range []string{"FOMOD INSTALLER", "step 1 of 2", "CHOICE", "(•) One", "Next"} {
@@ -494,11 +494,59 @@ func TestFomodOverlayWalk(t *testing.T) {
 		t.Fatalf("FOMOD result = %#v", cmd())
 	}
 
-	cancel := NewFomodOverlay(cfg, "Sample", "Loadout A")
+	cancel := NewFomodOverlay(cfg, "Sample", "Loadout A", nil)
 	_, cmd = cancel.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	msg, ok = cmd().(FomodSelectionMsg)
 	if !ok || !msg.Cancelled {
 		t.Fatalf("cancel result = %#v", cmd())
+	}
+}
+
+// TestFomodOverlayPresetPrefillAndReset — 4.4: a saved preset prefills the
+// wizard, the notice reports the restore, and `d` returns to defaults.
+func TestFomodOverlayPresetPrefillAndReset(t *testing.T) {
+	cfg := &fomodengine.Config{
+		ModuleName: "Sample",
+		Steps: []fomodengine.Step{{Name: "Step 1", Groups: []fomodengine.Group{{
+			Name: "Choice", Type: fomodengine.SelectExactlyOne,
+			Options: []fomodengine.Option{
+				{Name: "One", Type: fomodengine.TypeOptional},
+				{Name: "Two", Type: fomodengine.TypeOptional},
+			},
+		}}}},
+	}
+	preset := fomodengine.Preset{Type: "fomod", Options: []fomodengine.PresetStep{{
+		Name: "Step 1", Groups: []fomodengine.PresetGroup{{
+			Name: "Choice", Choices: []fomodengine.PresetChoice{{Name: "Two", Idx: 1}},
+		}},
+	}}}
+	o := NewFomodOverlay(cfg, "Sample", "Loadout A", &preset)
+	o.SetTheme(theme.New(theme.ModConsole, theme.Standard))
+	if sel := o.Selection(); sel.Steps[0].Groups[0].Options[0] || !sel.Steps[0].Groups[0].Options[1] {
+		t.Fatalf("preset did not prefill the selection: %+v", sel)
+	}
+	if view := ansi.Strip(o.View(80, 24)); !strings.Contains(view, "preset restored") {
+		t.Fatalf("restore notice missing:\n%s", view)
+	}
+
+	o.Update(keyRune('d'))
+	if sel := o.Selection(); !sel.Steps[0].Groups[0].Options[0] || sel.Steps[0].Groups[0].Options[1] {
+		t.Fatalf("d did not restore defaults: %+v", sel)
+	}
+	if view := ansi.Strip(o.View(80, 24)); !strings.Contains(view, "defaults restored") {
+		t.Fatalf("defaults notice missing:\n%s", view)
+	}
+
+	// Stale preset: the choice no longer exists → warn notice, repaired state.
+	stale := fomodengine.Preset{Type: "fomod", Options: []fomodengine.PresetStep{{
+		Name: "Step 1", Groups: []fomodengine.PresetGroup{{
+			Name: "Choice", Choices: []fomodengine.PresetChoice{{Name: "Gone", Idx: 9}},
+		}},
+	}}}
+	staleOverlay := NewFomodOverlay(cfg, "Sample", "Loadout A", &stale)
+	staleView := ansi.Strip(staleOverlay.View(80, 24))
+	if !strings.Contains(staleView, "missing") {
+		t.Fatalf("stale preset warning missing:\n%s", staleView)
 	}
 }
 
