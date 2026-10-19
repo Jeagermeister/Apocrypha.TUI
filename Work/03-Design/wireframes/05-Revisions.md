@@ -1,6 +1,7 @@
 # 05 — Revisions — Apocrypha.TUI Wireframe
 
 > Screen `scr4` · Production: backlog 2.4 · package `internal/ui/screens/revisions` (Plan 02 §4)
+> **IMPLEMENTED 2026-10-18 (5.4):** list (REV/LABEL/WHEN/CHANGES with journal add/remove counts) · loadout scoping via `Services.RevisionScope` · pending phantom row · enter → plaintext diff overlay · r → global-revert confirm. F4 from Mods. Golden-frozen.
 > Spec: Plan 02 §2 (revisions/journal tables — list = journal group-by, diff, revert) · Plan 02 §4 (Revisions row → journal, phase 5) · Analysis 03 §a/§b12 (Apply Diff page — nearest C# parity; the C# app has no revision-list page) · Decisions: D-UI-1, D-UI-2, D-UI-8, D-UI-13
 
 ## Purpose

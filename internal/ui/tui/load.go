@@ -142,6 +142,17 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 		}
 	}
 
+	// Journal history for the Revisions screen, presented newest-first like
+	// the C# revisions page (Analysis 03 §Revisions).
+	if revs, err := svc.Revisions(ctx); err == nil {
+		for i := len(revs) - 1; i >= 0; i-- {
+			snap.Revisions = append(snap.Revisions, screens.RevisionSummary{
+				ID: revs[i].ID, Label: revs[i].Label, CreatedAt: revs[i].CreatedAt,
+				Entries: revs[i].Entries, Added: revs[i].Added, Removed: revs[i].Removed,
+			})
+		}
+	}
+
 	return snap
 }
 

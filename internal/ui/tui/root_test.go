@@ -166,6 +166,7 @@ type fakeActions struct {
 	nexusDownload nexusprotocol.URL
 	fomodCfg      *fomodengine.Config
 	fomodSel      *fomodengine.Selection
+	revertedTo    int64
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -291,6 +292,19 @@ func (f *fakeActions) RefreshLibraryUpdates(context.Context) (string, error) {
 
 func (f *fakeActions) UpdateLibraryItem(context.Context, int64, bool) (string, error) {
 	return "✓ Updated", nil
+}
+
+func (f *fakeActions) RevisionScope(context.Context, int64) (map[int64]bool, error) {
+	return nil, nil // nil scope = show all revisions (tests)
+}
+
+func (f *fakeActions) RevisionDiff(context.Context, int64, int64) ([]string, error) {
+	return []string{"+ items#42 Better Rewards", "~ loadouts#11 Loadout A"}, nil
+}
+
+func (f *fakeActions) RevertJournal(_ context.Context, toRev int64) (string, error) {
+	f.revertedTo = toRev
+	return "✓ Reverted", nil
 }
 
 func TestRootManageGame(t *testing.T) {

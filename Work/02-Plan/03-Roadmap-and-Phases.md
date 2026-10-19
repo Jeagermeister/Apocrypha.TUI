@@ -83,7 +83,7 @@ Repo scaffolding (`cmd/`, `internal/` per Plan 02 §1), Taskfile, CI (Gitea: bui
 | 5.1 | Thunderstore API + ror2mm handler + dependency resolver (**port the 12 scenarios first**) | Resolver scenarios green; ror2mm one-click installs a RoR2/Valheim-style modpack |
 | 5.2 | `games/bepinex`: ecosystem-schema loader (harvested JSON → ~200 games), pack/plugin install-rule routing, winhttp user.reg patcher (fixtures ported), protontricks detection/wrapping | **Core live-verified 2026-10-18** — Subnautica loader + Map plugin loaded; schema-driven registry/protontricks wrapping remain |
 | 5.3 | mod.io source (api-key, expiring links, MD5 verify) | BG3-deferred but source works via a test game |
-| 5.4 | Diagnostics framework generalization + Revisions screen (list/diff/revert) + Settings screen (3-widget data-driven editor) | Parity screens closed |
+| 5.4 | Diagnostics framework generalization + Revisions screen (list/diff/revert) + Settings screen (3-widget data-driven editor) | Revisions + Settings landed 2026-10-18; diff-preview/self-update/welcome/uninstall remain |
 | 5.5 | Local game-version recognition: depotcache protobuf parsing + local file hashing + hashdb + Recognize job/footer button | Login-free vanilla recognition on a real Steam install (spec: Analysis 04 §6) |
 
 **Gate G5:** parity checklist walk (Analysis 03 §a/§b) — every item ✅ / deferred-by-decision / dropped-by-decision.

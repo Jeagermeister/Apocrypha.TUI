@@ -9,13 +9,16 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/config"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/download"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
@@ -27,6 +30,8 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/home"
 	libraryui "github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/mods"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/revisions"
+	settingsui "github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/settings"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
@@ -52,6 +57,9 @@ type Options struct {
 	// Theme is the resolved look from config (2.8.1). nil uses the shell's
 	// terminal-safe fallback, which keeps headless unit tests color-free.
 	Theme *theme.Theme
+	// Config is the live app configuration the Settings screen edits. nil in
+	// headless contexts without one.
+	Config *config.Config
 }
 
 // actionResultMsg is the async completion of an Actions call.
@@ -67,6 +75,15 @@ type diffResultMsg struct {
 	title string
 	lines []string
 	err   error
+}
+
+// revisionsScopeMsg carries a loadout's revision-id filter — either the
+// initial fetch before the Revisions screen is pushed, or a refresh after a
+// mutating action while the screen is open.
+type revisionsScopeMsg struct {
+	loadoutID int64
+	scope     map[int64]bool
+	err       error
 }
 
 // snapshotMsg is a freshly read world state, produced off the event loop.
@@ -131,6 +148,8 @@ const (
 	pendingInstallLibrary
 	pendingDeleteLibrary
 	pendingUpdateLibrary
+	pendingRevertJournal
+	pendingSettingPath
 )
 
 // Root is the top-level tea.Model: it owns the shell, the shared snapshot, and
@@ -140,6 +159,11 @@ type Root struct {
 	snap    *screens.Snapshot
 	actions Actions
 	ctx     context.Context
+
+	// cfg/look back the Settings screen: edits mutate cfg.Settings, persist
+	// through cfg.Save, and live-apply look rows through shell.SetTheme.
+	cfg  *config.Config
+	look *theme.Theme
 
 	pending          pendingKind
 	pendingID        int64
@@ -186,6 +210,8 @@ func New(snap screens.Snapshot, opts Options) *Root {
 	}
 	r := &Root{
 		snap: &snap, actions: opts.Actions, ctx: ctx,
+		cfg:              opts.Config,
+		look:             opts.Theme,
 		jobs:             jobs.New(),
 		jobEvents:        make(chan jobs.Event, 64),
 		jobLast:          make(map[string]jobs.Event),
@@ -486,6 +512,69 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, nil
 	case screens.DiffLoadoutMsg:
 		return r, r.diff(m.LoadoutID)
+	case screens.OpenRevisionsMsg:
+		// Fetch the loadout's revision-id scope off the event loop, then push
+		// the screen (it renders rows from the shared snapshot).
+		if r.actions == nil {
+			r.shell.Push(revisions.New(r.snap, m.LoadoutID, nil))
+			return r, nil
+		}
+		loadoutID := m.LoadoutID
+		return r, func() tea.Msg {
+			scope, err := r.actions.RevisionScope(r.ctx, loadoutID)
+			return revisionsScopeMsg{loadoutID: loadoutID, scope: scope, err: err}
+		}
+	case revisionsScopeMsg:
+		// Refresh path: the screen is already open for this loadout.
+		if scr, ok := r.shell.Stack().Top().(*revisions.Screen); ok && scr.LoadoutID() == m.loadoutID {
+			scr.SetScope(m.scope)
+			return r, nil
+		}
+		if m.err != nil {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelWarn,
+				Text: "revision scope failed — showing all revisions",
+			})
+		}
+		r.shell.Push(revisions.New(r.snap, m.loadoutID, m.scope))
+		return r, nil
+	case screens.RevisionDiffMsg:
+		return r, r.revisionDiff(m.RevID, m.Label)
+	case screens.RevertToRevisionMsg:
+		// D23: revert is GLOBAL — the dialog must say so plainly.
+		r.pending, r.pendingName = pendingRevertJournal, m.Label
+		r.pendingID = m.RevID
+		r.shell.OpenDialog(shell.Spec{
+			Title: fmt.Sprintf("Revert to r%d?", m.RevID),
+			Body: []string{
+				fmt.Sprintf("Rewinds ALL state — every game and loadout — to r%d.", m.RevID),
+				"Game folders on disk are NOT touched; re-apply loadouts to reconverge.",
+				"The revert itself is recorded as a new revision.",
+			},
+			Buttons: []shell.Button{
+				{ID: "cancel", Label: "Cancel", Default: true},
+				{ID: "revert", Label: "Revert", Danger: true},
+			},
+		})
+		return r, nil
+	case screens.SetSettingMsg:
+		r.applySetting(m.Key, m.Value)
+		return r, nil
+	case screens.OpenPathSettingMsg:
+		r.pending, r.pendingName = pendingSettingPath, m.Key
+		r.shell.OpenDialog(shell.Spec{
+			Title: m.Label,
+			Body: []string{
+				"Absolute path for the datastore (CAS + archives + database).",
+				"Leave empty to restore the XDG default. Takes effect on restart.",
+			},
+			Input: &shell.InputField{Label: "Path", Value: m.Current},
+			Buttons: []shell.Button{
+				{ID: "cancel", Label: "Cancel"},
+				{ID: "save", Label: "Save", Default: true},
+			},
+		})
+		return r, nil
 	case screens.LaunchGameMsg:
 		return r, r.runAction(jobSpec{kind: "launch", label: "Launch game"}, func(ctx context.Context) (string, error) {
 			return r.actions.Launch(ctx, m.InstallationID, m.LoadoutID)
@@ -514,6 +603,16 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		*r.snap = m.snap
 		r.shell.SetStatus(r.statusSegments())
+		// A Revisions screen open across a mutating action needs its loadout
+		// scope refreshed (e.g. the revert revision itself touches the
+		// loadout's entities).
+		if scr, ok := r.shell.Stack().Top().(*revisions.Screen); ok && scr.LoadoutID() != 0 && r.actions != nil {
+			loadoutID := scr.LoadoutID()
+			return r, func() tea.Msg {
+				scope, err := r.actions.RevisionScope(r.ctx, loadoutID)
+				return revisionsScopeMsg{loadoutID: loadoutID, scope: scope, err: err}
+			}
+		}
 		return r, nil
 	case jobEventMsg:
 		ev := jobs.Event(m)
@@ -1041,6 +1140,16 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 				return r.actions.UpdateLibraryItem(ctx, id, keep)
 			})
 		}
+	case pendingRevertJournal:
+		if res.ButtonID == "revert" {
+			return r.runAction(jobSpec{kind: "sync", label: fmt.Sprintf("Revert journal to r%d", id)}, func(ctx context.Context) (string, error) {
+				return r.actions.RevertJournal(ctx, id)
+			})
+		}
+	case pendingSettingPath:
+		if res.ButtonID == "save" {
+			r.applySetting(r.pendingName, strings.TrimSpace(res.Input))
+		}
 	case pendingDeleteLibrary:
 		if res.ButtonID == "delete" {
 			name := r.pendingName
@@ -1082,6 +1191,114 @@ func (r *Root) diff(loadoutID int64) tea.Cmd {
 		lines, err := r.actions.Diff(r.ctx, loadoutID)
 		return diffResultMsg{title: title, lines: lines, err: err}
 	}
+}
+
+// revisionDiff renders one committed revision's journal window, (rev-1, rev].
+func (r *Root) revisionDiff(revID int64, label string) tea.Cmd {
+	if r.actions == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		lines, err := r.actions.RevisionDiff(r.ctx, revID-1, revID)
+		return diffResultMsg{title: fmt.Sprintf("r%d — %s", revID, label), lines: lines, err: err}
+	}
+}
+
+// applySetting validates, persists, and live-applies one Settings-screen edit.
+// Combo/toggle values are valid by construction; only free-form inputs (the
+// storage path, range-checked ints) need guards here.
+func (r *Root) applySetting(key, value string) {
+	toast := func(level shell.Level, text string) {
+		r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: level, Text: text})
+	}
+	if r.cfg == nil {
+		toast(shell.LevelWarn, "no config in this context — setting not saved")
+		return
+	}
+	s := r.cfg.Settings // copy; assign back only after validation
+	look := false
+	restart := false
+	switch key {
+	case settingsui.KeyDataDir:
+		if value != "" && !filepath.IsAbs(value) {
+			toast(shell.LevelError, "storage location must be an absolute path (empty = XDG default)")
+			return
+		}
+		s.DataDir = value
+		restart = true
+	case settingsui.KeyMaxParallel:
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > 16 {
+			toast(shell.LevelError, "max parallel downloads must be within [1,16]")
+			return
+		}
+		s.MaxParallelDownloads = n
+	case settingsui.KeyLogLevel:
+		switch value {
+		case "debug", "info", "warn", "error":
+			s.LogLevel = value
+		default:
+			toast(shell.LevelError, "invalid log level "+value)
+			return
+		}
+		restart = true
+	case settingsui.KeyPalette:
+		p, _ := theme.ParsePalette(value)
+		s.Palette = p.String()
+		look = true
+	case settingsui.KeyDensity:
+		d, _ := theme.ParseDensity(value)
+		s.Density = d.String()
+		look = true
+	case settingsui.KeyBorderStyle:
+		b, _ := theme.ParseBorderStyle(value)
+		s.BorderStyle = b.String()
+		look = true
+	case settingsui.KeyLayoutShape:
+		sh, _ := theme.ParseLayoutShape(value)
+		s.LayoutShape = sh.String()
+		look = true
+	case settingsui.KeySystemExtractor:
+		s.UseSystemExtractor = value == "true"
+	case settingsui.KeyProtocolHandlers:
+		s.RegisterProtocolHandlers = value == "true"
+		restart = true
+	default:
+		toast(shell.LevelWarn, "unknown setting "+key)
+		return
+	}
+	r.cfg.Settings = s
+	if err := r.cfg.Save(); err != nil {
+		toast(shell.LevelError, "save failed: "+err.Error())
+		return
+	}
+	if look {
+		r.applyLook()
+	}
+	text := "✓ saved"
+	if restart {
+		text += " — takes effect on restart"
+	}
+	toast(shell.LevelSuccess, text)
+}
+
+// applyLook re-resolves the theme from the saved look settings, keeping the
+// active color profile (NewLookProfile — With* would reset to truecolor).
+func (r *Root) applyLook() {
+	if r.cfg == nil {
+		return
+	}
+	s := r.cfg.Settings
+	p, _ := theme.ParsePalette(s.Palette)
+	d, _ := theme.ParseDensity(s.Density)
+	b, _ := theme.ParseBorderStyle(s.BorderStyle)
+	sh, _ := theme.ParseLayoutShape(s.LayoutShape)
+	profile := theme.DetectColorProfile()
+	if r.look != nil {
+		profile = r.look.Profile
+	}
+	r.look = theme.NewLookProfile(p, d, b, sh, profile)
+	r.shell.SetTheme(r.look)
 }
 
 // loadoutByID finds a loadout summary across managed games.
@@ -1146,6 +1363,8 @@ func (r *Root) screen(id string) (shell.Screen, bool) {
 		return libraryui.New(r.snap), true
 	case "downloads":
 		return downloads.New(r.snap), true
+	case "settings":
+		return settingsui.New(r.snap, r.cfg), true
 	}
 	return nil, false
 }
@@ -1211,6 +1430,14 @@ func Dump(snap screens.Snapshot, opts Options, width, height int, screenID strin
 		var id int64
 		if _, err := fmt.Sscanf(screenID, "mods:%d", &id); err == nil {
 			r.Update(screens.OpenLoadoutMsg{LoadoutID: id})
+		}
+	case strings.HasPrefix(screenID, "revisions:"):
+		// Headless: no actions → push directly with an unscoped (all) view and
+		// a frozen clock so dumps stay deterministic for docs/goldens.
+		var id int64
+		if _, err := fmt.Sscanf(screenID, "revisions:%d", &id); err == nil {
+			r.shell.Push(revisions.NewAt(r.snap, id, nil,
+				func() time.Time { return time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC) }))
 		}
 	case screenID == "jobs":
 		r.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})

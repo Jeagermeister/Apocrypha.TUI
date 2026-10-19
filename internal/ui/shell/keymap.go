@@ -50,6 +50,7 @@ const (
 	ActionAbout          = "about"
 	ActionLibrary        = "library"
 	ActionDownloads      = "downloads"
+	ActionSettings       = "settings"
 	ActionLibraryUpdates = "library-updates"
 	ActionNexusLogin     = "nexus-login"
 	ActionNexusLogout    = "nexus-logout"
