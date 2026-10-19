@@ -53,6 +53,7 @@ func newRootCmd() *cobra.Command {
 		RunE: runRoot,
 	}
 	root.AddCommand(newStatusCmd())
+	root.AddCommand(newDiagnosticsCmd())
 	root.AddCommand(newGameCmd())
 	root.AddCommand(newLoadoutCmd())
 	root.AddCommand(newLibraryCmd())
