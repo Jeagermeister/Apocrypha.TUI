@@ -6,6 +6,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -29,6 +30,7 @@ import (
 	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/cas"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/diskstate"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/fomodchoices"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/syncstate"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
@@ -40,17 +42,18 @@ import (
 // the TUI presenters) consume. Nothing above internal/app constructs these
 // ad hoc (package app doc).
 type Services struct {
-	app        *App
-	Games      *game.Repo
-	Loadouts   *loadout.Store
-	Library    *library.Store
-	NexusAuth  *nexusauth.Manager
-	NexusAPI   *nexusclient.Client
-	NexusCache *nexusclient.Store
-	Downloads  *download.Manager
-	Manager    *loadout.Manager
-	DiskState  *diskstate.Store
-	SyncState  *syncstate.Store
+	app          *App
+	Games        *game.Repo
+	Loadouts     *loadout.Store
+	Library      *library.Store
+	NexusAuth    *nexusauth.Manager
+	NexusAPI     *nexusclient.Client
+	NexusCache   *nexusclient.Store
+	Downloads    *download.Manager
+	Manager      *loadout.Manager
+	DiskState    *diskstate.Store
+	SyncState    *syncstate.Store
+	FomodChoices *fomodchoices.Store
 	// Launch runs a game and blocks until exit (1.7 seam — defaults to
 	// steam://run + reaper wait; tests inject fakes, APOCRYPHA_LAUNCH_DRY_RUN
 	// no-ops it).
@@ -96,17 +99,18 @@ func NewServices(a *App) (*Services, error) {
 	}
 	nexusAuth := nexusauth.NewManager(nexusauth.NewStore(a.DB.SQL()), nexusauth.DefaultConfig())
 	s := &Services{
-		app:        a,
-		Games:      game.NewRepo(a.DB.SQL()),
-		Loadouts:   loadout.NewStore(a.DB.SQL(), a.Journal),
-		Library:    lib,
-		NexusAuth:  nexusAuth,
-		NexusAPI:   nexusclient.New(nil, nexusAuth, nexusclient.DefaultConfig(nexusAuth.Config, Version)),
-		NexusCache: nexusclient.NewStore(a.DB.SQL()),
-		Downloads:  download.NewManager(nil),
-		DiskState:  diskstate.New(a.DB.SQL()),
-		SyncState:  syncstate.New(a.DB.SQL()),
-		Launch:     launchFunc(),
+		app:          a,
+		Games:        game.NewRepo(a.DB.SQL()),
+		Loadouts:     loadout.NewStore(a.DB.SQL(), a.Journal),
+		Library:      lib,
+		NexusAuth:    nexusAuth,
+		NexusAPI:     nexusclient.New(nil, nexusAuth, nexusclient.DefaultConfig(nexusAuth.Config, Version)),
+		NexusCache:   nexusclient.NewStore(a.DB.SQL()),
+		Downloads:    download.NewManager(nil),
+		DiskState:    diskstate.New(a.DB.SQL()),
+		SyncState:    syncstate.New(a.DB.SQL()),
+		FomodChoices: fomodchoices.New(a.DB.SQL()),
+		Launch:       launchFunc(),
 	}
 	s.executors = make(map[int64]*executor.Executor)
 	s.Manager = &loadout.Manager{
@@ -560,21 +564,83 @@ func (s *Services) ReinstallLibraryItem(ctx context.Context, loadoutID, itemID i
 // InstallLibraryItemWithFomod installs a FOMOD using the wizard's selection.
 // It is the explicit opt-in path: a nil selection means the model defaults.
 func (s *Services) InstallLibraryItemWithFomod(ctx context.Context, loadoutID, itemID int64, sel *fomodengine.Selection) (installer.ChainResult, error) {
-	return s.installLibraryItem(ctx, loadoutID, itemID, sel, true)
+	res, err := s.installLibraryItem(ctx, loadoutID, itemID, sel, true)
+	if err != nil || !res.Supported || sel == nil {
+		return res, err
+	}
+	s.saveFomodPreset(ctx, itemID, loadoutID, *sel)
+	return res, nil
 }
 
 // FomodConfig reads and parses the library item's ModuleConfig.xml without
-// writing anything. The TUI uses it to open the wizard.
-func (s *Services) FomodConfig(ctx context.Context, itemID int64) (*fomodengine.Config, error) {
+// writing anything, plus the saved preset for this loadout scope (falling back
+// to the library default). The TUI uses both to open a prefilled wizard.
+func (s *Services) FomodConfig(ctx context.Context, itemID, loadoutID int64) (*fomodengine.Config, *fomodengine.Preset, error) {
 	root, err := s.Library.Tree(ctx, itemID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfg, err := installer.ReadFomodConfig(ctx, root, s.fomodReadFile)
 	if errors.Is(err, installer.ErrNoFomod) {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return cfg, err
+	if err != nil {
+		return nil, nil, err
+	}
+	preset, _ := s.fomodPreset(ctx, itemID, loadoutID)
+	return cfg, preset, nil
+}
+
+// fomodPreset loads the saved choice set for a scope, falling back to the
+// library default. Empty presets are treated as absent (defaults).
+func (s *Services) fomodPreset(ctx context.Context, itemID, loadoutID int64) (*fomodengine.Preset, bool) {
+	row, ok, err := s.FomodChoices.Get(ctx, itemID, loadoutID)
+	if err != nil {
+		s.app.Logger.Warn("fomod: read preset", "item", itemID, "loadout", loadoutID, "err", err)
+		return nil, false
+	}
+	if !ok && loadoutID != 0 {
+		row, ok, err = s.FomodChoices.Get(ctx, itemID, 0)
+		if err != nil {
+			s.app.Logger.Warn("fomod: read default preset", "item", itemID, "err", err)
+			return nil, false
+		}
+	}
+	if !ok {
+		return nil, false
+	}
+	var preset fomodengine.Preset
+	if err := json.Unmarshal([]byte(row.ChoicesJSON), &preset); err != nil {
+		s.app.Logger.Warn("fomod: decode preset", "item", itemID, "err", err)
+		return nil, false
+	}
+	if preset.Empty() {
+		return nil, false
+	}
+	return &preset, true
+}
+
+// saveFomodPreset records a successful wizard selection (implicit preset).
+// Failures are logged, never fatal: the install already happened.
+func (s *Services) saveFomodPreset(ctx context.Context, itemID, loadoutID int64, sel fomodengine.Selection) {
+	root, err := s.Library.Tree(ctx, itemID)
+	if err != nil {
+		s.app.Logger.Warn("fomod: preset tree", "item", itemID, "err", err)
+		return
+	}
+	cfg, err := installer.ReadFomodConfig(ctx, root, s.fomodReadFile)
+	if err != nil || cfg == nil {
+		s.app.Logger.Warn("fomod: preset config", "item", itemID, "err", err)
+		return
+	}
+	data, err := json.Marshal(cfg.PresetFromSelection(sel))
+	if err != nil {
+		s.app.Logger.Warn("fomod: encode preset", "item", itemID, "err", err)
+		return
+	}
+	if err := s.FomodChoices.Save(ctx, itemID, loadoutID, string(data), "wizard"); err != nil {
+		s.app.Logger.Warn("fomod: save preset", "item", itemID, "loadout", loadoutID, "err", err)
+	}
 }
 
 func (s *Services) fomodReadFile(ctx context.Context, f library.File) ([]byte, error) {
@@ -605,6 +671,20 @@ func (s *Services) installLibraryItem(ctx context.Context, loadoutID, itemID int
 	if err != nil {
 		return installer.ChainResult{}, err
 	}
+	// No explicit wizard selection (reinstall/update/CLI): replay the saved
+	// preset instead of silently using FOMOD defaults (4.4). A FOMOD without a
+	// recorded preset stays refused on reinstall — better than guessing.
+	hasPreset := false
+	if fomodSel == nil {
+		if preset, ok := s.fomodPreset(ctx, itemID, loadoutID); ok {
+			if cfg, err := installer.ReadFomodConfig(ctx, root, s.fomodReadFile); err == nil && cfg != nil {
+				applied, report := cfg.ApplyPreset(*preset)
+				fomodSel = &applied
+				hasPreset = true
+				s.app.Logger.Info("fomod: preset applied", "item", itemID, "loadout", loadoutID, "summary", report.Summary())
+			}
+		}
+	}
 	s.syncGate.RLock()
 	defer s.syncGate.RUnlock()
 	unlock := s.lockInstallation(l.InstallationID)
@@ -614,7 +694,7 @@ func (s *Services) installLibraryItem(ctx context.Context, loadoutID, itemID int
 	if g.Module == game.ModuleBepInEx {
 		opts.BepInEx = &installer.BepInExLoader{}
 	}
-	if useFomod {
+	if useFomod || hasPreset {
 		prefix := ""
 		if len(g.InstallTargets) > 0 {
 			prefix = g.InstallTargets[0].Destination
@@ -881,6 +961,14 @@ func (s *Services) UpdateLibraryItem(ctx context.Context, itemID int64, keepOld 
 			return "", err
 		}
 		newItemID = item.ID
+	}
+
+	// Carry the recorded FOMOD choices to the replacement item so the install
+	// below replays the same variant (4.4).
+	if newItemID != itemID {
+		if err := s.FomodChoices.Copy(ctx, itemID, newItemID); err != nil {
+			s.app.Logger.Warn("library: copy fomod choices", "from", itemID, "to", newItemID, "err", err)
+		}
 	}
 
 	// Install the replacement first (data-safe: a failed install leaves the

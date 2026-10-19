@@ -130,7 +130,7 @@ func renderGolden(screen string, width, height int) string {
 				},
 			}},
 		}}}
-		r.Shell().OpenOverlay(shell.NewFomodOverlay(cfg, "Faster Scanning", "Loadout A"))
+		r.Shell().OpenOverlay(shell.NewFomodOverlay(cfg, "Faster Scanning", "Loadout A", nil))
 		return r.View().Content
 	default:
 		return Dump(snap, goldenOptions(), width, height, screen)

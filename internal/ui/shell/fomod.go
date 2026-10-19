@@ -37,14 +37,24 @@ type FomodOverlay struct {
 	err    string
 	done   bool
 	theme  *theme.Theme
+
+	// presetReport is non-nil when a saved preset prefilled this wizard; it
+	// drives the notice line (report summary) and disappears on reset.
+	presetReport *fomodengine.PresetReport
+	defaulted    bool
 }
 
-// NewFomodOverlay builds the wizard with the model's default selection.
-func NewFomodOverlay(cfg *fomodengine.Config, modName, target string) *FomodOverlay {
-	return &FomodOverlay{
-		cfg: cfg, modName: modName, target: target,
-		sel: cfg.DefaultSelection(), btn: 2,
+// NewFomodOverlay builds the wizard. A non-empty preset prefills the selection
+// (4.4); the restore report is shown above the step body.
+func NewFomodOverlay(cfg *fomodengine.Config, modName, target string, preset *fomodengine.Preset) *FomodOverlay {
+	o := &FomodOverlay{cfg: cfg, modName: modName, target: target, btn: 2}
+	o.sel = cfg.DefaultSelection()
+	if preset != nil && !preset.Empty() {
+		applied, report := cfg.ApplyPreset(*preset)
+		o.sel = applied
+		o.presetReport = &report
 	}
+	return o
 }
 
 // Title implements Overlay.
@@ -99,6 +109,13 @@ func (o *FomodOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 	case "right", "l":
 		if o.btns {
 			o.btn = clampInt(o.btn+1, 0, 2)
+		}
+	case "d":
+		if !o.btns {
+			o.sel = o.cfg.DefaultSelection()
+			o.presetReport = nil
+			o.defaulted = true
+			o.err = ""
 		}
 	case "space":
 		if !o.btns {
@@ -183,6 +200,9 @@ func (o *FomodOverlay) View(width, height int) string {
 		meta = th.MetaText(fmt.Sprintf("step %d of %d · target: %s", o.step+1, len(o.cfg.Steps), o.target))
 	}
 	lines := []string{title, meta}
+	if notice := o.presetLine(); notice != "" {
+		lines = append(lines, notice)
+	}
 
 	progW := 28
 	if width-8 < progW {
@@ -256,8 +276,29 @@ func (o *FomodOverlay) View(width, height int) string {
 			}
 		}
 	}
-	lines = append(lines, "", "  "+strings.Join(buttons, "  "), "", o.hint("↑↓ option · space select · tab buttons · esc cancel"))
+	lines = append(lines, "", "  "+strings.Join(buttons, "  "), "", o.hint("↑↓ option · space select · d defaults · tab buttons · esc cancel"))
 	return padFrame(lines, width, height)
+}
+
+// presetLine renders the restore notice (empty when there is nothing to say).
+func (o *FomodOverlay) presetLine() string {
+	switch {
+	case o.presetReport != nil:
+		summary := o.presetReport.Summary()
+		if o.theme != nil {
+			if o.presetReport.Clean() {
+				return "  " + o.theme.OKStyle.Render("✓ "+summary)
+			}
+			return "  " + o.theme.WarnStyle.Render("! "+summary)
+		}
+		return "  " + summary
+	case o.defaulted:
+		if o.theme != nil {
+			return "  " + o.theme.MetaText("defaults restored")
+		}
+		return "  defaults restored"
+	}
+	return ""
 }
 
 func (o *FomodOverlay) label(s string) string {

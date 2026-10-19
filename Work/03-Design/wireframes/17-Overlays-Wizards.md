@@ -296,6 +296,11 @@ Success state: `Close` button; `esc`/`enter`/`space` all close.
 
 ## FOMOD installer wizard
 
+**IMPLEMENTED 2026-10-18/19 (4.3):** step-walker with radio/checkbox, Required locks,
+progress, Back/Next/Cancel · saved presets prefill the wizard with a restore/repair
+notice and `d` resets to defaults · successful installs record the choices per
+(library item, loadout), replayed on reinstall/update (D43).
+
 Entry: Library → mod-detail dialog → `Install → <loadout>` on a FOMOD-flagged item (docs 06/18). Spec: Analysis 03 §b6 — the C# `IGuidedInstaller` seam ("console step-walker — cleanest seam in the codebase"); Plan 02 §4 phase-4 row: radio/checkbox per group-type, **Required locked**, validator ported, percent bar, images→text (Analysis 03 §e).
 
 **Anatomy:** title = mod name · meta `step N of M · target: <loadout | —>` · percent bar (`step/M` — 0 % / 33 % / 66 % for the 3-step sample; M is data-driven from the installer XML, not fixed). Groups render as **radio** `( )/(•)` (single-select within group) or **checkbox** `[ ]/[✓]`. Required options are locked-checked, dimmed and suffixed `(Required)` — toggling is a no-op. The cursor option's description renders inline (wrapped); installer images degrade to text. Button bar: `Cancel | Back (dim at step 1) | Next →` — last step becomes `Install ✓`.
