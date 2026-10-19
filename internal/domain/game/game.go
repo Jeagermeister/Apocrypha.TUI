@@ -77,6 +77,18 @@ type Game struct {
 	// the game needs a game-specific installer that has not landed yet; the
 	// install chain then reports "no installer supports this item".
 	InstallTargets []InstallTarget
+	// PluginRoutes are the BepInEx ecosystem schema's install rules (route,
+	// extension filters, default flag) consumed by the plugin-router
+	// installer. Only BepInEx-family games carry them.
+	PluginRoutes []PluginRoute
+}
+
+// PluginRoute is one BepInEx install rule from the harvested ecosystem schema
+// (route + the extensions that belong there + whether it is the fallback).
+type PluginRoute struct {
+	Route      string
+	Extensions []string
+	Default    bool
 }
 
 // InstallTarget is the Go form of the C# InstallFolderTarget: where simple
@@ -259,6 +271,15 @@ var registry = []Game{
 			KnownSourceFolderNames:   []string{"BepInEx/plugins", "plugins"},
 			KnownValidFileExtensions: []string{".dll"},
 		}},
+		// Ecosystem-schema install rules (5.2): the plugin router honors
+		// core/patchers/monomod/config routes and .mm.dll monomod routing.
+		PluginRoutes: []PluginRoute{
+			{Route: "BepInEx/plugins", Extensions: []string{".dll"}, Default: true},
+			{Route: "BepInEx/core"},
+			{Route: "BepInEx/patchers"},
+			{Route: "BepInEx/monomod", Extensions: []string{".mm.dll"}},
+			{Route: "BepInEx/config"},
+		},
 	},
 }
 
@@ -304,6 +325,15 @@ func Registry() []Game {
 			}
 		}
 		out[i].InstallTargets = targets
+		routes := make([]PluginRoute, len(out[i].PluginRoutes))
+		for j, r := range out[i].PluginRoutes {
+			routes[j] = PluginRoute{
+				Route:      r.Route,
+				Extensions: append([]string(nil), r.Extensions...),
+				Default:    r.Default,
+			}
+		}
+		out[i].PluginRoutes = routes
 	}
 	return out
 }

@@ -9,7 +9,7 @@ Apocrypha // Home ▸ No Man's Sky                                              
 ║   ──────────────────────────────────────────────────────────────────────────────────────────────────────────────── ║
 ║   ▌ A      Loadout A                                                                 ✓ ACTIVE   never              ║
 ║                                                                                                                    ║
-║   enter open · n new · c clone · delete delete · x unmanage · esc back                                             ║
+║   enter open · n new · c clone · delete delete · x unmanage · f5 diag · esc back                                   ║
 ║                                                                                                                    ║
 ║                                                                                                                    ║
 ║                                                                                                                    ║
@@ -27,4 +27,4 @@ Apocrypha // Home ▸ No Man's Sky                                              
 ║                                                                                                                    ║
 ╚════════════════════════════════════════════════════════════════════════════════════════════════════════════════════╝
 ⇣ 1 active · 1 paused · 45% · 3.2 MB/s │ ⚡ not logged in │ standard · mod console                                    
-enter open · n new · c clone · delete delete · x unmanage · esc back                 F1 help · ctrl+P palette · q quit
+enter open · n new · c clone · delete delete · x unmanage · f5 health check          F1 help · ctrl+P palette · q quit

@@ -19,11 +19,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/config"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/diagnosis"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/download"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/jobs"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+	diagnosticsui "github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/diagnostics"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/downloads"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/games"
@@ -84,6 +86,13 @@ type revisionsScopeMsg struct {
 	loadoutID int64
 	scope     map[int64]bool
 	err       error
+}
+
+// diagnosticsResultMsg delivers a completed health report.
+type diagnosticsResultMsg struct {
+	report  diagnosis.Report
+	context string
+	err     error
 }
 
 // snapshotMsg is a freshly read world state, produced off the event loop.
@@ -571,6 +580,43 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, nil
 	case screens.RevisionDiffMsg:
 		return r, r.revisionDiff(m.RevID, m.Label)
+	case screens.OpenDiagnosticsMsg:
+		return r, r.runDiagnostics(m.InstallationID, m.LoadoutID)
+	case diagnosticsResultMsg:
+		if m.err != nil {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelError, Text: "diagnostics failed: " + m.err.Error(),
+			})
+			return r, nil
+		}
+		r.shell.Push(diagnosticsui.New(m.report, m.context))
+		return r, nil
+	case shell.HealthCheckMsg:
+		if r.lastLoadoutID == 0 {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelWarn,
+				Text: "open a loadout first — no health-check context",
+			})
+			return r, nil
+		}
+		lo, ok := r.loadoutByID(r.lastLoadoutID)
+		if !ok {
+			r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: shell.LevelWarn, Text: "loadout no longer exists"})
+			return r, nil
+		}
+		return r, r.runDiagnostics(lo.InstallationID, lo.ID)
+	case screens.OpenDiagnosticMsg:
+		body := []string{
+			"severity: " + m.Severity + " · source: " + m.Source,
+			"",
+		}
+		body = append(body, strings.Split(m.Detail, "\n")...)
+		r.shell.OpenDialog(shell.Spec{
+			Title:   m.Title,
+			Body:    body,
+			Buttons: []shell.Button{{ID: "close", Label: "Close", Default: true}},
+		})
+		return r, nil
 	case screens.RevertToRevisionMsg:
 		// D23: revert is GLOBAL — the dialog must say so plainly.
 		r.pending, r.pendingName = pendingRevertJournal, m.Label
@@ -1232,6 +1278,42 @@ func (r *Root) revisionDiff(revID int64, label string) tea.Cmd {
 	return func() tea.Msg {
 		lines, err := r.actions.RevisionDiff(r.ctx, revID-1, revID)
 		return diffResultMsg{title: fmt.Sprintf("r%d — %s", revID, label), lines: lines, err: err}
+	}
+}
+
+// runDiagnostics executes the health report off the event loop (storage
+// probes, xdg-mime, /proc scan) and pushes the screen with its context label.
+func (r *Root) runDiagnostics(installationID, loadoutID int64) tea.Cmd {
+	if r.actions == nil {
+		return nil
+	}
+	context := r.diagnosticsContext(installationID, loadoutID)
+	return func() tea.Msg {
+		rep, err := r.actions.Diagnostics(r.ctx, installationID, loadoutID)
+		return diagnosticsResultMsg{report: rep, context: context, err: err}
+	}
+}
+
+// diagnosticsContext builds "Game · Loadout" for the screen header.
+func (r *Root) diagnosticsContext(installationID, loadoutID int64) string {
+	gameName := ""
+	for _, g := range r.snap.Managed {
+		if g.ID == installationID {
+			gameName = g.Name
+			break
+		}
+	}
+	loadoutName := ""
+	if lo, ok := r.loadoutByID(loadoutID); ok {
+		loadoutName = lo.Name
+	}
+	switch {
+	case gameName != "" && loadoutName != "":
+		return gameName + " · " + loadoutName
+	case gameName != "":
+		return gameName
+	default:
+		return loadoutName
 	}
 }
 

@@ -255,3 +255,18 @@ type OpenPathSettingMsg struct {
 	Label   string
 	Current string
 }
+
+// OpenDiagnosticsMsg runs the health check for a game/loadout context and
+// pushes the Diagnostics screen (wireframe 11: F5).
+type OpenDiagnosticsMsg struct {
+	InstallationID int64
+	LoadoutID      int64
+}
+
+// OpenDiagnosticMsg asks the root to open one entry's plaintext detail dialog.
+type OpenDiagnosticMsg struct {
+	Title    string
+	Severity string
+	Source   string
+	Detail   string
+}

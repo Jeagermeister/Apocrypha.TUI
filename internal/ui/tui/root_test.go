@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/diagnosis"
 	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
@@ -305,6 +306,14 @@ func (f *fakeActions) RevisionDiff(context.Context, int64, int64) ([]string, err
 func (f *fakeActions) RevertJournal(_ context.Context, toRev int64) (string, error) {
 	f.revertedTo = toRev
 	return "✓ Reverted", nil
+}
+
+func (f *fakeActions) Diagnostics(context.Context, int64, int64) (diagnosis.Report, error) {
+	return diagnosis.Report{Entries: []diagnosis.Diagnostic{
+		{Severity: diagnosis.Error, Title: "BepInEx loader is not installed at the game root", Source: "Subnautica", Detail: "Missing:\n  winhttp.dll"},
+		{Severity: diagnosis.Warn, Title: "Low free disk space", Source: "storage", Detail: "900 MB free"},
+		{Severity: diagnosis.Info, Title: "Journal healthy — 35 revisions", Source: "journal", Detail: "Newest: r35"},
+	}}, nil
 }
 
 func TestRootManageGame(t *testing.T) {

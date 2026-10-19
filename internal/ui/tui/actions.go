@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/app"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/diagnosis"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/detect"
@@ -83,6 +84,8 @@ type Actions interface {
 	RevisionDiff(ctx context.Context, from, to int64) ([]string, error)
 	// RevertJournal rewinds the GLOBAL journal to a revision (D23).
 	RevertJournal(ctx context.Context, toRev int64) (string, error)
+	// Diagnostics runs the health-check emitters for a game/loadout context.
+	Diagnostics(ctx context.Context, installationID, loadoutID int64) (diagnosis.Report, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -453,4 +456,8 @@ func (a serviceActions) RevertJournal(ctx context.Context, toRev int64) (string,
 		return "", err
 	}
 	return fmt.Sprintf("✓ Reverted to r%d (recorded as r%d) — re-apply loadouts to reconverge the game folders", toRev, newRev), nil
+}
+
+func (a serviceActions) Diagnostics(ctx context.Context, installationID, loadoutID int64) (diagnosis.Report, error) {
+	return a.svc.Diagnose(ctx, installationID, loadoutID), nil
 }

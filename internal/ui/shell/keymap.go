@@ -53,6 +53,7 @@ const (
 	ActionSettings       = "settings"
 	ActionWelcome        = "welcome"
 	ActionApplyDiff      = "apply-diff"
+	ActionHealthCheck    = "health-check"
 	ActionLibraryUpdates = "library-updates"
 	ActionNexusLogin     = "nexus-login"
 	ActionNexusLogout    = "nexus-logout"

@@ -11,7 +11,7 @@ Apocrypha // Home ▸ Revisions                            Loadout A · 3 revisi
 ║   16     applied Loadout A                       1 week ago        +3 −1     ║
 ║   15     initial revision                        2026-08-26        +128      ║
 ║                                                                              ║
-║   enter diff · r revert · esc back                                           ║
+║   enter diff · r revert · f5 diag · esc back                                 ║
 ║                                                                              ║
 ║                                                                              ║
 ║                                                                              ║
@@ -21,4 +21,4 @@ Apocrypha // Home ▸ Revisions                            Loadout A · 3 revisi
 ║                                                                              ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 ⇣ 1 active · 1 paused · 45% · 3.2 MB/s │ ⚡ not logged in                       
-enter view diff · r revert · esc back          F1 help · ctrl+P palette · q quit
+enter view diff · r revert · f5 diagnostics    F1 help · ctrl+P palette · q quit

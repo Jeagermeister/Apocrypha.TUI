@@ -1,6 +1,14 @@
 # 11 — Diagnostics — Apocrypha.TUI Wireframe
 
 > Screen `scrDiagnostics` · Production: backlog 2.4 · package `internal/ui/screens/diagnostics` (Plan 02 §4)
+> **IMPLEMENTED 2026-10-19 (5.4):** F5 from Game/Mods/Revisions + palette; severity
+> list with counts, `s` filter cycle, enter → plaintext detail dialog. Emitters:
+> storage/permissions/free space, config, schema, CAS refs/blob store, journal,
+> installation folder, Proton prefix, BepInEx loader + winhttp override,
+> executable-in-use probe, loadout pending/applied/interrupted marker, Nexus
+> session + rate budget, nxm handler ownership, downloads. `internal/diagnosis`
+> is the I/O-free model (severity/filter/counts/sort); `Services.Diagnose`
+> composes the emitters. Golden-frozen.
 > Spec: Analysis 03 §a Diagnostics list/details (p43) + LeftMenu Health-Check entry · Plan 02 §4 "Diagnostics (severity filters, plaintext details)" phase 5 · Decisions: D-UI-12, D-UI-2, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose

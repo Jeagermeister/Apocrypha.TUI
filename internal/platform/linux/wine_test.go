@@ -57,3 +57,26 @@ func TestEnsureWinhttpOverride(t *testing.T) {
 		t.Fatalf("second call = %v,%v (want no change)", changed, err)
 	}
 }
+
+// TestHasWinhttpOverride — diagnostics detects the override without writing.
+func TestHasWinhttpOverride(t *testing.T) {
+	prefix := t.TempDir()
+	path := filepath.Join(prefix, "user.reg")
+	if err := os.WriteFile(path, []byte("WINE REGISTRY Version 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	set, err := HasWinhttpOverride(prefix)
+	if err != nil || set {
+		t.Fatalf("HasWinhttpOverride (unset) = %v,%v", set, err)
+	}
+	if _, err := EnsureWinhttpOverride(prefix); err != nil {
+		t.Fatal(err)
+	}
+	set, err = HasWinhttpOverride(prefix)
+	if err != nil || !set {
+		t.Fatalf("HasWinhttpOverride (set) = %v,%v", set, err)
+	}
+	if _, err := HasWinhttpOverride(""); err == nil {
+		t.Fatal("empty prefix must error")
+	}
+}

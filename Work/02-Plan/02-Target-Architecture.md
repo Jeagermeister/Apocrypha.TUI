@@ -36,6 +36,11 @@ Apocrypha.TUI/
 │   │   ├── nexus/                   # OAuth PKCE ("nma" constants), token store, REST v1 client,
 │   │   │                            #   genqlient GraphQL (harvested .graphql), NXM URL parser, download-link
 │   │   │                            #   resolution (NXMKey/expiry), collections API, updated.json feed, rate budget
+> **Scope note (D41, 2026-10-19):** Nexus Mods is the only online source in
+> scope for now; the `thunderstore/` and `modio/` adapters below stay in the
+> long-term architecture sketch but are deferred. `local/` (archive import)
+> remains first-class.
+
 │   │   ├── thunderstore/            # API client, ror2mm parser, dependency resolver (spec + 12 scenarios)
 │   │   ├── modio/                   # api_key client, URL parse, expiring-link re-resolution, MD5 verify
 │   │   └── protocol/                # nxm://+ror2mm:// handlers, unix-socket handoff client/server, xdg registration

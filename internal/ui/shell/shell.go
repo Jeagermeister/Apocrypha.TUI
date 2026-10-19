@@ -110,6 +110,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		{ID: ActionDownloads, Title: "Go to Downloads"},
 		{ID: ActionSettings, Title: "Go to Settings"},
 		{ID: ActionApplyDiff, Title: "Show pending apply diff"},
+		{ID: ActionHealthCheck, Title: "Health check (diagnostics)"},
 		{ID: ActionWelcome, Title: "Show welcome note"},
 		{ID: ActionLibraryUpdates, Title: "Library: Check for updates"},
 		{ID: ActionNexusLogin, Title: "Nexus: Log in…"},
@@ -338,6 +339,8 @@ func (s *Shell) do(action string) tea.Cmd {
 		return func() tea.Msg { return NavigateMsg{ID: "settings"} }
 	case ActionApplyDiff:
 		return func() tea.Msg { return ApplyDiffMsg{} }
+	case ActionHealthCheck:
+		return func() tea.Msg { return HealthCheckMsg{} }
 	case ActionWelcome:
 		s.overlay.Open(NewWelcome())
 	case ActionLibraryUpdates:

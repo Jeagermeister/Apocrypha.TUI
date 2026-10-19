@@ -46,12 +46,62 @@ func TestBySteamAppIDUnknown(t *testing.T) {
 
 func TestRegistryCopySafety(t *testing.T) {
 	r := Registry()
-	if len(r) != 6 {
-		t.Fatalf("registry len = %d, want 6 (D9 Bethesda pair kept + D17 focus games)", len(r))
+	if len(r) < 6 {
+		t.Fatalf("registry len = %d, want at least the 6 hand-written entries (D9/D17)", len(r))
 	}
 	r[0].DisplayName = "mutated"
 	r[0].SteamAppIDs[0] = 1
+	if len(r) > 6 {
+		r[6].PluginRoutes[0].Route = "mutated"
+	}
 	if g := BySteamAppID(489830); g == nil || g.DisplayName != "Skyrim Special Edition" {
 		t.Error("Registry() copy was mutated through the returned slice")
+	}
+	if g := BySteamAppID(892970); g == nil || g.PluginRoutes[0].Route == "mutated" {
+		t.Error("schema PluginRoutes aliased into the package registry")
+	}
+}
+
+// TestSchemaRegistry — the harvested BepInEx family (5.2): namespaced IDs,
+// Nexus domains, install rules, and no duplicate Steam app ids.
+func TestSchemaRegistry(t *testing.T) {
+	if err := SchemaRegistryError(); err != nil {
+		t.Fatalf("schema decode: %v", err)
+	}
+	valheim := BySteamAppID(892970)
+	if valheim == nil {
+		t.Fatal("Valheim not in the schema registry")
+	}
+	if valheim.ID != "BepInEx.Valheim" || valheim.Module != ModuleBepInEx ||
+		valheim.NexusGameID != 3667 || valheim.NexusDomain != "valheim" {
+		t.Fatalf("Valheim = %+v", valheim)
+	}
+	if valheim.PrimaryFile == "" {
+		t.Error("Valheim has no primary exe")
+	}
+	var foundDefault bool
+	for _, r := range valheim.PluginRoutes {
+		if r.Default && r.Route == "BepInEx/plugins" {
+			foundDefault = true
+		}
+	}
+	if !foundDefault {
+		t.Fatalf("Valheim default plugin route missing: %+v", valheim.PluginRoutes)
+	}
+	if len(valheim.InstallTargets) == 0 || valheim.InstallTargets[0].Destination != "BepInEx/plugins" {
+		t.Errorf("Valheim generic fallback targets = %+v", valheim.InstallTargets)
+	}
+
+	seenApps := map[int]string{}
+	for _, g := range Registry() {
+		for _, app := range g.SteamAppIDs {
+			if prev, dup := seenApps[app]; dup {
+				t.Fatalf("steam app %d claimed by both %s and %s", app, prev, g.ID)
+			}
+			seenApps[app] = g.ID
+		}
+	}
+	if len(seenApps) < 200 {
+		t.Errorf("registry covers %d steam apps, want the harvested family (>=200)", len(seenApps))
 	}
 }

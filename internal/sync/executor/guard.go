@@ -65,6 +65,11 @@ func guardVanishedGameFiles(tree *Tree, versionKnown bool) error {
 	return fmt.Errorf("%w (tree has %d nodes, none from the game-files layer)", ErrVanishedGameFiles, tree.Len())
 }
 
+// ProbeExecutableInUse is the diagnostics seam over probeExecutableInUse:
+// reports whether the game's main executable is mapped by a running process
+// (ETXTBSY or /proc/<pid>/maps — the latter covers Wine/Proton PEs).
+func ProbeExecutableInUse(path string) (bool, error) { return probeExecutableInUse(path) }
+
 // probeExecutableInUse is the Linux analog of the Windows FileShare.None
 // probe (SynchronizerService.cs:303-326 — C# is Windows-only there).
 //

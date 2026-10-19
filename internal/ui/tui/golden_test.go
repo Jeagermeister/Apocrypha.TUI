@@ -15,8 +15,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/config"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/diagnosis"
 	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
+	diagnosticsui "github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens/diagnostics"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/theme"
 )
@@ -96,6 +98,19 @@ func renderGolden(screen string, width, height int) string {
 			{ID: "j3", Name: "Index game folder", Kind: "index", Status: "completed", Percent: 1, Total: 100, Done: 100},
 		}, nil))
 		return r.View().Content
+	case "diagnostics":
+		r := New(snap, goldenOptions())
+		r.Update(tea.WindowSizeMsg{Width: width, Height: height})
+		rep := diagnosis.Report{Entries: []diagnosis.Diagnostic{
+			{Severity: diagnosis.Error, Title: "BepInEx loader is not installed at the game root", Source: "Subnautica", Detail: "Missing:\n  winhttp.dll\n  doorstop_config.ini"},
+			{Severity: diagnosis.Warn, Title: "Low free disk space", Source: "storage", Detail: "900 MB free"},
+			{Severity: diagnosis.Warn, Title: "nxm:// is handled by apocrypha-csharp.desktop", Source: "protocol", Detail: "Run apocrypha associate-nxm"},
+			{Severity: diagnosis.Info, Title: "BepInEx loader present — 2 plugin file(s)", Source: "Subnautica", Detail: "Root layout verified"},
+			{Severity: diagnosis.Info, Title: "Journal healthy — 35 revisions", Source: "journal", Detail: "Newest: r35"},
+			{Severity: diagnosis.Info, Title: "Nexus logged in", Source: "nexus", Detail: "OAuth session active"},
+		}}
+		r.Shell().Push(diagnosticsui.New(rep, "Subnautica · Loadout A"))
+		return r.View().Content
 	case "welcome":
 		r := New(snap, goldenOptions())
 		r.Update(tea.WindowSizeMsg{Width: width, Height: height})
@@ -127,7 +142,7 @@ func renderGolden(screen string, width, height int) string {
 //
 //	GOLDEN_UPDATE=1 go test ./internal/ui/tui -run TestGoldenFrames
 func TestGoldenFrames(t *testing.T) {
-	screens := []string{"home", "games", "game:1", "mods:11", "revisions:11", "library", "downloads", "settings", "login", "dialog", "jobs", "fomod", "welcome"}
+	screens := []string{"home", "games", "game:1", "mods:11", "revisions:11", "library", "downloads", "settings", "login", "dialog", "jobs", "fomod", "welcome", "diagnostics"}
 	sizes := [][2]int{{80, 24}, {118, 30}, {140, 32}}
 	dir := filepath.Join("testdata", "golden")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
