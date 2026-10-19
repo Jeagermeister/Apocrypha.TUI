@@ -59,6 +59,22 @@ func EnsureWinhttpOverride(prefix string) (changed bool, err error) {
 	return true, nil
 }
 
+// HasWinhttpOverride reports whether a Proton prefix already carries the
+// BepInEx DLL override. Diagnostics use it to flag a prefix that needs the
+// automatic pre-launch patch.
+func HasWinhttpOverride(prefix string) (bool, error) {
+	if prefix == "" {
+		return false, fmt.Errorf("linux: empty Proton prefix")
+	}
+	path := filepath.Join(prefix, "user.reg")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("linux: read Wine user.reg: %w", err)
+	}
+	_, changed := setDllOverride(string(data), "winhttp", WinhttpOverride)
+	return !changed, nil
+}
+
 // setDllOverride performs the pure text transform. It preserves the existing
 // section/order and only inserts/replaces the one value.
 func setDllOverride(content, dll, value string) (string, bool) {

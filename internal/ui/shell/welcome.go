@@ -20,6 +20,10 @@ type WelcomeClosedMsg struct{}
 // palette's "Show pending apply diff" — wireframe 12's context-gated entry).
 type ApplyDiffMsg struct{}
 
+// HealthCheckMsg asks the root to run Diagnostics for the last-opened loadout
+// (wireframe 11's palette entry; F5 is handled by the screens themselves).
+type HealthCheckMsg struct{}
+
 // WelcomeOverlay is the compact first-run note (5.4). The four-step wizard in
 // wireframe 17 stays the long-term shape; this note covers the value
 // proposition and the three entry points, and is replayable from the palette.

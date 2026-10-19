@@ -101,6 +101,12 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 				return screens.RevertToRevisionMsg{RevID: r.rev.ID, Label: r.rev.Label}
 			}
 		}
+	case "f5":
+		if lo, ok := s.loadout(); ok {
+			return s, func() tea.Msg {
+				return screens.OpenDiagnosticsMsg{InstallationID: lo.InstallationID, LoadoutID: s.loadoutID}
+			}
+		}
 	}
 	return s, nil
 }
@@ -122,6 +128,7 @@ func (s *Screen) Hints() []shell.Hint {
 	return []shell.Hint{
 		{Key: "enter", Action: "view diff"},
 		{Key: "r", Action: "revert"},
+		{Key: "f5", Action: "diagnostics"},
 		{Key: "esc", Action: "back"},
 	}
 }
@@ -160,7 +167,7 @@ func (s *Screen) legacyBody(width, height int) string {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", "  enter diff · r revert · esc back")
+	lines = append(lines, "", "  enter diff · r revert · f5 diag · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 
@@ -229,7 +236,7 @@ func (s *Screen) themedBody(width, height int) string {
 		lines = append(lines, line)
 	}
 	lines = append(lines, "",
-		"  "+th.HintText("enter diff · r revert · esc back"))
+		"  "+th.HintText("enter diff · r revert · f5 diag · esc back"))
 	return shell.PadFrame(lines, width, height)
 }
 

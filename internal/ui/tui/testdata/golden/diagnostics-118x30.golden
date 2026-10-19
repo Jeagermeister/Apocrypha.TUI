@@ -1,0 +1,30 @@
+Apocrypha // Home ▸ Diagnostics                                                              1 error · 2 warn · 3 info
+══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+╔════════════════════════════════════════════════════════════════════════════════════════════════════════════════════╗
+║                                                                                                                    ║
+║   DIAGNOSTICS ──────────────────────────────────────────────────────────────────────────────────────────────────── ║
+║   Diagnostics — Subnautica · Loadout A  1 error · 2 warn · 3 info                                                  ║
+║                                                                                                                    ║
+║   severity: all   (s cycles)                                                                                       ║
+║                                                                                                                    ║
+║   ✗ error   BepInEx loader is not installed at the game root                        Subnautica                     ║
+║   ! warn    Low free disk space                                                     storage                        ║
+║   ! warn    nxm:// is handled by apocrypha-csharp.desktop                           protocol                       ║
+║   · info    BepInEx loader present — 2 plugin file(s)                               Subnautica                     ║
+║   · info    Journal healthy — 35 revisions                                          journal                        ║
+║   · info    Nexus logged in                                                         nexus                          ║
+║                                                                                                                    ║
+║   enter details · s severity filter · esc back                                                                     ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+╚════════════════════════════════════════════════════════════════════════════════════════════════════════════════════╝
+⇣ 1 active · 1 paused · 45% · 3.2 MB/s │ ⚡ not logged in │ standard · mod console                                    
+enter details · s severity filter · esc back                                         F1 help · ctrl+P palette · q quit

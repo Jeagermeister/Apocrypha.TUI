@@ -71,6 +71,10 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		if lo, ok := s.selected(); ok {
 			return s, func() tea.Msg { return screens.DeleteLoadoutMsg{LoadoutID: lo.ID, Name: lo.Name} }
 		}
+	case "f5":
+		return s, func() tea.Msg {
+			return screens.OpenDiagnosticsMsg{InstallationID: s.instID, LoadoutID: s.activeLoadoutID()}
+		}
 	case "x":
 		// doc 03/18: x on the Game screen is UNMANAGE, not delete-loadout.
 		g, ok := s.game()
@@ -108,6 +112,7 @@ func (s *Screen) Hints() []shell.Hint {
 		{Key: "c", Action: "clone"},
 		{Key: "delete", Action: "delete"},
 		{Key: "x", Action: "unmanage"},
+		{Key: "f5", Action: "health check"},
 		{Key: "esc", Action: "back"},
 	}
 }
@@ -162,7 +167,7 @@ func (s *Screen) legacyBody(width, height int) string {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", "  enter open · n new · c clone · delete delete · x unmanage · esc back")
+	lines = append(lines, "", "  enter open · n new · c clone · delete delete · x unmanage · f5 diag · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 
@@ -181,7 +186,7 @@ func (s *Screen) themedBody(width, height int) string {
 		"  " + th.MetaText(g.Path),
 		"",
 	}
-	footer := []string{"", "  " + th.HintText("enter open · n new · c clone · delete delete · x unmanage · esc back")}
+	footer := []string{"", "  " + th.HintText("enter open · n new · c clone · delete delete · x unmanage · f5 diag · esc back")}
 	list := g.LoadoutList
 	if len(list) == 0 {
 		lines = append(lines,
@@ -345,4 +350,17 @@ func (s *Screen) clamp() {
 	if s.off < 0 {
 		s.off = 0
 	}
+}
+
+// activeLoadoutID returns the installation's active loadout id (0 when none),
+// the health-check context for F5.
+func (s *Screen) activeLoadoutID() int64 {
+	if g, ok := s.game(); ok {
+		for _, lo := range g.LoadoutList {
+			if lo.Active {
+				return lo.ID
+			}
+		}
+	}
+	return 0
 }
