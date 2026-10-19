@@ -49,6 +49,15 @@ type Settings struct {
 	Density     string `toml:"density"`
 	BorderStyle string `toml:"border_style"`
 	LayoutShape string `toml:"layout_shape"`
+
+	// WelcomeShown records that the first-run welcome note was dismissed
+	// (the C# WelcomeSettings.HasShownWelcomeMessage analog). Replayable from
+	// the palette regardless.
+	WelcomeShown bool `toml:"welcome_shown"`
+
+	// SkipUpdateVersion is the release tag the user asked not to be reminded
+	// about (`apocrypha update --skip vX.Y.Z`). Empty = no skip.
+	SkipUpdateVersion string `toml:"skip_update_version,omitempty"`
 }
 
 // DefaultSettings returns the settings used when no config file exists and as

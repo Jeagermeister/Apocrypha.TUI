@@ -52,7 +52,7 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 func (s *Screen) Title() string { return "Home" }
 
 // Summary implements shell.Screen.
-func (s *Screen) Summary() string { return fmt.Sprintf("%d games managed", len(s.snap.Managed)) }
+func (s *Screen) Summary() string { return plural(len(s.snap.Managed), "game") + " managed" }
 
 // Hints implements shell.Screen.
 func (s *Screen) Hints() []shell.Hint {

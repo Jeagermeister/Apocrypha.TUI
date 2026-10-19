@@ -237,6 +237,12 @@ func New(snap screens.Snapshot, opts Options) *Root {
 
 // Init implements tea.Model.
 func (r *Root) Init() tea.Cmd {
+	// First run with an empty world: show the welcome note (wireframe 17's
+	// tour is the long-term shape; 5.4 ships the compact note). Dismissing
+	// persists the flag — see WelcomeClosedMsg.
+	if r.cfg != nil && !r.cfg.Settings.WelcomeShown && len(r.snap.Managed) == 0 {
+		r.shell.OpenOverlay(shell.NewWelcome())
+	}
 	return tea.Batch(r.shell.Init(), r.waitForJobEvent(), r.waitForProtocol(), r.initialProtocolCmd(), r.waitForAuthExpired(), r.waitForDownloads())
 }
 
@@ -512,6 +518,31 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return r, nil
 	case screens.DiffLoadoutMsg:
 		return r, r.diff(m.LoadoutID)
+	case shell.ApplyDiffMsg:
+		if r.lastLoadoutID == 0 {
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelWarn,
+				Text: "open a loadout first — no pending-apply context",
+			})
+			return r, nil
+		}
+		return r, r.diff(r.lastLoadoutID)
+	case shell.WelcomeClosedMsg:
+		if r.cfg != nil && !r.cfg.Settings.WelcomeShown {
+			r.cfg.Settings.WelcomeShown = true
+			if err := r.cfg.Save(); err != nil {
+				r.shell.Bus().Publish(shell.Event{
+					Kind: "ui", Level: shell.LevelWarn,
+					Text: "welcome flag not saved: " + err.Error(),
+				})
+				return r, nil
+			}
+			r.shell.Bus().Publish(shell.Event{
+				Kind: "ui", Level: shell.LevelSuccess,
+				Text: "✓ welcome dismissed — replay via ctrl+P → Show welcome note",
+			})
+		}
+		return r, nil
 	case screens.OpenRevisionsMsg:
 		// Fetch the loadout's revision-id scope off the event loop, then push
 		// the screen (it renders rows from the shared snapshot).

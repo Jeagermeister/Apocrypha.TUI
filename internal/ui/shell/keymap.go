@@ -51,6 +51,8 @@ const (
 	ActionLibrary        = "library"
 	ActionDownloads      = "downloads"
 	ActionSettings       = "settings"
+	ActionWelcome        = "welcome"
+	ActionApplyDiff      = "apply-diff"
 	ActionLibraryUpdates = "library-updates"
 	ActionNexusLogin     = "nexus-login"
 	ActionNexusLogout    = "nexus-logout"
