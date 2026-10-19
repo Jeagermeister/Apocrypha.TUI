@@ -115,6 +115,17 @@ type DownloadActionMsg struct {
 	Action DownloadAction
 }
 
+// RevisionSummary is one journal revision row for the Revisions screen
+// (wireframe 05). Added/Removed/Entries back the CHANGES column.
+type RevisionSummary struct {
+	ID        int64
+	Label     string
+	CreatedAt time.Time
+	Entries   int
+	Added     int
+	Removed   int
+}
+
 // Snapshot is the read-only view of the world the screens render.
 type Snapshot struct {
 	Managed   []ManagedGame
@@ -123,6 +134,9 @@ type Snapshot struct {
 	NexusAuth NexusAuthSummary
 	NexusRate NexusRateSummary
 	Downloads []DownloadSummary
+	// Revisions is the journal history, NEWEST first (the C# revisions page
+	// order). The Revisions screen filters by loadout scope client-side.
+	Revisions []RevisionSummary
 }
 
 // Intent messages. Screens return these from Update via a tea.Cmd; the TUI root
@@ -207,4 +221,37 @@ type DeleteLibraryItemMsg struct {
 	Name        string
 	InstalledIn int
 	Usages      []string
+}
+
+// OpenRevisionsMsg pushes the Revisions screen for a loadout (wireframe 05:
+// F4 from Mods).
+type OpenRevisionsMsg struct{ LoadoutID int64 }
+
+// RevisionDiffMsg asks the root for the plaintext diff of one committed
+// revision — the window (RevID-1, RevID], titled by Label.
+type RevisionDiffMsg struct {
+	RevID int64
+	Label string
+}
+
+// RevertToRevisionMsg opens the global-revert confirm for a committed
+// revision (D23: revert rewinds the WHOLE journal, never just one loadout).
+type RevertToRevisionMsg struct {
+	RevID int64
+	Label string
+}
+
+// SetSettingMsg applies one toggled/cycled setting value (Settings screen).
+// The root validates, persists, and live-applies look rows.
+type SetSettingMsg struct {
+	Key   string
+	Value string
+}
+
+// OpenPathSettingMsg asks the root for a path prompt dialog (Settings
+// screen storage-location row).
+type OpenPathSettingMsg struct {
+	Key     string
+	Label   string
+	Current string
 }

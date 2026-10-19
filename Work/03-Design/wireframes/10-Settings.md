@@ -1,6 +1,7 @@
 # 10 — Settings — Apocrypha.TUI Wireframe
 
 > Screen `scrSettings` · Production: backlog 2.4 · package `internal/ui/screens/settings` (Plan 02 §4)
+> **IMPLEMENTED 2026-10-18 (5.4):** data-driven toggle/combo/path rows over the real config inventory (General + Interface) · immediate per-row save + validation · live look apply (palette/density/border/shape) · restart flags · storage-path prompt. Entry: palette "Go to Settings" (sidebar SYSTEM row deferred with the owner's navigation review). Golden-frozen.
 > Spec: Analysis 03 §a pages table — Settings (p48) + Settings inventory · §b16 file pickers · Plan 02 §4 "Settings" row · Decisions: D-UI-1, D-UI-6, D-UI-7, D-UI-13 · frozen against mockup `b6dfeb2`
 
 ## Purpose

@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/config"
 	fomodengine "github.com/Jeagermeister/Apocrypha.TUI/internal/games/fomod"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/shell"
@@ -22,6 +24,7 @@ import (
 // goldenSnap is deliberately fixed: no clock-derived fields, no paths from the
 // developer machine, and a mix of every table/status state the templates use.
 func goldenSnap() screens.Snapshot {
+	ts := time.Date(2026, 10, 5, 14, 30, 0, 0, time.UTC)
 	return screens.Snapshot{
 		Managed: []screens.ManagedGame{{
 			ID: 1, Name: "No Man's Sky", Path: "/games/NoMansSky", StoreID: "275850",
@@ -52,6 +55,11 @@ func goldenSnap() screens.Snapshot {
 			{ID: "b", Name: "Better Rewards", Game: "No Man's Sky", FileSize: 18 << 10, Progress: 0.62, Status: "paused"},
 			{ID: "c", Name: "JJs Better Ships", Game: "No Man's Sky", FileSize: 7 << 10, Progress: 1, Status: "completed"},
 		},
+		Revisions: []screens.RevisionSummary{
+			{ID: 17, Label: "enabled Better Rewards", CreatedAt: ts, Entries: 1, Added: 1},
+			{ID: 16, Label: "applied Loadout A", CreatedAt: ts.Add(-26 * time.Hour), Entries: 4, Added: 3, Removed: 1},
+			{ID: 15, Label: "initial revision", CreatedAt: ts.Add(-40 * 24 * time.Hour), Entries: 128, Added: 128},
+		},
 	}
 }
 
@@ -59,6 +67,11 @@ func goldenOptions() Options {
 	return Options{
 		Theme: theme.NewLookProfile(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeB, theme.ColorNone),
 		Build: shell.BuildInfo{Version: "golden"},
+		Config: &config.Config{
+			Paths:    config.Paths{DataDir: "/data/apocrypha"},
+			Settings: config.DefaultSettings(),
+			File:     "/cfg/config.toml",
+		},
 	}
 }
 
@@ -109,7 +122,7 @@ func renderGolden(screen string, width, height int) string {
 //
 //	GOLDEN_UPDATE=1 go test ./internal/ui/tui -run TestGoldenFrames
 func TestGoldenFrames(t *testing.T) {
-	screens := []string{"home", "games", "game:1", "mods:11", "library", "downloads", "login", "dialog", "jobs", "fomod"}
+	screens := []string{"home", "games", "game:1", "mods:11", "revisions:11", "library", "downloads", "settings", "login", "dialog", "jobs", "fomod"}
 	sizes := [][2]int{{80, 24}, {118, 30}, {140, 32}}
 	dir := filepath.Join("testdata", "golden")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

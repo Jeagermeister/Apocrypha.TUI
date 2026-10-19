@@ -123,6 +123,50 @@ func create(j *Journal, t *testing.T, label string, n note) int64 {
 
 // ---- tests -----------------------------------------------------------------
 
+// TestListRevisionsCounts — the CHANGES column data: total journal rows plus
+// the added (before NULL) / removed (after NULL) split.
+func TestListRevisionsCounts(t *testing.T) {
+	ctx := context.Background()
+	j, _ := setup(t)
+
+	r1 := create(j, t, "add two", note{ID: "n1", Body: "a"})
+	// Second revision: update n1, insert n2, delete n1 later? No — delete the
+	// pre-existing n1 AFTER updating it is still one del row; use n2 created
+	// here plus a delete of n1, and drop a silently-unchanged no-op.
+	if _, err := j.Revise(ctx, "mix", func(tx *Tx) error {
+		if err := tx.Mutate(ctx, "note", "n1", putNote(note{ID: "n1", Body: "b"})); err != nil {
+			return err
+		}
+		if err := tx.Mutate(ctx, "note", "n2", putNote(note{ID: "n2", Body: "x"})); err != nil {
+			return err
+		}
+		if err := tx.Mutate(ctx, "note", "n1", delNote("n1")); err != nil {
+			return err
+		}
+		// No-op: deleting a row that never existed journals nothing.
+		return tx.Mutate(ctx, "note", "n-missing", delNote("n-missing"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	revs, err := j.ListRevisions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(revs) != 2 {
+		t.Fatalf("revisions = %d, want 2", len(revs))
+	}
+	// r1: one insert → 1 entry, 1 added, 0 removed.
+	if revs[0].ID != r1 || revs[0].Entries != 1 || revs[0].Added != 1 || revs[0].Removed != 0 {
+		t.Errorf("r1 counts = %d/%d/%d, want 1/1/0", revs[0].Entries, revs[0].Added, revs[0].Removed)
+	}
+	// r2: update + insert + delete (the no-op journals nothing) → 3 entries,
+	// 1 added, 1 removed.
+	if revs[1].Entries != 3 || revs[1].Added != 1 || revs[1].Removed != 1 {
+		t.Errorf("r2 counts = %d/%d/%d, want 3/1/1", revs[1].Entries, revs[1].Added, revs[1].Removed)
+	}
+}
+
 func TestReviseCreateJournalsPut(t *testing.T) {
 	ctx := context.Background()
 	j, d := setup(t)

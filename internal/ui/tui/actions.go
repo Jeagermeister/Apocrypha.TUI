@@ -5,6 +5,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/platform/linux"
 	nexusauth "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/nexus/auth"
 	nexusprotocol "github.com/Jeagermeister/Apocrypha.TUI/internal/sources/protocol"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 )
@@ -74,6 +76,12 @@ type Actions interface {
 	RefreshLibraryUpdates(ctx context.Context) (string, error)
 	// UpdateLibraryItem replaces an item in all linked loadouts.
 	UpdateLibraryItem(ctx context.Context, itemID int64, keepOld bool) (string, error)
+	// RevisionScope returns the revision-id set touching a loadout (F4 view).
+	RevisionScope(ctx context.Context, loadoutID int64) (map[int64]bool, error)
+	// RevisionDiff renders the plaintext diff of the window (from, to].
+	RevisionDiff(ctx context.Context, from, to int64) ([]string, error)
+	// RevertJournal rewinds the GLOBAL journal to a revision (D23).
+	RevertJournal(ctx context.Context, toRev int64) (string, error)
 }
 
 type serviceActions struct{ svc *app.Services }
@@ -331,4 +339,81 @@ func (a serviceActions) Launch(ctx context.Context, installationID, loadoutID in
 		text += " · " + rep.Notes[0]
 	}
 	return text, nil
+}
+
+func (a serviceActions) RevisionScope(ctx context.Context, loadoutID int64) (map[int64]bool, error) {
+	return a.svc.RevisionScope(ctx, loadoutID)
+}
+
+// RevisionDiff renders journal entries as plaintext lines: one line per
+// entity change with a +/~/− marker and the name/path field when the JSON
+// image carries one (wireframe 05's diff dialog).
+func (a serviceActions) RevisionDiff(ctx context.Context, from, to int64) ([]string, error) {
+	entries, err := a.svc.JournalDiff(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, e := range entries {
+		lines = append(lines, diffEntryLine(e))
+	}
+	if len(lines) == 0 {
+		lines = []string{"(no changes in this revision)"}
+	}
+	return lines, nil
+}
+
+// diffEntryLine renders one journal entry. The marker follows the sync
+// diff's +/~/− convention: added (no before-image), removed (no
+// after-image), modified otherwise.
+func diffEntryLine(e journal.Entry) string {
+	marker := "~"
+	switch {
+	case e.Before == nil:
+		marker = "+"
+	case e.After == nil:
+		marker = "-"
+	}
+	name := entityName(e.After)
+	if name == "" {
+		name = entityName(e.Before)
+	}
+	text := marker + " " + e.Entity + "#" + e.EntityID
+	if name != "" {
+		text += "  " + name
+	}
+	return text
+}
+
+// entityName picks the most legible field out of a journal JSON image —
+// entities across the domain name their display field "name" or "path".
+func entityName(image []byte) string {
+	if image == nil {
+		return ""
+	}
+	var m map[string]any
+	if json.Unmarshal(image, &m) != nil {
+		return ""
+	}
+	for _, key := range []string{"name", "path", "to"} {
+		if v, ok := m[key].(string); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (a serviceActions) RevertJournal(ctx context.Context, toRev int64) (string, error) {
+	head, err := a.svc.Revisions(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(head) > 0 && head[len(head)-1].ID <= toRev {
+		return fmt.Sprintf("· already at r%d — nothing to revert", toRev), nil
+	}
+	newRev, _, err := a.svc.RevertJournal(ctx, toRev)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("✓ Reverted to r%d (recorded as r%d) — re-apply loadouts to reconverge the game folders", toRev, newRev), nil
 }

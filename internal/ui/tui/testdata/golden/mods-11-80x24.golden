@@ -12,7 +12,7 @@ Apocrypha // Home ▸ Loadout A                    3 items · 2 enabled · 0 pen
 ║   Overrides               TKGRAPHICSSETTINGS.MXML                   OFF      ║
 ║                                                                              ║
 ║   applied rev 17  ·  ✓ no pending changes                                    ║
-║   space toggle · a apply · d diff · l launch · esc back                      ║
+║   space toggle · a apply · d diff · f4 revisions · l launch · esc back       ║
 ║                                                                              ║
 ║                                                                              ║
 ║                                                                              ║
@@ -21,4 +21,4 @@ Apocrypha // Home ▸ Loadout A                    3 items · 2 enabled · 0 pen
 ║                                                                              ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 ⇣ 1 active · 1 paused · 45% · 3.2 MB/s │ ⚡ not logged in                       
-space toggle · a apply · d diff · l launch     F1 help · ctrl+P palette · q quit
+space toggle · a apply · d diff · f4 revisions F1 help · ctrl+P palette · q quit

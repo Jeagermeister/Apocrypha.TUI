@@ -1,0 +1,30 @@
+Apocrypha // Home ▸ Settings                                                    data-driven · mirrors config inventory
+══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+╔════════════════════════════════════════════════════════════════════════════════════════════════════════════════════╗
+║                                                                                                                    ║
+║   SETTINGS ─────────────────────────────────────────────────────────────────────────────────────────────────────── ║
+║   data-driven · mirrors config inventory                                                                           ║
+║                                                                                                                    ║
+║   GENERAL                                                                                                          ║
+║ ▸ Storage location                /data/apocrypha (de…   CAS + archives · restart                                  ║
+║   Max parallel downloads          < 4 >                                                                            ║
+║   Log level                       < info >              restart                                                    ║
+║                                                                                                                    ║
+║   INTERFACE                                                                                                        ║
+║   Theme                           < mod console >       applies immediately                                        ║
+║   Density                         < standard >          applies immediately                                        ║
+║   Border style                    < heavy >             applies immediately                                        ║
+║   Layout shape                    < B >                 applies immediately                                        ║
+║   Use system 7z extractor         [ ] off               falls back to bundled readers                              ║
+║   Register protocol handlers      [ ] off               nxm:// + ror2mm:// via xdg · restart                       ║
+║                                                                                                                    ║
+║   enter change value · esc back                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+║                                                                                                                    ║
+╚════════════════════════════════════════════════════════════════════════════════════════════════════════════════════╝
+⇣ 1 active · 1 paused · 45% · 3.2 MB/s │ ⚡ not logged in │ standard · mod console                                    
+enter change value · esc back                                                        F1 help · ctrl+P palette · q quit

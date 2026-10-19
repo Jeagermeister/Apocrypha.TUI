@@ -10,11 +10,17 @@ import (
 	"time"
 )
 
-// Revision is a committed revision header.
+// Revision is a committed revision header. Entries/Added/Removed are the
+// journal-row counts the revisions list renders as its CHANGES column:
+// Added = rows whose entity did not exist before, Removed = rows whose entity
+// no longer exists after (the wireframe's `+A −R` summary).
 type Revision struct {
 	ID        int64
 	Label     string
 	CreatedAt time.Time
+	Entries   int
+	Added     int
+	Removed   int
 }
 
 // Entry is one journal row: a single entity change within a revision.
@@ -33,7 +39,11 @@ type Entry struct {
 // spec: Analysis 03 §Revisions).
 func (j *Journal) ListRevisions(ctx context.Context) ([]Revision, error) {
 	rows, err := j.db.QueryContext(ctx,
-		`SELECT id, label, created_at FROM revisions ORDER BY id ASC`)
+		`SELECT id, label, created_at,
+		        (SELECT COUNT(*) FROM journal j WHERE j.revision_id = r.id),
+		        (SELECT COUNT(*) FROM journal j WHERE j.revision_id = r.id AND j.before_json IS NULL),
+		        (SELECT COUNT(*) FROM journal j WHERE j.revision_id = r.id AND j.after_json IS NULL)
+		   FROM revisions r ORDER BY id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("journal: list revisions: %w", err)
 	}
@@ -43,7 +53,7 @@ func (j *Journal) ListRevisions(ctx context.Context) ([]Revision, error) {
 	for rows.Next() {
 		var r Revision
 		var createdAt string
-		if err := rows.Scan(&r.ID, &r.Label, &createdAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Label, &createdAt, &r.Entries, &r.Added, &r.Removed); err != nil {
 			return nil, fmt.Errorf("journal: scan revision: %w", err)
 		}
 		if r.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt); err != nil {

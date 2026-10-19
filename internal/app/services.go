@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1169,6 +1170,86 @@ func (s *Services) ShouldSync(ctx context.Context, loadoutID int64) (bool, error
 		return false, err
 	}
 	return ex.ShouldSynchronize(ctx, req)
+}
+
+// Revisions lists the global journal (newest…oldest decided by the caller;
+// the journal returns ascending order). The TUI Revisions screen renders the
+// result directly.
+func (s *Services) Revisions(ctx context.Context) ([]journal.Revision, error) {
+	return s.app.Journal.ListRevisions(ctx)
+}
+
+// JournalDiff returns the entity-level journal entries in the half-open
+// window (fromRev, toRev] — the raw material for a revision diff view.
+func (s *Services) JournalDiff(ctx context.Context, fromRev, toRev int64) ([]journal.Entry, error) {
+	return s.app.Journal.Diff(ctx, fromRev, toRev)
+}
+
+// RevisionScope returns the revisions that journaled ANY entity of the
+// loadout's tree (loadout, groups, items, files, deleted_files, sort_orders)
+// — the Go analog of the C# TrackedEntitiesForLoadout change-tracking set
+// (LoadoutQueries.sql:5-14). Sync revisions appear because the
+// LastAppliedDateTime stamp journals the loadout entity (MAIN:546). Known
+// gap (Work/05 §3): revisions whose entities were later hard-deleted are
+// missed.
+func (s *Services) RevisionScope(ctx context.Context, loadoutID int64) (map[int64]bool, error) {
+	type pair struct{ entity, id string }
+	pairs := []pair{{loadout.EntityLoadout, strconv.FormatInt(loadoutID, 10)}}
+	collect := func(entity, query string, args ...any) error {
+		rows, err := s.app.DB.SQL().QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			pairs = append(pairs, pair{entity, strconv.FormatInt(id, 10)})
+		}
+		return rows.Err()
+	}
+	if err := collect(loadout.EntityGroup, `SELECT id FROM groups WHERE loadout_id = ?`, loadoutID); err != nil {
+		return nil, err
+	}
+	if err := collect(loadout.EntityItem, `SELECT id FROM items WHERE loadout_id = ?`, loadoutID); err != nil {
+		return nil, err
+	}
+	if err := collect(loadout.EntityFile,
+		`SELECT f.id FROM files f JOIN items i ON i.id = f.item_id WHERE i.loadout_id = ?`, loadoutID); err != nil {
+		return nil, err
+	}
+	if err := collect(loadout.EntityDeletedFile, `SELECT id FROM deleted_files WHERE loadout_id = ?`, loadoutID); err != nil {
+		return nil, err
+	}
+	if err := collect(loadout.EntitySortOrder, `SELECT id FROM sort_orders WHERE loadout_id = ?`, loadoutID); err != nil {
+		return nil, err
+	}
+	query := `SELECT DISTINCT revision_id FROM journal WHERE (entity, entity_id) IN (VALUES `
+	qargs := make([]any, 0, len(pairs)*2)
+	for i, p := range pairs {
+		if i > 0 {
+			query += ", "
+		}
+		query += "(?, ?)"
+		qargs = append(qargs, p.entity, p.id)
+	}
+	query += ")"
+	rows, err := s.app.DB.SQL().QueryContext(ctx, query, qargs...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	keep := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		keep[id] = true
+	}
+	return keep, rows.Err()
 }
 
 // RevertJournal inverse-applies the GLOBAL journal back to toRev (all

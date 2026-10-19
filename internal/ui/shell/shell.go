@@ -53,7 +53,10 @@ type Shell struct {
 
 	// sidebar is the ctrl+B override; it starts enabled for shapes A/C and
 	// off for shape B, then toggles independently of the configured shape.
-	sidebar bool
+	// sidebarTouched records the manual toggle so a live layout_shape change
+	// (Settings) re-follows the shape default until the user intervenes.
+	sidebar        bool
+	sidebarTouched bool
 
 	build       BuildInfo
 	checkUpdate func() (string, error)
@@ -105,6 +108,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		{ID: ActionJobs, Title: "Jobs"},
 		{ID: ActionLibrary, Title: "Go to Library"},
 		{ID: ActionDownloads, Title: "Go to Downloads"},
+		{ID: ActionSettings, Title: "Go to Settings"},
 		{ID: ActionLibraryUpdates, Title: "Library: Check for updates"},
 		{ID: ActionNexusLogin, Title: "Nexus: Log in…"},
 		{ID: ActionNexusLogout, Title: "Nexus: Log out"},
@@ -128,6 +132,9 @@ func (s *Shell) SetTheme(th *theme.Theme) {
 		return
 	}
 	s.theme = th
+	if !s.sidebarTouched {
+		s.sidebar = th.Shape != theme.ShapeB
+	}
 	for _, scr := range s.stack.screens {
 		applyScreenTheme(scr, th)
 	}
@@ -315,6 +322,7 @@ func (s *Shell) do(action string) tea.Cmd {
 		s.overlay.Open(NewPalette(s.commands))
 	case ActionSidebar:
 		s.sidebar = !s.sidebar
+		s.sidebarTouched = true
 		if s.sidebar && s.width < 110 {
 			s.bus.Publish(Event{Kind: "ui", Level: LevelWarn, Text: "sidebar needs at least 110 columns"})
 		}
@@ -324,6 +332,8 @@ func (s *Shell) do(action string) tea.Cmd {
 		return func() tea.Msg { return NavigateMsg{ID: "library"} }
 	case ActionDownloads:
 		return func() tea.Msg { return NavigateMsg{ID: "downloads"} }
+	case ActionSettings:
+		return func() tea.Msg { return NavigateMsg{ID: "settings"} }
 	case ActionLibraryUpdates:
 		return func() tea.Msg { return LibraryUpdatesMsg{} }
 	case ActionNexusLogin:

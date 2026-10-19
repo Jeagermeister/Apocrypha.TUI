@@ -1,0 +1,24 @@
+Apocrypha // Home ▸ Settings              data-driven · mirrors config inventory
+════════════════════════════════════════════════════════════════════════════════
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                                                                              ║
+║   SETTINGS ───────────────────────────────────────────────────────────────── ║
+║   data-driven · mirrors config inventory                                     ║
+║                                                                              ║
+║   GENERAL                                                                    ║
+║ ▸ Storage location                /data/apocrypha (de…   CAS + archives …    ║
+║   Max parallel downloads          < 4 >                                      ║
+║   Log level                       < info >              restart              ║
+║                                                                              ║
+║   INTERFACE                                                                  ║
+║   Theme                           < mod console >       applies immedia…     ║
+║   Density                         < standard >          applies immedia…     ║
+║   Border style                    < heavy >             applies immedia…     ║
+║   Layout shape                    < B >                 applies immedia…     ║
+║   Use system 7z extractor         [ ] off               falls back to b…     ║
+║   Register protocol handlers      [ ] off               nxm:// + ror2mm…     ║
+║                                                                              ║
+║   enter change value · esc back                                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+⇣ 1 active · 1 paused · 45% · 3.2 MB/s │ ⚡ not logged in                       
+enter change value · esc back                  F1 help · ctrl+P palette · q quit

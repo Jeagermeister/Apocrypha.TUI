@@ -67,6 +67,8 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 		return s, func() tea.Msg { return screens.ApplyLoadoutMsg{LoadoutID: s.loadoutID} }
 	case "d":
 		return s, func() tea.Msg { return screens.DiffLoadoutMsg{LoadoutID: s.loadoutID} }
+	case "f4":
+		return s, func() tea.Msg { return screens.OpenRevisionsMsg{LoadoutID: s.loadoutID} }
 	case "l", "f10":
 		if lo, ok := s.loadout(); ok {
 			return s, func() tea.Msg {
@@ -106,6 +108,7 @@ func (s *Screen) Hints() []shell.Hint {
 		{Key: "space", Action: "toggle"},
 		{Key: "a", Action: "apply"},
 		{Key: "d", Action: "diff"},
+		{Key: "f4", Action: "revisions"},
 		{Key: "l", Action: "launch"},
 		{Key: "esc", Action: "back"},
 	}
@@ -175,7 +178,7 @@ func (s *Screen) legacyBody(width, height int) string {
 	default:
 		status += "  ·  ✓ no pending changes"
 	}
-	lines = append(lines, "", status, "  space toggle · a apply · d diff · l launch · esc back")
+	lines = append(lines, "", status, "  space toggle · a apply · d diff · f4 revisions · l launch · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 
@@ -256,7 +259,7 @@ func (s *Screen) themedBody(width, height int) string {
 		status += "  ·  " + th.OKStyle.Render("✓ no pending changes")
 	}
 	lines = append(lines, "", status,
-		"  "+th.HintText("space toggle · a apply · d diff · l launch · esc back"))
+		"  "+th.HintText("space toggle · a apply · d diff · f4 revisions · l launch · esc back"))
 	return shell.PadFrame(lines, width, height)
 }
 
