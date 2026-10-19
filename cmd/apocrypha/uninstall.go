@@ -83,13 +83,12 @@ func runUninstall(out io.Writer, confirmed, keepConfig bool) error {
 	}
 
 	var result uninstallResult
-	var todo, missing []uninstallTarget
+	var todo []uninstallTarget
 	for _, t := range targets {
 		switch _, err := os.Stat(t.path); {
 		case err == nil:
 			todo = append(todo, t)
 		case os.IsNotExist(err):
-			missing = append(missing, t)
 			result.Missing = append(result.Missing, t.path)
 		default:
 			return fmt.Errorf("uninstall: stat %s: %w", t.path, err)
