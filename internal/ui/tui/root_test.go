@@ -169,6 +169,12 @@ type fakeActions struct {
 	fomodPreset   *fomodengine.Preset
 	fomodSel      *fomodengine.Selection
 	revertedTo    int64
+	batchIDs      []int64
+	batchKeepOld  bool
+	batchReport   UpdateReport
+	batchErr      error
+	hiddenItem    int64
+	hiddenValue   bool
 }
 
 func (f *fakeActions) Snapshot(context.Context) screens.Snapshot { return f.snap }
@@ -294,6 +300,21 @@ func (f *fakeActions) RefreshLibraryUpdates(context.Context) (string, error) {
 
 func (f *fakeActions) UpdateLibraryItem(context.Context, int64, bool) (string, error) {
 	return "✓ Updated", nil
+}
+
+func (f *fakeActions) UpdateLibraryItems(_ context.Context, ids []int64, keepOld bool) (UpdateReport, error) {
+	f.batchIDs = append([]int64(nil), ids...)
+	f.batchKeepOld = keepOld
+	if f.batchReport.Requested == 0 {
+		f.batchReport.Requested = len(ids)
+		f.batchReport.Updated = len(ids)
+	}
+	return f.batchReport, f.batchErr
+}
+
+func (f *fakeActions) SetLibraryUpdateHidden(_ context.Context, itemID int64, hidden bool) (string, error) {
+	f.hiddenItem, f.hiddenValue = itemID, hidden
+	return "✓ visibility", nil
 }
 
 func (f *fakeActions) RevisionScope(context.Context, int64) (map[int64]bool, error) {
@@ -1022,5 +1043,82 @@ func TestRootFomodPresetPrefillsWizard(t *testing.T) {
 	}
 	if view := ansi.Strip(o.View(100, 24)); !strings.Contains(view, "preset restored") {
 		t.Fatalf("restore notice missing:\n%s", view)
+	}
+}
+
+func TestRootLibraryBulkUpdateConfirm(t *testing.T) {
+	snap := testSnap()
+	snap.Library = []screens.LibraryItemSummary{
+		{ID: 1, Name: "Mod A", Source: "nexus", UpdateAvailable: true},
+		{ID: 2, Name: "Mod B", Source: "nexus", UpdateAvailable: true},
+	}
+	fake := &fakeActions{snap: snap}
+	r := New(snap, Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+
+	r.Update(screens.UpdateLibraryBatchMsg{Items: []screens.LibraryUpdateTarget{
+		{ID: 1, Name: "Mod A"}, {ID: 2, Name: "Mod B"},
+	}, Marked: true})
+	d := r.Shell().CurrentDialog()
+	if d == nil || !strings.Contains(d.Spec().Title, "2 marked") {
+		t.Fatalf("batch dialog = %+v", d)
+	}
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter}) // Update (not keep-old)
+	if len(fake.batchIDs) != 2 || fake.batchIDs[0] != 1 || fake.batchIDs[1] != 2 {
+		t.Fatalf("batch ids = %v", fake.batchIDs)
+	}
+	if fake.batchKeepOld {
+		t.Fatal("keep-old was set by the Update button")
+	}
+	if r.Shell().DialogActive() {
+		t.Fatal("retry dialog opened without failures")
+	}
+}
+
+func TestRootLibraryBulkUpdateRetryPrompt(t *testing.T) {
+	snap := testSnap()
+	snap.Library = []screens.LibraryItemSummary{
+		{ID: 1, Name: "Mod A", Source: "nexus", UpdateAvailable: true},
+		{ID: 2, Name: "Mod B", Source: "nexus", UpdateAvailable: true},
+	}
+	fake := &fakeActions{snap: snap, batchReport: UpdateReport{
+		Requested: 2, Updated: 1,
+		Failures: []UpdateFailure{{ItemID: 2, Name: "Mod B", Error: "boom"}},
+	}}
+	r := New(snap, Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+
+	r.Update(screens.UpdateLibraryBatchMsg{Items: []screens.LibraryUpdateTarget{
+		{ID: 1, Name: "Mod A"}, {ID: 2, Name: "Mod B"},
+	}})
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	d := r.Shell().CurrentDialog()
+	if d == nil || !strings.Contains(d.Spec().Title, "failed") {
+		t.Fatalf("retry dialog = %+v", d)
+	}
+	if !strings.Contains(strings.Join(d.Spec().Body, " "), "Mod B") {
+		t.Fatalf("retry body lacks the failure: %+v", d.Spec().Body)
+	}
+	fake.batchIDs = nil
+	r.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	feed(r, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(fake.batchIDs) != 1 || fake.batchIDs[0] != 2 {
+		t.Fatalf("retry ids = %v, want [2]", fake.batchIDs)
+	}
+}
+
+func TestRootLibraryToggleUpdateHidden(t *testing.T) {
+	snap := testSnap()
+	snap.Library = []screens.LibraryItemSummary{{ID: 1, Name: "Mod A", Source: "nexus", UpdateAvailable: true}}
+	fake := &fakeActions{snap: snap}
+	r := New(snap, Options{Actions: fake})
+	r.Update(tea.WindowSizeMsg{Width: 118, Height: 30})
+
+	feed(r, screens.ToggleLibraryUpdateHiddenMsg{ItemID: 1, Name: "Mod A", Hidden: true})
+	if fake.hiddenItem != 1 || !fake.hiddenValue {
+		t.Fatalf("hidden = %d/%v", fake.hiddenItem, fake.hiddenValue)
 	}
 }

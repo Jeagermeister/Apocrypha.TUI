@@ -77,6 +77,12 @@ type Services struct {
 	// runner (executor/gc.go) actually coalesces across calls.
 	execMu    sync.Mutex
 	executors map[int64]*executor.Executor
+
+	// updateCheckMu serializes Nexus update checks and enforces the 30 s
+	// cooldown (3.7; the C# ModUpdateService throttle). The cooldown is
+	// per-process: a CLI invocation is already an explicit user action.
+	updateCheckMu   sync.Mutex
+	lastUpdateCheck time.Time
 }
 
 // gcMinAge is the fresh-blob grace passed to CAS.GC. Backups are ingested
@@ -85,6 +91,28 @@ type Services struct {
 // window (P1-1, Work/05-AI-Review-2026-10-17.md). One hour is comfortably
 // longer than any apply on a real game.
 const gcMinAge = time.Hour
+
+// updateCheckCooldown is the minimum gap between Nexus update checks (3.7).
+const updateCheckCooldown = 30 * time.Second
+
+// ErrUpdateCheckCooldown is returned by RefreshLibraryUpdates when a check ran
+// less than updateCheckCooldown ago.
+var ErrUpdateCheckCooldown = errors.New("app: update check is on cooldown")
+
+// UpdateCheckCooldownError carries the time left on the cooldown so callers
+// can tell the user when a check is allowed again.
+type UpdateCheckCooldownError struct{ Remaining time.Duration }
+
+func (e *UpdateCheckCooldownError) Error() string {
+	secs := int(e.Remaining.Seconds() + 0.5)
+	if secs < 1 {
+		secs = 1
+	}
+	return fmt.Sprintf("app: update check ran recently — try again in %ds", secs)
+}
+
+// Is makes errors.Is(err, ErrUpdateCheckCooldown) work.
+func (e *UpdateCheckCooldownError) Is(target error) bool { return target == ErrUpdateCheckCooldown }
 
 // ErrNoBaseline is returned by ResetInstallation when the installation has
 // never recorded a vanilla baseline: resetting would classify every on-disk
@@ -822,7 +850,28 @@ func (s *Services) StartNXMModDownload(ctx context.Context, u nexusprotocol.URL)
 // RefreshLibraryUpdates compares Nexus library items against updated.json
 // once per game domain and refreshes the update badges (the PerFeedCacheUpdater
 // semantic, kept deliberately simple: a month feed covers the common cases).
+//
+// Checks are serialized and throttled to one per 30 s (3.7); a second call
+// returns *UpdateCheckCooldownError. A failed check does not start the
+// cooldown, so the user can retry at once.
 func (s *Services) RefreshLibraryUpdates(ctx context.Context) (int, error) {
+	s.updateCheckMu.Lock()
+	defer s.updateCheckMu.Unlock()
+	if !s.lastUpdateCheck.IsZero() {
+		if remaining := updateCheckCooldown - time.Since(s.lastUpdateCheck); remaining > 0 {
+			return 0, &UpdateCheckCooldownError{Remaining: remaining}
+		}
+	}
+	n, err := s.refreshLibraryUpdates(ctx)
+	if err != nil {
+		return n, err
+	}
+	s.lastUpdateCheck = time.Now()
+	return n, nil
+}
+
+// refreshLibraryUpdates does the network work for RefreshLibraryUpdates.
+func (s *Services) refreshLibraryUpdates(ctx context.Context) (int, error) {
 	st, err := s.NexusAuth.Status(ctx)
 	if err != nil {
 		return 0, err
@@ -855,7 +904,7 @@ func (s *Services) RefreshLibraryUpdates(ctx context.Context) (int, error) {
 			if err := s.Library.SetUpdateAvailable(ctx, it.ID, ts); err != nil {
 				return available, err
 			}
-			if ts > 0 && it.SourceUpdatedAt > 0 && it.SourceUpdatedAt < ts {
+			if ts > 0 && it.SourceUpdatedAt > 0 && it.SourceUpdatedAt < ts && !it.UpdateHidden {
 				available++
 			}
 		}
@@ -1002,6 +1051,113 @@ func (s *Services) UpdateLibraryItem(ctx context.Context, itemID int64, keepOld 
 		}
 	}
 	return fmt.Sprintf("✓ Updated %s → %s in %d loadout(s)", old.Name, version, len(loadouts)), nil
+}
+
+// UpdateFailure is one item that a bulk update could not replace.
+type UpdateFailure struct {
+	ItemID int64  `json:"item_id"`
+	Name   string `json:"name"`
+	Error  string `json:"error"`
+}
+
+// UpdateBatchReport summarizes a bulk update (3.7).
+type UpdateBatchReport struct {
+	Requested int             `json:"requested"`
+	Updated   int             `json:"updated"`
+	Skipped   int             `json:"skipped"` // already up to date
+	Failures  []UpdateFailure `json:"failures,omitempty"`
+}
+
+// Err is the aggregate error for a batch with failures; nil when every item
+// updated or was already current.
+func (r UpdateBatchReport) Err() error {
+	if len(r.Failures) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(r.Failures))
+	for _, f := range r.Failures {
+		names = append(names, f.Name)
+	}
+	return fmt.Errorf("app: %d update(s) failed: %s", len(r.Failures), strings.Join(names, ", "))
+}
+
+// Summary is the one-line, user-visible result of a bulk update.
+func (r UpdateBatchReport) Summary() string {
+	switch {
+	case r.Requested == 0:
+		return "· no items with available updates"
+	case len(r.Failures) > 0:
+		return fmt.Sprintf("! Updated %d of %d — %d failed", r.Updated, r.Requested, len(r.Failures))
+	case r.Updated == 0:
+		return "· All selected items are already up to date"
+	default:
+		return fmt.Sprintf("✓ Updated %d item(s)", r.Updated)
+	}
+}
+
+// UpdateLibraryItems updates each item in turn, collecting failures instead of
+// aborting the run (the C# Update Selected/All flow's retry-failed prompt,
+// Analysis 03 §b11). Downloads run sequentially: every update is also a
+// loadout replacement, and the install half is serialized by the per-
+// installation lock anyway.
+func (s *Services) UpdateLibraryItems(ctx context.Context, ids []int64, keepOld bool) (UpdateBatchReport, error) {
+	rep := UpdateBatchReport{Requested: len(ids)}
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return rep, err
+		}
+		it, err := s.Library.Get(ctx, id)
+		name := it.Name
+		if err != nil {
+			name = fmt.Sprintf("item %d", id)
+			rep.Failures = append(rep.Failures, UpdateFailure{ItemID: id, Name: name, Error: err.Error()})
+			continue
+		}
+		text, err := s.UpdateLibraryItem(ctx, id, keepOld)
+		if err != nil {
+			rep.Failures = append(rep.Failures, UpdateFailure{ItemID: id, Name: name, Error: err.Error()})
+			continue
+		}
+		if strings.HasPrefix(text, "·") {
+			rep.Skipped++
+			continue
+		}
+		rep.Updated++
+	}
+	return rep, nil
+}
+
+// UpdateVisibleLibraryItems runs the update-all flow: every Nexus item whose
+// badge is visible (newer site file, not hidden). Items the user hid are left
+// alone until shown again.
+func (s *Services) UpdateVisibleLibraryItems(ctx context.Context, keepOld bool) (UpdateBatchReport, error) {
+	items, err := s.Library.List(ctx)
+	if err != nil {
+		return UpdateBatchReport{}, err
+	}
+	ids := make([]int64, 0, len(items))
+	for _, it := range items {
+		if it.Source == library.SourceNexus && it.UpdateVisible() {
+			ids = append(ids, it.ID)
+		}
+	}
+	return s.UpdateLibraryItems(ctx, ids, keepOld)
+}
+
+// SetLibraryUpdateHidden hides or shows one item's update badge (the C#
+// per-mod hide/show updates action, Analysis 03 §b11).
+func (s *Services) SetLibraryUpdateHidden(ctx context.Context, itemID int64, hidden bool) (string, error) {
+	it, err := s.Library.Get(ctx, itemID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.Library.SetUpdateHidden(ctx, itemID, hidden); err != nil {
+		return "", err
+	}
+	if hidden {
+		return fmt.Sprintf("· Hid updates for %s", it.Name), nil
+	}
+	return fmt.Sprintf("✓ Showing updates for %s", it.Name), nil
 }
 
 // LibraryDeleteReport summarizes DeleteLibraryItems.

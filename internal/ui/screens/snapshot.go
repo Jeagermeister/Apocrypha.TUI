@@ -62,9 +62,13 @@ type LibraryItemSummary struct {
 	Size            int64
 	IsArchive       bool
 	InstalledIn     int      // distinct loadouts
-	UpdateAvailable bool     // Nexus update badge (3.6)
+	UpdateAvailable bool     // the site has a newer file (3.6)
+	UpdateHidden    bool     // the user hid this item's badge (3.7)
 	Usages          []string // "Loadout (Game)" for the delete warning
 }
+
+// UpdateVisible reports whether the update badge should be shown (3.7).
+func (l LibraryItemSummary) UpdateVisible() bool { return l.UpdateAvailable && !l.UpdateHidden }
 
 // NexusAuthSummary is the token-free Nexus session state the shell/status
 // line and login overlay render (3.2).
@@ -213,6 +217,27 @@ type InstallLibraryItemMsg struct {
 type UpdateLibraryItemMsg struct {
 	ItemID int64
 	Name   string
+}
+
+// LibraryUpdateTarget is one item in a bulk update request.
+type LibraryUpdateTarget struct {
+	ID   int64
+	Name string
+}
+
+// UpdateLibraryBatchMsg asks the root to confirm and run a bulk update (3.7).
+// Marked is true when the user picked rows with space; false means "all
+// visible updates".
+type UpdateLibraryBatchMsg struct {
+	Items  []LibraryUpdateTarget
+	Marked bool
+}
+
+// ToggleLibraryUpdateHiddenMsg hides or shows one item's update badge (3.7).
+type ToggleLibraryUpdateHiddenMsg struct {
+	ItemID int64
+	Name   string
+	Hidden bool
 }
 
 // DeleteLibraryItemMsg opens the warning-gated delete confirm.

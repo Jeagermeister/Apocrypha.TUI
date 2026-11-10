@@ -71,6 +71,9 @@ type eventMsg Event
 // LibraryUpdatesMsg asks the root to refresh Nexus update badges.
 type LibraryUpdatesMsg struct{}
 
+// LibraryUpdateAllMsg asks the root to confirm and run Update All (3.7).
+type LibraryUpdateAllMsg struct{}
+
 // New builds the shell around a root screen.
 func New(root Screen, opts ShellOptions) *Shell {
 	bus := opts.Bus
@@ -113,6 +116,7 @@ func New(root Screen, opts ShellOptions) *Shell {
 		{ID: ActionHealthCheck, Title: "Health check (diagnostics)"},
 		{ID: ActionWelcome, Title: "Show welcome note"},
 		{ID: ActionLibraryUpdates, Title: "Library: Check for updates"},
+		{ID: ActionLibraryUpdateAll, Title: "Library: Update all…"},
 		{ID: ActionNexusLogin, Title: "Nexus: Log in…"},
 		{ID: ActionNexusLogout, Title: "Nexus: Log out"},
 		{ID: ActionAbout, Title: "About Apocrypha…"},
@@ -345,6 +349,8 @@ func (s *Shell) do(action string) tea.Cmd {
 		s.overlay.Open(NewWelcome())
 	case ActionLibraryUpdates:
 		return func() tea.Msg { return LibraryUpdatesMsg{} }
+	case ActionLibraryUpdateAll:
+		return func() tea.Msg { return LibraryUpdateAllMsg{} }
 	case ActionNexusLogin:
 		return func() tea.Msg { return LoginIntentMsg{Intent: LoginOpen} }
 	case ActionNexusLogout:
