@@ -5,6 +5,7 @@ package download
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"sort"
 	"sync"
@@ -97,6 +98,9 @@ func (m *Manager) Start(req Request) *jobs.Handle {
 	return h
 }
 
+// watch bridges job events into the row. A failure is also written to the
+// application log: the Downloads screen's message log is in-memory, so a
+// restart would otherwise be the only record of why a transfer died.
 func (m *Manager) watch(h *jobs.Handle) {
 	for ev := range h.Events() {
 		m.mu.Lock()
@@ -117,6 +121,10 @@ func (m *Manager) watch(h *jobs.Handle) {
 					info.DownloadedBytes = info.FileSize
 					info.Progress = 1
 				}
+			}
+			if ev.Status == jobs.StatusFailed {
+				slog.Error("download failed", "name", info.Name, "game", info.Game,
+					"destination", info.Destination, "error", info.Error)
 			}
 		}
 		m.mu.Unlock()
