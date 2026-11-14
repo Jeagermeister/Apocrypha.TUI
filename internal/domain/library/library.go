@@ -180,6 +180,16 @@ var nestedArchiveExtensions = map[string]bool{
 // It is the Go port of AddLibraryFileJob.StartAsync + AnalyzeFile
 // (:47-137): hash the top file, detect an archive by content, recursively
 // hash every entry, and pin every blob with a library cas_ref.
+//
+// Content work happens before the transaction opens: SQLite has a single
+// writer, so walking (and hashing, and zstd-writing) every archive entry
+// inside the transaction holds the write lock for the whole walk. A
+// multi-thousand-entry modpack can hold it for tens of seconds, and every
+// concurrent DB write — another download's ingest, a Nexus metadata upsert —
+// then fails with SQLITE_BUSY once busy_timeout (5 s) expires. Staging first
+// keeps the transaction to inserts only; a failed stage leaves nothing to
+// roll back, and its CAS blobs are unreferenced until the normal GC reclaims
+// them (D6).
 func (s *Store) AddFromPath(ctx context.Context, filePath string, opts AddOptions) (Item, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -215,6 +225,15 @@ func (s *Store) AddFromPath(ctx context.Context, filePath string, opts AddOption
 	}
 	_ = format
 
+	// Stage every archive entry (ingest + nested extraction) OUTSIDE the
+	// transaction — see the AddFromPath doc comment.
+	var staged []stagedFile
+	if isArchive {
+		if err := s.stageArchive(ctx, fsys, "", "", 1, &staged); err != nil {
+			return Item{}, err
+		}
+	}
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Item{}, fmt.Errorf("library: begin: %w", err)
@@ -248,21 +267,15 @@ func (s *Store) AddFromPath(ctx context.Context, filePath string, opts AddOption
 	if err != nil {
 		return Item{}, fmt.Errorf("library: item id: %w", err)
 	}
-	if err := s.insertFileTx(ctx, tx, item.ID, nil, filepath.Base(filePath), topHash, topSize, isArchive); err != nil {
+	topID, err := s.insertFileReturningID(ctx, tx, item.ID, nil, filepath.Base(filePath), topHash, topSize, isArchive)
+	if err != nil {
 		return Item{}, err
 	}
 	if err := s.cas.AddRefTx(ctx, tx, topHash, "library", strconv.FormatInt(item.ID, 10)); err != nil {
 		return Item{}, err
 	}
-
-	if isArchive {
-		topID, err := topFileID(ctx, tx, item.ID)
-		if err != nil {
-			return Item{}, err
-		}
-		if err := s.walkArchive(ctx, tx, item.ID, topID, "", fsys, 1); err != nil {
-			return Item{}, err
-		}
+	if err := s.insertStaged(ctx, tx, item.ID, topID, staged); err != nil {
+		return Item{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Item{}, fmt.Errorf("library: commit: %w", err)
@@ -271,9 +284,23 @@ func (s *Store) AddFromPath(ctx context.Context, filePath string, opts AddOption
 	return item, nil
 }
 
-// walkArchive stores every regular file of fsys as a child of parentID.
-// relPrefix carries the item-root-relative prefix of the containing archive.
-func (s *Store) walkArchive(ctx context.Context, tx *sql.Tx, itemID, parentID int64, relPrefix string, fsys fs.FS, depth int) error {
+// stagedFile is one file row whose content is already durable in CAS. Rel is
+// item-root-relative; Parent is the staged entry that owns it ("" = the
+// item's top-level row).
+type stagedFile struct {
+	Rel       string
+	Parent    string
+	Hash      cas.Hash
+	Size      int64
+	IsArchive bool // nested container, decided by content sniffing
+}
+
+// stageArchive ingests every regular file of fsys into CAS and collects the
+// rows the transaction will insert. relPrefix is the item-root path of the
+// directory fsys represents, parent the staged entry its files belong to
+// ("" = the top-level row). Entries come out in walk order, so a parent is
+// always staged before its children.
+func (s *Store) stageArchive(ctx context.Context, fsys fs.FS, relPrefix, parent string, depth int, out *[]stagedFile) error {
 	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -304,67 +331,94 @@ func (s *Store) walkArchive(ctx context.Context, tx *sql.Tx, itemID, parentID in
 			return fmt.Errorf("library: close %s: %w", p, closeErr)
 		}
 		rel := path.Join(relPrefix, p)
-		nested := depth < maxNestedArchiveDepth && nestedArchiveExtensions[strings.ToLower(path.Ext(p))]
-		fileID, err := s.insertFileReturningID(ctx, tx, itemID, &parentID, rel, h, size, nested)
+		idx := len(*out)
+		*out = append(*out, stagedFile{Rel: rel, Parent: parent, Hash: h, Size: size})
+		if depth >= maxNestedArchiveDepth || !nestedArchiveExtensions[strings.ToLower(path.Ext(p))] {
+			return nil
+		}
+		// The extension only suggests a container; content decides. The
+		// reference writes an optimistic is_archive=1 and corrects it after
+		// a failed sniff — staged here, the row simply never says archive.
+		child, isArchive, cleanup, err := s.openNestedArchive(ctx, h)
+		if cleanup != nil {
+			defer cleanup()
+		}
 		if err != nil {
-			return err
+			return fmt.Errorf("library: nested open %s: %w", rel, err)
 		}
-		if err := s.cas.AddRefTx(ctx, tx, h, "library", strconv.FormatInt(itemID, 10)); err != nil {
-			return err
+		if !isArchive {
+			return nil
 		}
-		if nested {
-			if err := s.walkNestedArchive(ctx, tx, itemID, fileID, rel, h, depth+1); err != nil {
-				return err
-			}
-		}
-		return nil
+		(*out)[idx].IsArchive = true
+		return s.stageArchive(ctx, child, rel, rel, depth+1, out)
 	})
 }
 
-// walkNestedArchive materializes one nested entry to scratch, opens it by
-// content, and recurses. It re-reads the blob from CAS (the entry reader was
-// consumed above); the cost is bounded by maxNestedArchiveDepth and matches
-// the reference's extract-to-temp nested pass (AddLibraryFileJob :83-108).
-func (s *Store) walkNestedArchive(ctx context.Context, tx *sql.Tx, itemID, parentID int64, relPrefix string, h cas.Hash, depth int) error {
+// openNestedArchive materializes one staged blob to scratch and opens it by
+// content. isArchive is false when the content sniffs as no known container
+// (the extension lied); cleanup is nil in that case.
+func (s *Store) openNestedArchive(ctx context.Context, h cas.Hash) (fs.FS, bool, func(), error) {
 	dir, cleanup, err := s.tmp.New()
 	if err != nil {
-		return err
+		return nil, false, nil, err
 	}
-	defer cleanup()
+	fail := func(err error) (fs.FS, bool, func(), error) {
+		cleanup()
+		return nil, false, nil, err
+	}
 	tmpPath := filepath.Join(dir, "nested")
 	out, err := os.Create(tmpPath)
 	if err != nil {
-		return fmt.Errorf("library: nested temp: %w", err)
+		return fail(fmt.Errorf("library: nested temp: %w", err))
 	}
 	rc, err := s.cas.OpenBlob(ctx, h)
 	if err != nil {
 		_ = out.Close()
-		return err
+		return fail(err)
 	}
 	_, copyErr := io.Copy(out, rc)
 	_ = rc.Close()
 	closeErr := out.Close()
 	if copyErr != nil {
-		return fmt.Errorf("library: nested copy: %w", copyErr)
+		return fail(fmt.Errorf("library: nested copy: %w", copyErr))
 	}
 	if closeErr != nil {
-		return fmt.Errorf("library: nested close: %w", closeErr)
+		return fail(fmt.Errorf("library: nested close: %w", closeErr))
 	}
 	fsys, _, err := extract.Open(tmpPath)
 	if err != nil {
 		if errors.Is(err, extract.ErrUnknownFormat) {
-			// The extension looked nested but the content is not an archive:
-			// correct the marker the caller optimistically wrote.
-			if _, uerr := tx.ExecContext(ctx,
-				`UPDATE library_files SET is_archive = 0 WHERE id = ?`, parentID); uerr != nil {
-				return fmt.Errorf("library: clear nested marker: %w", uerr)
-			}
-			return nil
+			cleanup()
+			return nil, false, nil, nil
 		}
-		return fmt.Errorf("library: nested open %s: %w", relPrefix, err)
+		return fail(err)
 	}
-	defer func() { _ = extract.CloseFS(fsys) }()
-	return s.walkArchive(ctx, tx, itemID, parentID, relPrefix, fsys, depth)
+	return fsys, true, func() { _ = extract.CloseFS(fsys); cleanup() }, nil
+}
+
+// insertStaged writes the staged rows and their cas refs in walk order, so a
+// parent's row id is known before its children need it.
+func (s *Store) insertStaged(ctx context.Context, tx *sql.Tx, itemID, topID int64, staged []stagedFile) error {
+	if len(staged) == 0 {
+		return nil
+	}
+	ids := map[string]int64{"": topID}
+	for _, e := range staged {
+		parentID, ok := ids[e.Parent]
+		if !ok {
+			return fmt.Errorf("library: staged %s: unknown parent %q", e.Rel, e.Parent)
+		}
+		pid := parentID
+		id, err := s.insertFileReturningID(ctx, tx, itemID, &pid, e.Rel, e.Hash, e.Size, e.IsArchive)
+		if err != nil {
+			return err
+		}
+		ids[e.Rel] = id
+		if err := s.cas.AddRefTx(ctx, tx, e.Hash, "library", strconv.FormatInt(itemID, 10)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func btoi(b bool) int {
@@ -372,11 +426,6 @@ func btoi(b bool) int {
 		return 1
 	}
 	return 0
-}
-
-func (s *Store) insertFileTx(ctx context.Context, tx *sql.Tx, itemID int64, parentID *int64, rel string, h cas.Hash, size int64, isArchive bool) error {
-	_, err := s.insertFileReturningID(ctx, tx, itemID, parentID, rel, h, size, isArchive)
-	return err
 }
 
 func (s *Store) insertFileReturningID(ctx context.Context, tx *sql.Tx, itemID int64, parentID *int64, rel string, h cas.Hash, size int64, isArchive bool) (int64, error) {
@@ -390,15 +439,6 @@ func (s *Store) insertFileReturningID(ctx context.Context, tx *sql.Tx, itemID in
 	id, err := res.LastInsertId()
 	if err != nil {
 		return 0, fmt.Errorf("library: file id %s: %w", rel, err)
-	}
-	return id, nil
-}
-
-func topFileID(ctx context.Context, tx *sql.Tx, itemID int64) (int64, error) {
-	var id int64
-	if err := tx.QueryRowContext(ctx,
-		`SELECT id FROM library_files WHERE item_id = ? AND parent_id IS NULL`, itemID).Scan(&id); err != nil {
-		return 0, fmt.Errorf("library: top file %d: %w", itemID, err)
 	}
 	return id, nil
 }
