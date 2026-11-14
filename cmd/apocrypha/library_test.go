@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -109,4 +110,65 @@ func TestCLILibraryLifecycle(t *testing.T) {
 	if len(after) != 0 {
 		t.Fatalf("items after delete = %+v", after)
 	}
+}
+
+func TestCLILibraryUpdateVisibility(t *testing.T) {
+	isolateXDG(t)
+	src := cliModZip(t)
+	out, err := runVerb(t, "library", "add", src, "--name", "Visibility Mod", "--json")
+	if err != nil {
+		t.Fatalf("library add: %v\n%s", err, out)
+	}
+	var item library.Item
+	if err := json.Unmarshal([]byte(out), &item); err != nil {
+		t.Fatalf("add JSON: %v\n%s", err, out)
+	}
+	id := fmt.Sprintf("%d", item.ID)
+	if out, err := runVerb(t, "library", "hide-update", id, "--json"); err != nil {
+		t.Fatalf("hide-update: %v\n%s", err, out)
+	}
+	if hidden := listHidden(t); !hidden[item.ID] {
+		t.Fatalf("item not hidden after hide-update")
+	}
+	if out, err := runVerb(t, "library", "show-update", id, "--json"); err != nil {
+		t.Fatalf("show-update: %v\n%s", err, out)
+	}
+	if hidden := listHidden(t); hidden[item.ID] {
+		t.Fatalf("item still hidden after show-update")
+	}
+
+	// update needs ids or --all, never both.
+	if _, err := runVerb(t, "library", "update"); err == nil {
+		t.Fatal("bare update was accepted")
+	}
+	if _, err := runVerb(t, "library", "update", id, "--all"); err == nil {
+		t.Fatal("update with both ids and --all was accepted")
+	}
+	// --all with no Nexus items is a no-op, not an error.
+	out, err = runVerb(t, "library", "update", "--all", "--json")
+	if err != nil {
+		t.Fatalf("update --all: %v\n%s", err, out)
+	}
+}
+
+// listHidden maps item id to its update-hidden state via `library list`.
+func listHidden(t *testing.T) map[int64]bool {
+	t.Helper()
+	out, err := runVerb(t, "library", "list", "--json")
+	if err != nil {
+		t.Fatalf("library list: %v\n%s", err, out)
+	}
+	var rows []struct {
+		ID     int64 `json:"id"`
+		Update bool  `json:"update_available"`
+		Hidden bool  `json:"update_hidden"`
+	}
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatalf("list JSON: %v\n%s", err, out)
+	}
+	state := map[int64]bool{}
+	for _, r := range rows {
+		state[r.ID] = r.Hidden
+	}
+	return state
 }

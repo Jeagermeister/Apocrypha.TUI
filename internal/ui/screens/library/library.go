@@ -30,6 +30,10 @@ type Screen struct {
 	typing        bool
 	installedOnly bool
 
+	// marked holds the rows the user picked with space for a bulk update
+	// (3.7). Keyed by item id so a filter change keeps the selection.
+	marked map[int64]bool
+
 	theme *theme.Theme
 }
 
@@ -86,6 +90,21 @@ func (s *Screen) Update(msg tea.Msg) (shell.Screen, tea.Cmd) {
 	case "i":
 		s.installedOnly = !s.installedOnly
 		s.clamp()
+	case " ", "space":
+		s.toggleMark()
+	case "U":
+		return s, s.batchUpdateCmd()
+	case "h":
+		if it, ok := s.selected(); ok {
+			if it.Source != "nexus" {
+				return s, func() tea.Msg { return screens.WarnMsg{Text: it.Name + " has no Nexus update badge"} }
+			}
+			return s, func() tea.Msg {
+				return screens.ToggleLibraryUpdateHiddenMsg{
+					ItemID: it.ID, Name: it.Name, Hidden: !it.UpdateHidden,
+				}
+			}
+		}
 	case "a":
 		return s, func() tea.Msg { return screens.AddLibraryItemMsg{} }
 	case "u":
@@ -137,6 +156,9 @@ func (s *Screen) Hints() []shell.Hint {
 		{Key: "a", Action: "add"},
 		{Key: "delete", Action: "delete"},
 		{Key: "u", Action: "update"},
+		{Key: "U", Action: "update all"},
+		{Key: "space", Action: "mark"},
+		{Key: "h", Action: "hide update"},
 		{Key: "/", Action: "filter"},
 		{Key: "i", Action: "installed"},
 		{Key: "esc", Action: "back"},
@@ -170,6 +192,9 @@ func (s *Screen) legacyBody(width, height int) string {
 	}
 	if s.installedOnly {
 		line += "   · installed only"
+	}
+	if n := s.markCount(); n > 0 {
+		line += fmt.Sprintf("   · %d marked", n)
 	}
 	lines = append(lines, line, "")
 
@@ -206,7 +231,10 @@ func (s *Screen) legacyBody(width, height int) string {
 			inst = fmt.Sprintf("%d loadout(s)", it.InstalledIn)
 		}
 		name := it.Name
-		if it.UpdateAvailable {
+		if s.marked[it.ID] {
+			name = "✓ " + name
+		}
+		if it.UpdateVisible() {
 			name = "↑ " + name
 		}
 		row := fmt.Sprintf("    %-38.38s %-10.10s %8s %-12.12s %s",
@@ -216,7 +244,7 @@ func (s *Screen) legacyBody(width, height int) string {
 		}
 		lines = append(lines, row)
 	}
-	lines = append(lines, "", "  enter install · u update · a add · delete delete · / filter · i installed · esc back")
+	lines = append(lines, "", "  enter install · u update · U update all · space mark · h hide update · a add · delete delete · / filter · i installed · esc back")
 	return shell.PadFrame(lines, width, height)
 }
 
@@ -249,9 +277,12 @@ func (s *Screen) themedBody(width, height int) string {
 	if s.installedOnly {
 		filter += "   · " + th.LabelText("installed only")
 	}
+	if n := s.markCount(); n > 0 {
+		filter += fmt.Sprintf("   · %s", th.LabelText(fmt.Sprintf("%d marked", n)))
+	}
 	top = append(top, "  "+th.HintText(filter), "")
 
-	footer := []string{"", "  " + th.HintText("enter install · u update · a add · delete delete · / filter · i installed · esc back")}
+	footer := []string{"", "  " + th.HintText("enter install · u update · U update all · space mark · h hide update · a add · delete delete · / filter · i installed · esc back")}
 	if len(s.snap.Library) == 0 {
 		top = append(top,
 			"  "+th.BodyText("No library items yet."),
@@ -322,11 +353,14 @@ func (s *Screen) themedTable(list []screens.LibraryItemSummary, width int) []str
 			installed = fmt.Sprintf("%d loadout(s)", it.InstalledIn)
 		}
 		name, verCell := it.Name, th.CodeText(ver)
-		if it.UpdateAvailable {
+		if s.marked[it.ID] {
+			name = "✓ " + name
+		}
+		if it.UpdateVisible() {
 			name = "↑ " + name
 		}
 		nameCell := th.BodyText(name)
-		if it.UpdateAvailable {
+		if it.UpdateVisible() {
 			nameCell = th.WarnStyle.Render(name)
 		}
 		installedCell := th.FaintStyle.Render(installed)
@@ -341,7 +375,7 @@ func (s *Screen) themedTable(list []screens.LibraryItemSummary, width int) []str
 		if i == s.cursor {
 			// Build a plain row for the selection, then apply one background
 			// span so nested child resets cannot punch holes in it.
-			plain := row("▌ "+it.Name, ver, sizeText(it.Size), it.Source, installed)
+			plain := row("▌ "+name, ver, sizeText(it.Size), it.Source, installed)
 			line = th.SelectedStyle.Render(padCell(plain, width, false))
 		}
 		out = append(out, line)
@@ -369,8 +403,10 @@ func (s *Screen) themedDetail(width, height int) []string {
 			ver = "—"
 		}
 		content = append(content, th.MetaText(fmt.Sprintf("%s · %s · %s", ver, sizeText(it.Size), it.Source)))
-		if it.UpdateAvailable {
+		if it.UpdateVisible() {
 			content = append(content, th.WarnStyle.Render("↑ UPDATE AVAILABLE"))
+		} else if it.UpdateAvailable && it.UpdateHidden {
+			content = append(content, th.FaintStyle.Render("update available · hidden"))
 		}
 		if it.InstalledIn > 0 {
 			content = append(content, th.OKStyle.Render(fmt.Sprintf("Installed in %d loadout(s)", it.InstalledIn)))
@@ -469,6 +505,56 @@ func (s *Screen) selected() (screens.LibraryItemSummary, bool) {
 		return screens.LibraryItemSummary{}, false
 	}
 	return list[s.cursor], true
+}
+
+// toggleMark flips the selected row's bulk-update mark and advances the
+// cursor (the usual mark-then-continue gesture).
+func (s *Screen) toggleMark() {
+	it, ok := s.selected()
+	if !ok {
+		return
+	}
+	if s.marked == nil {
+		s.marked = map[int64]bool{}
+	}
+	if s.marked[it.ID] {
+		delete(s.marked, it.ID)
+	} else {
+		s.marked[it.ID] = true
+	}
+	s.move(1)
+}
+
+// markCount is the number of marked rows.
+func (s *Screen) markCount() int { return len(s.marked) }
+
+// batchUpdateCmd builds the bulk-update request: marked rows when there are
+// any, otherwise every visible update in the current list.
+func (s *Screen) batchUpdateCmd() tea.Cmd {
+	var items []screens.LibraryUpdateTarget
+	marked := s.markCount() > 0
+	for _, it := range s.list() {
+		if marked {
+			if !s.marked[it.ID] {
+				continue
+			}
+			items = append(items, screens.LibraryUpdateTarget{ID: it.ID, Name: it.Name})
+			continue
+		}
+		if it.UpdateVisible() {
+			items = append(items, screens.LibraryUpdateTarget{ID: it.ID, Name: it.Name})
+		}
+	}
+	if len(items) == 0 {
+		text := "no items with available updates"
+		if marked {
+			text = "none of the marked items has an available update"
+		}
+		return func() tea.Msg { return screens.WarnMsg{Text: text} }
+	}
+	// The replacement swaps item ids, so marks would be stale after the run.
+	s.marked = nil
+	return func() tea.Msg { return screens.UpdateLibraryBatchMsg{Items: items, Marked: marked} }
 }
 
 func (s *Screen) pageSize() int {

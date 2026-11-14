@@ -28,6 +28,7 @@ func newLibraryCmd() *cobra.Command {
 	cmd.AddCommand(
 		newLibraryAddCmd(), newLibraryListCmd(), newLibraryShowCmd(),
 		newLibraryInstallCmd(), newLibraryReinstallCmd(), newLibraryDeleteCmd(), newLibraryUpdatesCmd(), newLibraryUpdateCmd(),
+		newLibraryHideUpdateCmd(), newLibraryShowUpdateCmd(),
 	)
 	return cmd
 }
@@ -125,6 +126,8 @@ func newLibraryListCmd() *cobra.Command {
 					IsArchive   bool     `json:"is_archive"`
 					InstalledIn int      `json:"installed_in"`
 					Loadouts    []string `json:"loadouts,omitempty"`
+					Update      bool     `json:"update_available"`
+					Hidden      bool     `json:"update_hidden"`
 				}
 				outRows := make([]rowJSON, 0, len(rows))
 				for _, r := range rows {
@@ -132,6 +135,7 @@ func newLibraryListCmd() *cobra.Command {
 						ID: r.Item.ID, Name: r.Item.Name, Version: r.Item.Version,
 						Source: r.Item.Source, Size: r.Item.Size, IsArchive: r.Item.IsArchive,
 						InstalledIn: r.Installed, Loadouts: r.Usages,
+						Update: r.Item.UpdateAvailable, Hidden: r.Item.UpdateHidden,
 					})
 				}
 				return renderJSON(out, outRows)
@@ -148,8 +152,10 @@ func newLibraryListCmd() *cobra.Command {
 					inst = fmt.Sprintf("%d loadout(s)", r.Installed)
 				}
 				upd := ""
-				if r.Item.UpdateAvailable {
+				if r.Item.UpdateVisible() {
 					upd = "↑"
+				} else if r.Item.UpdateAvailable && r.Item.UpdateHidden {
+					upd = "·"
 				}
 				fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
 					r.Item.ID, r.Item.Name, ver, formatSize(r.Item.Size), r.Item.Source, inst, upd)
@@ -307,32 +313,110 @@ func newLibraryReinstallCmd() *cobra.Command {
 }
 
 func newLibraryUpdateCmd() *cobra.Command {
-	var keepOld bool
+	var keepOld, all bool
 	cmd := &cobra.Command{
-		Use:   "update <item-id>",
+		Use:   "update <item-id>... [--all]",
 		Short: "Download the newest Nexus file and replace the item in all loadouts",
 		Long: "Premium/API-key sessions download and replace automatically. Free accounts\n" +
 			"need a browser NXM handoff; the command returns that guidance instead of\n" +
-			"silently failing. --keep-old retains the previous library item.",
+			"silently failing. --keep-old retains the previous library item.\n\n" +
+			"--all updates every Nexus item with a visible update badge (items hidden\n" +
+			"with `library hide-update` are skipped). Failures are collected, reported,\n" +
+			"and make the command exit non-zero so a bulk run can be retried.",
+		Args: func(_ *cobra.Command, args []string) error {
+			if all && len(args) > 0 {
+				return fmt.Errorf("give item ids or --all, not both")
+			}
+			if !all && len(args) == 0 {
+				return fmt.Errorf("give at least one item id or --all")
+			}
+			return nil
+		},
+		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
+			if all {
+				rep, err := svc.UpdateVisibleLibraryItems(ctx, keepOld)
+				if err != nil {
+					return err
+				}
+				return renderUpdateBatch(out, rep)
+			}
+			ids := make([]int64, 0, len(args))
+			for _, a := range args {
+				id, err := parseID(a)
+				if err != nil {
+					return err
+				}
+				ids = append(ids, id)
+			}
+			if len(ids) == 1 {
+				text, err := svc.UpdateLibraryItem(ctx, ids[0], keepOld)
+				if err != nil {
+					return err
+				}
+				if jsonOutput {
+					return renderJSON(out, map[string]any{"item_id": ids[0], "keep_old": keepOld, "result": text})
+				}
+				fmt.Fprintln(out, text)
+				return nil
+			}
+			rep, err := svc.UpdateLibraryItems(ctx, ids, keepOld)
+			if err != nil {
+				return err
+			}
+			return renderUpdateBatch(out, rep)
+		}),
+	}
+	cmd.Flags().BoolVar(&keepOld, "keep-old", false, "keep the previous library item after replacement")
+	cmd.Flags().BoolVar(&all, "all", false, "update every item with a visible update badge")
+	return cmd
+}
+
+// renderUpdateBatch prints a bulk-update report and turns failures into a
+// non-zero exit (the retry-failed contract).
+func renderUpdateBatch(out io.Writer, rep app.UpdateBatchReport) error {
+	if jsonOutput {
+		if err := renderJSON(out, rep); err != nil {
+			return err
+		}
+		return rep.Err()
+	}
+	fmt.Fprintln(out, rep.Summary())
+	for _, f := range rep.Failures {
+		fmt.Fprintf(out, "! %s: %s\n", f.Name, f.Error)
+	}
+	return rep.Err()
+}
+
+func newLibraryHideUpdateCmd() *cobra.Command { return newLibraryUpdateVisibilityCmd(true) }
+func newLibraryShowUpdateCmd() *cobra.Command { return newLibraryUpdateVisibilityCmd(false) }
+
+func newLibraryUpdateVisibilityCmd(hidden bool) *cobra.Command {
+	verb, short := "hide-update", "Hide an item's update badge without losing the check result"
+	if !hidden {
+		verb, short = "show-update", "Show an item's update badge again"
+	}
+	return &cobra.Command{
+		Use:   verb + " <item-id>",
+		Short: short,
+		Long: "The C# per-mod hide/show updates action: a hidden item keeps its last\n" +
+			"updated.json comparison, so showing it again needs no network check.",
 		Args: cobra.ExactArgs(1),
 		RunE: withServices(func(ctx context.Context, _ *app.App, svc *app.Services, out io.Writer, args []string) error {
 			id, err := parseID(args[0])
 			if err != nil {
 				return err
 			}
-			text, err := svc.UpdateLibraryItem(ctx, id, keepOld)
+			text, err := svc.SetLibraryUpdateHidden(ctx, id, hidden)
 			if err != nil {
 				return err
 			}
 			if jsonOutput {
-				return renderJSON(out, map[string]any{"item_id": id, "keep_old": keepOld, "result": text})
+				return renderJSON(out, map[string]any{"item_id": id, "hidden": hidden, "result": text})
 			}
 			fmt.Fprintln(out, text)
 			return nil
 		}),
 	}
-	cmd.Flags().BoolVar(&keepOld, "keep-old", false, "keep the previous library item after replacement")
-	return cmd
 }
 
 func newLibraryUpdatesCmd() *cobra.Command {

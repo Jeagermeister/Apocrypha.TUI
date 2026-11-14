@@ -270,7 +270,7 @@ Implementing D11: the interactive TUI is the instance. `instance.Acquire` takes 
 
 **Surfaces.** CLI `library update <id> [--keep-old]`; TUI Library `u` opens Cancel / Update / Update & keep old; the 3.6 `↑` badges and palette update check drive it. The dialog and action run as a job, with the 3.5 reporter/pause path.
 
-**Remaining 3.7 polish.** Bulk update-all/selected, the reference's 30 s update-check cooldown, retry-failed prompt, hide/show-updates filter, read-only collection cleanup (Phase 4), and the free-account NXM update handoff. No production Nexus update run has been performed.
+**Remaining 3.7 polish.** Bulk update-all/selected, the reference's 30 s update-check cooldown, retry-failed prompt, hide/show-updates filter, read-only collection cleanup (Phase 4), and the free-account NXM update handoff. No production Nexus update run has been performed. *2026-11-09: bulk/cooldown/hidden badges landed — see **D44**; the NXM handoff and collection cleanup remain open.*
 
 **NMS installer note (superseded by D38).** The first live handoff (Better Rewards, mod 1460) downloaded and ingested correctly. The old `.pak`-only target was wrong for current NMS; see **D38** for the loose-file installer and the successful apply.
 
@@ -414,3 +414,35 @@ and update replay the preset non-interactively; a FOMOD **without** a recorded
 preset is still refused on reinstall rather than guessing defaults. Collections
 will use the same ApplyPreset path in preset mode (6.3) with the manifest's
 choices authoritative.
+
+### D44 — 3.7 update polish: bulk update, cooldown, hidden badges *(2026-11-09, Phase 3.7)*
+
+**Bulk update.** `Services.UpdateLibraryItems` updates items sequentially and
+collects per-item failures instead of aborting the run; `UpdateVisibleLibraryItems`
+is Update All over items whose badge is visible. The C# flow downloads in
+parallel (`SemaphoreSlim(MaxParallelDownloads)`). Sequencing is deliberate for
+now: every update is also an install plus a loadout replacement (serialized by
+the per-installation lock anyway), and the retry prompt needs deterministic
+per-item outcomes. CLI `library update <id>… | --all` prints a summary and
+exits non-zero after failures. TUI Library: `space` marks rows, `U` updates
+marked rows (or every visible update when none are marked), the palette offers
+"Library: Update all…", and failures open a retry dialog that reruns only the
+failed items.
+
+**Cooldown.** `RefreshLibraryUpdates` is serialized and throttled to one check
+per 30 s **per process** (`*UpdateCheckCooldownError`); a failed check does not
+start the cooldown. The scope is deliberate: a CLI invocation is already an
+explicit user action, and a new process must not inherit a stale on-disk
+timestamp.
+
+**Hidden badges.** Migration 0012 adds `library_items.update_hidden` —
+presentation state, deliberately not journaled. Hiding keeps
+`update_available`/`update_checked_at`, so showing the badge again needs no
+network check. `Item.UpdateVisible()` is the single display predicate (table,
+detail pane, Home card, CLI `↑`), `library hide-update|show-update` and the
+Library `h` key toggle it, and Update All skips hidden items while an explicit
+mark still updates one.
+
+**Still open.** Read-only collection cleanup (needs Phase 6 collections) and
+the free-account NXM update handoff (needs a live free account — the same
+blocker as G3).

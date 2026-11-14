@@ -6,6 +6,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"sort"
@@ -24,6 +25,36 @@ import (
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/ui/screens"
 )
+
+// UpdateFailure is one item that a bulk update could not replace (3.7).
+type UpdateFailure struct {
+	ItemID int64
+	Name   string
+	Error  string
+}
+
+// UpdateReport summarizes a bulk library update for the root's toast and
+// retry dialog.
+type UpdateReport struct {
+	Requested int
+	Updated   int
+	Skipped   int
+	Failures  []UpdateFailure
+}
+
+// Summary is the one-line result shown in the toast.
+func (r UpdateReport) Summary() string {
+	switch {
+	case r.Requested == 0:
+		return "· no items with available updates"
+	case len(r.Failures) > 0:
+		return fmt.Sprintf("! Updated %d of %d — %d failed", r.Updated, r.Requested, len(r.Failures))
+	case r.Updated == 0:
+		return "· All selected items are already up to date"
+	default:
+		return fmt.Sprintf("✓ Updated %d item(s)", r.Updated)
+	}
+}
 
 // Actions is the narrow command surface the TUI needs from the domain. The
 // production implementation wraps *app.Services; tests inject fakes. Keeping
@@ -78,6 +109,10 @@ type Actions interface {
 	RefreshLibraryUpdates(ctx context.Context) (string, error)
 	// UpdateLibraryItem replaces an item in all linked loadouts.
 	UpdateLibraryItem(ctx context.Context, itemID int64, keepOld bool) (string, error)
+	// UpdateLibraryItems replaces several items, collecting per-item failures.
+	UpdateLibraryItems(ctx context.Context, ids []int64, keepOld bool) (UpdateReport, error)
+	// SetLibraryUpdateHidden hides or shows one item's update badge.
+	SetLibraryUpdateHidden(ctx context.Context, itemID int64, hidden bool) (string, error)
 	// RevisionScope returns the revision-id set touching a loadout (F4 view).
 	RevisionScope(ctx context.Context, loadoutID int64) (map[int64]bool, error)
 	// RevisionDiff renders the plaintext diff of the window (from, to].
@@ -357,9 +392,30 @@ func (a serviceActions) UpdateLibraryItem(ctx context.Context, itemID int64, kee
 	return a.svc.UpdateLibraryItem(ctx, itemID, keepOld)
 }
 
+func (a serviceActions) UpdateLibraryItems(ctx context.Context, ids []int64, keepOld bool) (UpdateReport, error) {
+	rep, err := a.svc.UpdateLibraryItems(ctx, ids, keepOld)
+	out := UpdateReport{Requested: rep.Requested, Updated: rep.Updated, Skipped: rep.Skipped}
+	for _, f := range rep.Failures {
+		out.Failures = append(out.Failures, UpdateFailure{ItemID: f.ItemID, Name: f.Name, Error: f.Error})
+	}
+	return out, err
+}
+
+func (a serviceActions) SetLibraryUpdateHidden(ctx context.Context, itemID int64, hidden bool) (string, error) {
+	return a.svc.SetLibraryUpdateHidden(ctx, itemID, hidden)
+}
+
 func (a serviceActions) RefreshLibraryUpdates(ctx context.Context) (string, error) {
 	n, err := a.svc.RefreshLibraryUpdates(ctx)
 	if err != nil {
+		var cooldown *app.UpdateCheckCooldownError
+		if errors.As(err, &cooldown) {
+			secs := int(cooldown.Remaining.Seconds() + 0.5)
+			if secs < 1 {
+				secs = 1
+			}
+			return fmt.Sprintf("· update check ran recently — try again in %ds", secs), nil
+		}
 		return "", err
 	}
 	return fmt.Sprintf("✓ library updates checked — %d item(s) have updates", n), nil

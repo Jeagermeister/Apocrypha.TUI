@@ -72,6 +72,14 @@ type actionResultMsg struct {
 	nav    string // optional navigation reset on success ("games", …)
 }
 
+// updateBatchMsg is the completion of a bulk library update (3.7). It carries
+// the per-item failures so the root can offer the retry dialog.
+type updateBatchMsg struct {
+	report  UpdateReport
+	err     error
+	keepOld bool
+}
+
 // diffResultMsg carries the pending-change preview into a TextOverlay.
 type diffResultMsg struct {
 	title string
@@ -157,6 +165,8 @@ const (
 	pendingInstallLibrary
 	pendingDeleteLibrary
 	pendingUpdateLibrary
+	pendingUpdateLibraryBatch
+	pendingRetryUpdates
 	pendingRevertJournal
 	pendingSettingPath
 )
@@ -179,6 +189,10 @@ type Root struct {
 	pendingLoadoutID int64
 	pendingStoreID   string
 	pendingName      string
+	// pendingIDs/pendingKeepOld carry a bulk update through its confirm and
+	// retry dialogs (3.7).
+	pendingIDs     []int64
+	pendingKeepOld bool
 
 	// FOMOD wizard handoff: the confirmed install waits for the overlay's
 	// selection instead of running the installer immediately.
@@ -460,6 +474,62 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			},
 		})
 		return r, nil
+	case screens.UpdateLibraryBatchMsg:
+		r.openUpdateBatchDialog(m.Items, m.Marked)
+		return r, nil
+	case screens.ToggleLibraryUpdateHiddenMsg:
+		return r, r.runAction(jobSpec{kind: "index", label: "Update visibility"}, func(ctx context.Context) (string, error) {
+			return r.actions.SetLibraryUpdateHidden(ctx, m.ItemID, m.Hidden)
+		})
+	case shell.LibraryUpdateAllMsg:
+		var items []screens.LibraryUpdateTarget
+		for _, it := range r.snap.Library {
+			if it.UpdateVisible() {
+				items = append(items, screens.LibraryUpdateTarget{ID: it.ID, Name: it.Name})
+			}
+		}
+		if len(items) == 0 {
+			r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: shell.LevelInfo, Text: "· no library items with available updates"})
+			return r, nil
+		}
+		r.openUpdateBatchDialog(items, false)
+		return r, nil
+	case updateBatchMsg:
+		r.busy = false
+		if m.err != nil {
+			r.shell.Bus().Publish(shell.Event{Kind: "ui", Level: shell.LevelError, Text: "! " + m.err.Error()})
+			return r, r.reloadCmd()
+		}
+		level := shell.LevelSuccess
+		if len(m.report.Failures) > 0 {
+			level = shell.LevelWarn
+		}
+		r.shell.Bus().Publish(shell.Event{Kind: "nexus", Level: level, Text: m.report.Summary()})
+		if len(m.report.Failures) > 0 {
+			r.pendingIDs = nil
+			for _, f := range m.report.Failures {
+				r.pendingIDs = append(r.pendingIDs, f.ItemID)
+			}
+			r.pendingKeepOld = m.keepOld
+			r.pending = pendingRetryUpdates
+			body := []string{fmt.Sprintf("%d update(s) failed. Retry only the failed items?", len(m.report.Failures))}
+			for i, f := range m.report.Failures {
+				if i == 6 {
+					body = append(body, fmt.Sprintf("… and %d more", len(m.report.Failures)-i))
+					break
+				}
+				body = append(body, "  · "+f.Name+" — "+f.Error)
+			}
+			r.shell.OpenDialog(shell.Spec{
+				Title: "Some updates failed",
+				Body:  body,
+				Buttons: []shell.Button{
+					{ID: "cancel", Label: "Close", Default: true},
+					{ID: "retry", Label: "Retry failed"},
+				},
+			})
+		}
+		return r, r.reloadCmd()
 	case screens.DeleteLibraryItemMsg:
 		body := []string{fmt.Sprintf("Delete %q?", m.Name)}
 		if m.InstalledIn > 0 {
@@ -1217,6 +1287,20 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 				return r.actions.UpdateLibraryItem(ctx, id, keep)
 			})
 		}
+	case pendingUpdateLibraryBatch:
+		if res.ButtonID == "update" || res.ButtonID == "update-keep" {
+			ids := append([]int64(nil), r.pendingIDs...)
+			keep := res.ButtonID == "update-keep"
+			r.pendingIDs = nil
+			return r.runUpdateBatch(ids, keep)
+		}
+	case pendingRetryUpdates:
+		if res.ButtonID == "retry" {
+			ids := append([]int64(nil), r.pendingIDs...)
+			keep := r.pendingKeepOld
+			r.pendingIDs = nil
+			return r.runUpdateBatch(ids, keep)
+		}
 	case pendingRevertJournal:
 		if res.ButtonID == "revert" {
 			return r.runAction(jobSpec{kind: "sync", label: fmt.Sprintf("Revert journal to r%d", id)}, func(ctx context.Context) (string, error) {
@@ -1251,6 +1335,87 @@ func (r *Root) onDialog(res shell.Result) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// openUpdateBatchDialog shows the bulk-update confirm (3.7). The keep-old
+// choice is collected in the same dialog as the single-item update.
+func (r *Root) openUpdateBatchDialog(items []screens.LibraryUpdateTarget, marked bool) {
+	if len(items) == 0 {
+		return
+	}
+	ids := make([]int64, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	body := []string{fmt.Sprintf("%d item(s) will be updated.", len(items))}
+	for i, it := range items {
+		if i == 8 {
+			body = append(body, fmt.Sprintf("… and %d more", len(items)-i))
+			break
+		}
+		body = append(body, "  · "+it.Name)
+	}
+	body = append(body,
+		"",
+		"Each replacement downloads the newest file and swaps it in every linked loadout.",
+		"The old library item is removed unless you keep it.",
+	)
+	title := "Update library items?"
+	if marked {
+		title = fmt.Sprintf("Update %d marked item(s)?", len(items))
+	}
+	r.pendingIDs, r.pendingKeepOld = ids, false
+	r.pending = pendingUpdateLibraryBatch
+	r.shell.OpenDialog(shell.Spec{
+		Title: title,
+		Body:  body,
+		Buttons: []shell.Button{
+			{ID: "cancel", Label: "Cancel", Default: true},
+			{ID: "update", Label: "Update"},
+			{ID: "update-keep", Label: "Update & keep old"},
+		},
+	})
+}
+
+// runUpdateBatch runs a bulk update as one background job and reports the
+// per-item failures (3.7). It cannot use runAction because the report, not a
+// plain string, drives the retry dialog.
+func (r *Root) runUpdateBatch(ids []int64, keepOld bool) tea.Cmd {
+	if r.actions == nil || len(ids) == 0 {
+		return nil
+	}
+	if r.busy {
+		r.shell.Bus().Publish(shell.Event{
+			Kind: "ui", Level: shell.LevelWarn, Text: "another operation is still running",
+		})
+		return nil
+	}
+	r.busy = true
+
+	var (
+		report UpdateReport
+		err    error
+	)
+	h := r.jobs.Submit(jobs.Def{
+		Name: fmt.Sprintf("Update %d library item(s)", len(ids)),
+		Kind: "install",
+		Run: func(rc *jobs.RunContext) error {
+			report, err = r.actions.UpdateLibraryItems(jobs.WithReporter(rc.Ctx(), rc), ids, keepOld)
+			return err
+		},
+	})
+	r.jobMeta[h.ID()] = jobMeta{kind: "install"}
+	r.watchJob(h)
+
+	r.wg.Add(1)
+	return func() tea.Msg {
+		defer r.wg.Done()
+		waitErr := h.Wait(context.Background())
+		if err == nil && waitErr != nil {
+			err = waitErr
+		}
+		return updateBatchMsg{report: report, err: err, keepOld: keepOld}
+	}
 }
 
 // reload re-reads the world into the shared snapshot; screens render from it on

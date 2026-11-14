@@ -93,7 +93,7 @@ func LoadSnapshot(ctx context.Context, svc *app.Services) screens.Snapshot {
 		for _, it := range items {
 			sum := screens.LibraryItemSummary{
 				ID: it.ID, Name: it.Name, Version: it.Version, Source: it.Source,
-				Size: it.Size, IsArchive: it.IsArchive, UpdateAvailable: it.UpdateAvailable,
+				Size: it.Size, IsArchive: it.IsArchive, UpdateAvailable: it.UpdateAvailable, UpdateHidden: it.UpdateHidden,
 			}
 			for _, name := range byItem[it.ID] {
 				sum.Usages = append(sum.Usages, name)

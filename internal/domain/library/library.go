@@ -63,11 +63,17 @@ type Item struct {
 	SourcePageURL   string    `json:"source_page_url,omitempty"`
 	SourceUpdatedAt int64     `json:"source_updated_at,omitempty"`
 	UpdateAvailable bool      `json:"update_available,omitempty"`
+	UpdateHidden    bool      `json:"update_hidden,omitempty"`
 	SHA256          string    `json:"sha256"`
 	Size            int64     `json:"size"`
 	IsArchive       bool      `json:"is_archive"`
 	CreatedAt       time.Time `json:"created_at"`
 }
+
+// UpdateVisible reports whether the update badge should be shown: the site
+// has a newer file and the user has not hidden it for this item (the C#
+// IModUpdateFilterService semantic, Analysis 03 §b11).
+func (it Item) UpdateVisible() bool { return it.UpdateAvailable && !it.UpdateHidden }
 
 // File is one LibraryFile row inside an item. ParentID is nil for the
 // top-level file; archive entries point at their containing archive.
@@ -401,7 +407,7 @@ func topFileID(ctx context.Context, tx *sql.Tx, itemID int64) (int64, error) {
 func (s *Store) List(ctx context.Context) ([]Item, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at,
-		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available
+		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available, update_hidden
 		 FROM library_items ORDER BY id DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("library: list: %w", err)
@@ -422,7 +428,7 @@ func (s *Store) List(ctx context.Context) ([]Item, error) {
 func (s *Store) Get(ctx context.Context, id int64) (Item, error) {
 	it, err := scanItem(s.db.QueryRowContext(ctx,
 		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at,
-		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available
+		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available, update_hidden
 		 FROM library_items WHERE id = ?`, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, fmt.Errorf("%w: %d", ErrNotFound, id)
@@ -437,14 +443,16 @@ func scanItem(scan func(...any) error) (Item, error) {
 		created   string
 	)
 	var update int
+	var updateHidden int
 	if err := scan(&it.ID, &it.Name, &it.Version, &it.Source, &it.OriginalPath,
 		&it.SHA256, &it.Size, &isArchive, &created,
 		&it.SourceGame, &it.SourceModID, &it.SourceFileID, &it.SourcePageURL,
-		&it.SourceUpdatedAt, &update); err != nil {
+		&it.SourceUpdatedAt, &update, &updateHidden); err != nil {
 		return Item{}, err
 	}
 	it.IsArchive = isArchive != 0
 	it.UpdateAvailable = update != 0
+	it.UpdateHidden = updateHidden != 0
 	if t, err := time.Parse(time.RFC3339Nano, created); err == nil {
 		it.CreatedAt = t
 	} else if t, err := time.Parse(time.RFC3339, created); err == nil {
@@ -657,7 +665,7 @@ func (s *Store) Warnings(ctx context.Context, ids []int64) ([]Warning, error) {
 func (s *Store) FindNexus(ctx context.Context, domain string, modID, fileID int64) (Item, bool, error) {
 	it, err := scanItem(s.db.QueryRowContext(ctx,
 		`SELECT id, name, version, source, original_path, sha256, size, is_archive, created_at,
-		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available
+		        source_game, source_mod_id, source_file_id, source_page_url, source_updated_at, update_available, update_hidden
 		   FROM library_items
 		  WHERE source = ? AND source_game = ? AND source_mod_id = ? AND source_file_id = ?`,
 		SourceNexus, domain, modID, fileID).Scan)
@@ -682,6 +690,25 @@ func (s *Store) SetUpdateAvailable(ctx context.Context, itemID int64, latest int
 		latest, time.Now().UTC().Format(time.RFC3339), itemID)
 	if err != nil {
 		return fmt.Errorf("library: update badge %d: %w", itemID, err)
+	}
+	return nil
+}
+
+// SetUpdateHidden hides or shows the update badge for one item (the C#
+// per-mod hide/show updates action). The last comparison timestamp is kept, so
+// showing the badge again needs no network check.
+func (s *Store) SetUpdateHidden(ctx context.Context, itemID int64, hidden bool) error {
+	v := 0
+	if hidden {
+		v = 1
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE library_items SET update_hidden = ? WHERE id = ?`, v, itemID)
+	if err != nil {
+		return fmt.Errorf("library: update hidden %d: %w", itemID, err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("%w: %d", ErrNotFound, itemID)
 	}
 	return nil
 }

@@ -168,3 +168,85 @@ func TestLibraryEmpty(t *testing.T) {
 		t.Fatalf("missing empty state:\n%s", s.Body(80, 24))
 	}
 }
+
+func TestLibraryBulkUpdateIntents(t *testing.T) {
+	s := New(snap())
+	s.Body(120, 24)
+
+	// U with no marks = every visible update (item 1; SkyUI is current).
+	_, cmd := s.Update(tea.KeyPressMsg{Text: "U", Code: 'U'})
+	if cmd == nil {
+		t.Fatal("U returned no command")
+	}
+	all, ok := cmd().(screens.UpdateLibraryBatchMsg)
+	if !ok || all.Marked || len(all.Items) != 1 || all.Items[0].ID != 1 {
+		t.Fatalf("U all = %#v", cmd())
+	}
+
+	// space marks the row and advances; U then updates only marked rows.
+	_, _ = s.Update(tea.KeyPressMsg{Text: " ", Code: ' '})
+	if s.markCount() != 1 {
+		t.Fatalf("marks = %d", s.markCount())
+	}
+	if !strings.Contains(ansi.Strip(s.Body(120, 24)), "1 marked") {
+		t.Fatal("filter strip does not show the mark count")
+	}
+	_, cmd = s.Update(tea.KeyPressMsg{Text: "U", Code: 'U'})
+	marked, ok := cmd().(screens.UpdateLibraryBatchMsg)
+	if !ok || !marked.Marked || len(marked.Items) != 1 || marked.Items[0].ID != 1 {
+		t.Fatalf("U marked = %#v", cmd())
+	}
+	if s.markCount() != 0 {
+		t.Fatal("marks were not cleared after the request")
+	}
+}
+
+func TestLibraryUpdateHiddenIntentAndBadge(t *testing.T) {
+	s := New(snap())
+	s.Body(120, 24)
+	_, cmd := s.Update(tea.KeyPressMsg{Text: "h", Code: 'h'})
+	if cmd == nil {
+		t.Fatal("h returned no command")
+	}
+	toggle, ok := cmd().(screens.ToggleLibraryUpdateHiddenMsg)
+	if !ok || toggle.ItemID != 1 || !toggle.Hidden {
+		t.Fatalf("h = %#v", cmd())
+	}
+
+	hidden := New(&screens.Snapshot{Library: []screens.LibraryItemSummary{{
+		ID: 9, Name: "Hidden Mod", Source: "nexus", UpdateAvailable: true, UpdateHidden: true,
+	}}})
+	hidden.SetTheme(theme.NewLook(theme.ModConsole, theme.Standard, theme.BorderHeavy, theme.ShapeB))
+	for i := int64(10); i <= 13; i++ {
+		hidden.snap.Library = append(hidden.snap.Library, screens.LibraryItemSummary{ID: i, Name: "Filler", Source: "local"})
+	}
+	body := ansi.Strip(hidden.Body(120, 24))
+	if strings.Contains(body, "↑") {
+		t.Fatalf("hidden item still shows the badge:\n%s", body)
+	}
+	if !strings.Contains(body, "hidden") {
+		t.Fatalf("detail pane does not mention the hidden update:\n%s", body)
+	}
+
+	// A local item has no update badge to toggle.
+	local := New(snap())
+	local.Body(120, 24)
+	local.selectRow(1) // Local Rock Pack
+	_, cmd = local.Update(tea.KeyPressMsg{Text: "h", Code: 'h'})
+	warn, ok := cmd().(screens.WarnMsg)
+	if !ok || !strings.Contains(warn.Text, "no Nexus update badge") {
+		t.Fatalf("h on local = %#v", cmd())
+	}
+}
+
+func TestLibraryBulkUpdateWithoutUpdatesWarns(t *testing.T) {
+	s := New(&screens.Snapshot{Library: []screens.LibraryItemSummary{{
+		ID: 2, Name: "Current Mod", Source: "nexus",
+	}}})
+	s.Body(120, 24)
+	_, cmd := s.Update(tea.KeyPressMsg{Text: "U", Code: 'U'})
+	warn, ok := cmd().(screens.WarnMsg)
+	if !ok || !strings.Contains(warn.Text, "no items with available updates") {
+		t.Fatalf("U with no updates = %#v", cmd())
+	}
+}

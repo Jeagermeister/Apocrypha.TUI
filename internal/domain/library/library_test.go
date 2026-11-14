@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -233,4 +234,60 @@ func child(n *TreeNode, name string) *TreeNode {
 		}
 	}
 	return nil
+}
+
+func TestUpdateHiddenLifecycle(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := testStore(t)
+	p := filepath.Join(t.TempDir(), "mod.zip")
+	writeZip(t, p, map[string][]byte{"Data/Mod.esp": []byte("esp")})
+	it, err := s.AddFromPath(ctx, p, AddOptions{
+		Name: "Hidden Mod", Source: SourceNexus, SourceGame: "skyrimspecialedition",
+		SourceModID: 1, SourceFileID: 1, SourceUpdatedAt: 100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetUpdateAvailable(ctx, it.ID, 200); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(ctx, it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.UpdateAvailable || got.UpdateHidden || !got.UpdateVisible() {
+		t.Fatalf("fresh badge = %+v", got)
+	}
+	if err := s.SetUpdateHidden(ctx, it.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Get(ctx, it.ID)
+	if !got.UpdateAvailable || !got.UpdateHidden || got.UpdateVisible() {
+		t.Fatalf("hidden badge = %+v", got)
+	}
+	// A later comparison must not un-hide the item.
+	if err := s.SetUpdateAvailable(ctx, it.ID, 300); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Get(ctx, it.ID)
+	if !got.UpdateHidden || got.UpdateVisible() {
+		t.Fatalf("SetUpdateAvailable un-hid the item: %+v", got)
+	}
+	list, err := s.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || !list[0].UpdateHidden {
+		t.Fatalf("list = %+v", list)
+	}
+	if err := s.SetUpdateHidden(ctx, it.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.Get(ctx, it.ID)
+	if got.UpdateHidden || !got.UpdateVisible() {
+		t.Fatalf("shown badge = %+v", got)
+	}
+	if err := s.SetUpdateHidden(ctx, 9999, true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown id err = %v", err)
+	}
 }

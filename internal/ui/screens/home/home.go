@@ -157,7 +157,7 @@ func (s *Screen) libraryCard() []string {
 		if it.InstalledIn > 0 {
 			installed++
 		}
-		if it.UpdateAvailable {
+		if it.UpdateVisible() {
 			updates++
 		}
 	}
