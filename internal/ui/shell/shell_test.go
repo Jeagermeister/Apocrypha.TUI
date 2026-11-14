@@ -687,3 +687,42 @@ func TestShellCompactDensityFrame(t *testing.T) {
 	s.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	frameRows(t, s.Frame(), 100, 30)
 }
+
+// TestResizeBurstTriggersOneFullResync — a resize burst schedules exactly one
+// deferred screen resync (ClearScreen) for the final size; stale settle
+// messages from superseded resizes are dropped. This is the desync heal: the
+// renderer diffs against its own buffer, so writes lost during a Wayland
+// configure storm would otherwise leave stale cells from the previous frame
+// on screen forever (observed 2026-11-13: Games rows bleeding into Game).
+func TestResizeBurstTriggersOneFullResync(t *testing.T) {
+	s := New(&fakeScreen{title: "Home"}, ShellOptions{})
+	for i := 1; i <= 3; i++ {
+		s.Update(tea.WindowSizeMsg{Width: 100 + i, Height: 30})
+		if s.sizeGen != i {
+			t.Fatalf("sizeGen = %d after resize %d, want %d", s.sizeGen, i, i)
+		}
+	}
+
+	// A settle from a superseded resize does nothing.
+	if _, cmd := s.Update(sizeSettleMsg{gen: 2}); cmd != nil {
+		t.Fatal("stale sizeSettleMsg scheduled a resync")
+	}
+
+	// The current settle yields ClearScreen, which bubbletea intercepts into
+	// the renderer's erase+pendingErase (full redraw on next flush).
+	_, cmd := s.Update(sizeSettleMsg{gen: 3})
+	if cmd == nil {
+		t.Fatal("current sizeSettleMsg did not schedule a resync")
+	}
+	got, want := cmd(), tea.ClearScreen()
+	if fmt.Sprintf("%T", got) != fmt.Sprintf("%T", want) {
+		t.Fatalf("resync msg type = %T, want %T", got, want)
+	}
+
+	// The settle timer itself fires with the generation it was scheduled with.
+	// (This blocks for resizeSettle — keep it last.)
+	msg := s.sizeSettleCmd(s.sizeGen)()
+	if m, ok := msg.(sizeSettleMsg); !ok || m.gen != s.sizeGen {
+		t.Fatalf("settle tick fired %+v, want sizeSettleMsg{gen:%d}", msg, s.sizeGen)
+	}
+}

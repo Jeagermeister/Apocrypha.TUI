@@ -6,6 +6,7 @@ package shell
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -64,9 +65,26 @@ type Shell struct {
 	jobCount    func() int
 
 	width, height int
+
+	// sizeGen increments on every WindowSizeMsg so the deferred screen
+	// resync (sizeSettleMsg) fires exactly once, after the last resize of
+	// a burst.
+	sizeGen int
 }
 
 type eventMsg Event
+
+// resizeSettle is how long a size burst must be quiet before the screen
+// resync runs. GNOME's maximize/fullscreen animation delivers a run of
+// configure events; debouncing keeps the resync to a single erase+redraw.
+const resizeSettle = 250 * time.Millisecond
+
+// sizeSettleMsg fires resizeSettle after the WindowSizeMsg that scheduled it.
+type sizeSettleMsg struct{ gen int }
+
+func (s *Shell) sizeSettleCmd(gen int) tea.Cmd {
+	return tea.Tick(resizeSettle, func(time.Time) tea.Msg { return sizeSettleMsg{gen} })
+}
 
 // LibraryUpdatesMsg asks the root to refresh Nexus update badges.
 type LibraryUpdatesMsg struct{}
@@ -261,7 +279,21 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return s, nil
 	case tea.WindowSizeMsg:
 		s.width, s.height = msg.Width, msg.Height
-		return s, s.stack.Update(msg)
+		s.sizeGen++
+		return s, tea.Batch(s.stack.Update(msg), s.sizeSettleCmd(s.sizeGen))
+	case sizeSettleMsg:
+		if msg.gen != s.sizeGen {
+			return s, nil // superseded by a newer resize
+		}
+		// Resync the terminal with the renderer's idea of it. A resize burst
+		// (Wayland configure storm) can land writes while the terminal is
+		// still reallocating; afterwards the renderer diffs against content
+		// the screen never received, so stale cells from the previous frame
+		// survive indefinitely — observed 2026-11-13 as Games-screen rows
+		// bleeding through the Game screen with the chrome rows missing.
+		// ClearScreen flags a full erase+redraw (bubbletea intercepts it
+		// before Update ever sees it), which heals any such desync.
+		return s, func() tea.Msg { return tea.ClearScreen() }
 	case tea.KeyPressMsg:
 		return s, s.onKey(msg)
 	}
