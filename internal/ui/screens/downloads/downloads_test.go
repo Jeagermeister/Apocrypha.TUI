@@ -108,3 +108,45 @@ func TestDownloadsEmpty(t *testing.T) {
 		t.Fatalf("missing empty state:\n%s", s.Body(80, 24))
 	}
 }
+
+// A failed row must explain itself: the state cell only says "✗ failed", so
+// the reason goes on its own line under the table while the row is selected.
+func TestDownloadsShowFailureReason(t *testing.T) {
+	const reason = "library: insert item: database is locked (5) (SQLITE_BUSY)"
+	s := New(&screens.Snapshot{Downloads: []screens.DownloadSummary{
+		{ID: "f", Name: "nomanssky mod 2284", Game: "nomanssky", FileSize: 24900, Progress: 1, Status: "failed", Error: reason},
+		{ID: "a", Name: "Ordinator", Game: "Skyrim SE", Progress: 0.4, Status: "running"},
+	}})
+
+	check := func(body, want string, present bool) {
+		t.Helper()
+		if strings.Contains(body, want) != present {
+			t.Fatalf("reason present=%v, want %v:\n%s", strings.Contains(body, want), present, body)
+		}
+		if got := len(strings.Split(body, "\n")); got != 24 {
+			t.Fatalf("body is %d lines, want 24:\n%s", got, body)
+		}
+		for i, l := range strings.Split(body, "\n") {
+			if lipgloss.Width(l) > 110 {
+				t.Fatalf("row %d over width:\n%s", i, body)
+			}
+		}
+	}
+
+	// Selected by default (cursor 0).
+	check(s.Body(110, 24), reason, true)
+
+	// Selecting a healthy row hides it again.
+	s.Update(tea.KeyPressMsg{Text: "j", Code: 'j'})
+	check(s.Body(110, 24), reason, false)
+
+	// …and it is reachable again by moving back up.
+	s.Update(tea.KeyPressMsg{Text: "k", Code: 'k'})
+	check(s.Body(110, 24), reason, true)
+
+	// The themed renderer carries the same line.
+	s.SetTheme(theme.New(theme.ModConsole, theme.Standard))
+	if plain := ansi.Strip(s.Body(110, 24)); !strings.Contains(plain, reason) {
+		t.Fatalf("themed body dropped the reason:\n%s", plain)
+	}
+}

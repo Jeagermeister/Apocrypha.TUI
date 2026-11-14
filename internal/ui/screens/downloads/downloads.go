@@ -129,6 +129,16 @@ func (s *Screen) legacyBody(width, height int) string {
 		lines = append(lines, "  (nothing here yet)")
 	}
 	list := s.list()
+	// Same contract as the themed body: a failed row explains itself.
+	detail := ""
+	if d, ok := s.selected(); ok && d.Error != "" {
+		detail = "  ✗ " + d.Error
+		s.vis -= 2
+		if s.vis < 1 {
+			s.vis = 1
+		}
+		s.clamp()
+	}
 	if len(s.snap.Downloads) > 0 && len(list) == 0 {
 		lines = append(lines, "  (no downloads for this game)")
 	}
@@ -154,6 +164,9 @@ func (s *Screen) legacyBody(width, height int) string {
 			}
 			lines = append(lines, row)
 		}
+	}
+	if detail != "" {
+		lines = append(lines, "", detail)
 	}
 	lines = append(lines, "", "  space pause/resume · x cancel · g game · esc back")
 	return shell.PadFrame(lines, width, height)
@@ -190,6 +203,19 @@ func (s *Screen) themedBody(width, height int) string {
 		s.vis = 1
 	}
 	s.clamp()
+
+	// The failure reason of the selected row gets its own line: the row's
+	// state cell only has room for "✗ failed", and a silently dropped error
+	// is how a failed transfer goes unexplained.
+	detail := ""
+	if d, ok := s.selected(); ok && d.Error != "" {
+		detail = "  " + th.ErrStyle.Render(padCell("✗ "+d.Error, maxInt(10, width-2), false))
+		s.vis -= 2 // the detail line plus its blank separator
+		if s.vis < 1 {
+			s.vis = 1
+		}
+		s.clamp()
+	}
 
 	contentW := maxInt(10, width-2)
 	sizeW, rateW, stateW := 8, 9, 11
@@ -244,6 +270,9 @@ func (s *Screen) themedBody(width, height int) string {
 			line = th.SelectedStyle.Render(padCell(plain, width, false))
 		}
 		lines = append(lines, line)
+	}
+	if detail != "" {
+		lines = append(lines, "", detail)
 	}
 	lines = append(lines, footer...)
 	return shell.PadFrame(lines, width, height)
