@@ -105,10 +105,14 @@ func (o *FomodOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 	case "left", "h":
 		if o.btns {
 			o.btn = clampInt(o.btn-1, 0, 2)
+		} else {
+			o.focusButtons()
 		}
 	case "right", "l":
 		if o.btns {
 			o.btn = clampInt(o.btn+1, 0, 2)
+		} else {
+			o.focusButtons()
 		}
 	case "d":
 		if !o.btns {
@@ -136,6 +140,17 @@ func (o *FomodOverlay) move(d int) {
 		return
 	}
 	o.cursor = clampInt(o.cursor+d, 0, len(flat)-1)
+}
+
+// focusButtons steps from the option list onto the button row, landing on the
+// primary action (Next/Install). Arrow keys carry the muscle memory of the
+// confirm dialog that opens this wizard — where ←/→ choose the button — and
+// Tab is not delivered by every terminal, so ←/→ must reach Install without a
+// tab first. Landing on the primary (never Cancel) keeps an accidental press
+// harmless: Enter still installs.
+func (o *FomodOverlay) focusButtons() {
+	o.btns = true
+	o.btn = 2
 }
 
 func (o *FomodOverlay) toggle() {
@@ -276,7 +291,7 @@ func (o *FomodOverlay) View(width, height int) string {
 			}
 		}
 	}
-	lines = append(lines, "", "  "+strings.Join(buttons, "  "), "", o.hint("↑↓ option · space select · d defaults · tab buttons · esc cancel"))
+	lines = append(lines, "", "  "+strings.Join(buttons, "  "), "", o.hint("↑↓ option · space select · d defaults · tab/→ buttons · esc cancel"))
 	return padFrame(lines, width, height)
 }
 
