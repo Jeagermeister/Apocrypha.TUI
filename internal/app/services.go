@@ -58,6 +58,10 @@ type Services struct {
 	// steam://run + reaper wait; tests inject fakes, APOCRYPHA_LAUNCH_DRY_RUN
 	// no-ops it).
 	Launch LaunchFunc
+	// LaunchSettleGrace bounds the post-run exe watch (backlog 7.7): how
+	// long to keep watching for a game whose exe the reaper "lost". Zero
+	// means DefaultLaunchSettleGrace; tests set it tiny.
+	LaunchSettleGrace time.Duration
 
 	// installationLocks serializes every operation that reads or mutates one
 	// installation's disk/model state (the C# per-synchronizer ScopedAsyncLock,
@@ -481,17 +485,18 @@ func (s *Services) ExecutorFor(ctx context.Context, installationID int64) (*exec
 		return ex, nil
 	}
 	deps := executor.Deps{
-		InstallationID: inst.ID,
-		Root:           inst.Path,
-		CAS:            s.app.CAS,
-		Journal:        s.app.Journal,
-		DiskState:      s.DiskState,
-		SyncState:      s.SyncState,
-		Overrides:      loadout.NewOverrideStore(s.Loadouts),
-		IndexSkip:      indexer.ModuleIndexFilter(g.Module),
-		IsIgnored:      indexer.ModuleIgnoredBackup(g.Module),
-		Loadouts:       s.DesiredProvider(),
-		MainExecutable: g.PrimaryFile,
+		InstallationID:   inst.ID,
+		Root:             inst.Path,
+		CAS:              s.app.CAS,
+		Journal:          s.app.Journal,
+		DiskState:        s.DiskState,
+		SyncState:        s.SyncState,
+		Overrides:        loadout.NewOverrideStore(s.Loadouts),
+		IndexSkip:        indexer.ModuleIndexFilter(g.Module),
+		IsIgnored:        indexer.ModuleIgnoredBackup(g.Module),
+		Loadouts:         s.DesiredProvider(),
+		MainExecutable:   g.PrimaryFile,
+		GameWrittenPaths: g.GameWrittenPaths,
 		CommitHooks: []func(ctx context.Context, jtx *journal.Tx, loadoutID int64) error{
 			func(ctx context.Context, jtx *journal.Tx, loadoutID int64) error {
 				return s.Loadouts.StampLastApplied(ctx, jtx, loadoutID, time.Now())

@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
@@ -41,6 +43,7 @@ func launchFixture(t *testing.T) (*Services, string, int64) {
 	if err != nil {
 		t.Fatalf("NewServices: %v", err)
 	}
+	svc.LaunchSettleGrace = 5 * time.Millisecond // keep the exe-watch window tiny in tests
 	gameDir := filepath.Join(root, "game")
 	if err := os.MkdirAll(gameDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -70,6 +73,65 @@ func archiveMod(t *testing.T, svc *Services, content string) string {
 		t.Fatalf("CAS hash %s != %s", got, hexHash)
 	}
 	return hexHash
+}
+
+// TestExeWatcherSurvivesReaperBootRace — the observed live failure: the
+// reaper returns before the game's exe opens (boot race), then the exe runs
+// for a while. waitDone must block until the real exit.
+func TestExeWatcherSurvivesReaperBootRace(t *testing.T) {
+	var calls int32
+	w := newExeWatcher("game.exe", 5*time.Second)
+	w.interval = time.Millisecond
+	w.inUse = func(string) (bool, error) {
+		n := atomic.AddInt32(&calls, 1)
+		return n >= 3 && n <= 5, nil // free, free (the "reaper" window) … in-use ×3 … free
+	}
+	w.start()
+	w.waitDone(context.Background())
+	if !w.saw {
+		t.Fatal("watcher never saw the exe — the boot race was not tracked")
+	}
+	// The contract: waitDone must not return before the exe's run finished —
+	// the script's in-use window is calls 3-5, so the free call 6 must have
+	// been consumed before the return.
+	if n := atomic.LoadInt32(&calls); n < 6 {
+		t.Fatalf("waitDone returned after %d probe calls — before the run finished", n)
+	}
+}
+
+// TestExeWatcherCleanExitIsFree — a properly tracked run (exe seen, then
+// gone when the launch returns) costs no grace window.
+func TestExeWatcherCleanExitIsFree(t *testing.T) {
+	var calls int32
+	w := newExeWatcher("game.exe", 10*time.Second)
+	w.interval = time.Millisecond
+	w.inUse = func(string) (bool, error) {
+		return atomic.AddInt32(&calls, 1) <= 2, nil // in-use twice (the run), then free
+	}
+	w.start()
+	time.Sleep(10 * time.Millisecond) // let the ticker observe the run
+	start := time.Now()
+	w.waitDone(context.Background())
+	if !w.saw {
+		t.Fatal("watcher never saw the exe")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("clean exit took %v — must return without the grace window", elapsed)
+	}
+}
+
+// TestExeWatcherGameNeverStarted — a failed/absent start costs only the
+// grace window, then waitDone gives up quietly.
+func TestExeWatcherGameNeverStarted(t *testing.T) {
+	w := newExeWatcher("game.exe", 20*time.Millisecond)
+	w.interval = time.Millisecond
+	w.inUse = func(string) (bool, error) { return false, nil }
+	w.start()
+	start := time.Now()
+	w.waitDone(context.Background())
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("never-started game took %v — want the grace window only", elapsed)
+	}
 }
 
 func TestLaunchInstallationFullCycle(t *testing.T) {
@@ -264,6 +326,7 @@ func TestDryRunEnvSeam(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServices dry: %v", err)
 	}
+	svcDry.LaunchSettleGrace = 5 * time.Millisecond // tiny exe-watch window in tests
 	l, _ := svcDry.Loadouts.Create(ctx, instID, "")
 	rep, err := svcDry.LaunchInstallation(ctx, instID, l.ID, nil)
 	if err != nil {

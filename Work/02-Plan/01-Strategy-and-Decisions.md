@@ -500,3 +500,43 @@ rendered **red UI backgrounds and tinted menu compositing** — the engine loads
 and renders loose non-data assets from `GAMEDATA/MODS`. The deny-list design is
 confirmed: asset mods must install whole. Probe reverted byte-identically
 (4948 MODS hashes verified against the pre-probe snapshot).
+
+### D46 — Game-written files survive switches ("game wins"); launch tracks the exe, not the reaper *(2026-11-15)*
+
+**Live incident (2026-11-14) and a corrected diagnosis.** Two sync reports
+looked wrong: an A→B switch reported `deleted: 5` (game-written
+`Binaries/SETTINGS/*.MXML`, `GAMEDATA/FullLog.txt`) and the switch back
+reported `extracted: 2` — stale model copies over the game's fresh writes (the
+owner's graphics settings visibly regressed). The first diagnosis ("`loadout
+clone` drops ingested overrides") was **wrong**: `TestCloneCarriesOverrides`
+proves the clone carries the Overrides group and reified deletes — the
+settings were ingested into A *after* the clone ran, in the outgoing pre-sync
+whose report the switch path silently discarded.
+
+**Decision.** (1) **Game-written state wins on switches.** Each game declares
+`GameWrittenPaths` (NMS: `Binaries/SETTINGS`, `GAMEDATA/FullLog.txt`); on a
+switch, drifted game-written files are adopted into the target
+(`IngestFromDisk` — "point the loadout at the disk file's hash") — never
+deleted, never overwritten with stale copies. (2) **Arbitrary external files
+keep the C# session-isolation semantics** (T/GeneralLoadoutManagementTests.cs
+:291 `SwappingLoadoutsDoesNotLeakFiles` — the verified golden is unchanged);
+a reified delete remains the user's explicit choice. This is a deliberate,
+owner-approved deviation from the C# switch semantics, scoped to declared
+game-written paths. (3) **No invisible work:** the outgoing pre-sync's
+counters and warnings merge into the switch report.
+
+**Third find — launch tracking.** The "0 ingested" post-run reports were not
+an ingest bug: the Steam **reaper wait returns while the game keeps running**
+(revision timestamps: the "post-run ingest" ran 3.4 s into a minutes-long
+boot, the game's own startup writes landed 3 s later and were absorbed by the
+next manual sync as `ingested: 2`; the SOM session's cycle was 52.6 s).
+`launch` now tracks the game's exe through the P1-5 in-use probe
+(`exeWatcher`) around the run — sampling during the session (a clean reaper
+track costs nothing), surviving the boot race via a 30 s grace window — and
+the post-run ingest runs after the REAL exit.
+
+**Verification.** Both live failure shapes repro'd as red tests first (switch
+deletes external state; stale copy clobbers fresh writes), then green with the
+adoption asserted in the target's model; a report-visibility test; watcher
+boot-race / clean-exit / never-started tests; the verified loadout-swap golden
+unchanged. Full suite + golangci-lint green.

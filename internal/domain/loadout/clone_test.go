@@ -95,6 +95,54 @@ func TestCloneCopiesEverythingButNames(t *testing.T) {
 	}
 }
 
+// TestCloneCarriesOverrides (7.7): ingested external changes live in the
+// loadout's Overrides group and reified deletes in deleted_files — both are
+// loadout content, and a clone that drops them makes the next switch destroy
+// game-written state.
+func TestCloneCarriesOverrides(t *testing.T) {
+	ctx := context.Background()
+	s, j, _ := newTestStore(t)
+	o := NewOverrideStore(s)
+	l, _ := s.Create(ctx, 1, "")
+
+	revise(t, j, "ingest external", func(jtx *journal.Tx) error {
+		if err := o.JournalPut(ctx, jtx, executor.OverrideEntry{
+			LoadoutID: l.ID, Path: "Binaries/SETTINGS/GCMODSETTINGS.MXML",
+			Kind: executor.OverrideKindFile, SHA256: "settingshash", Size: 12,
+		}); err != nil {
+			return err
+		}
+		return o.JournalPut(ctx, jtx, executor.OverrideEntry{
+			LoadoutID: l.ID, Path: "GAMEDATA/DEAD.TXT",
+			Kind: executor.OverrideKindDelete, Reason: "external delete",
+		})
+	})
+
+	cl, err := s.Clone(ctx, l.ID, "")
+	if err != nil {
+		t.Fatalf("clone: %v", err)
+	}
+	got, err := NewOverrideStore(s).List(ctx, cl.ID)
+	if err != nil {
+		t.Fatalf("clone overrides: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("clone overrides = %+v, want 2 entries", got)
+	}
+	byPath := map[string]executor.OverrideEntry{}
+	for _, e := range got {
+		byPath[e.Path] = e
+	}
+	f1 := byPath["Binaries/SETTINGS/GCMODSETTINGS.MXML"]
+	if f1.Kind != executor.OverrideKindFile || f1.SHA256 != "settingshash" || f1.Size != 12 {
+		t.Errorf("cloned file override = %+v", f1)
+	}
+	d1 := byPath["GAMEDATA/DEAD.TXT"]
+	if d1.Kind != executor.OverrideKindDelete || d1.Reason != "external delete" {
+		t.Errorf("cloned delete override = %+v", d1)
+	}
+}
+
 func TestCloneSuggestedName(t *testing.T) {
 	ctx := context.Background()
 	s, _, _ := newTestStore(t)

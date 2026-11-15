@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
@@ -21,6 +23,138 @@ import (
 // only — unit and CLI tests must never open Steam on the developer's
 // desktop; the G1 gate runs WITHOUT it, launching the real game).
 const EnvLaunchDryRun = "APOCRYPHA_LAUNCH_DRY_RUN"
+
+// DefaultLaunchSettleGrace bounds how long the post-run exe watch keeps
+// looking for a game whose exe never appeared (Proton opens the PE seconds
+// after the steam:// handoff — see exeWatcher).
+const DefaultLaunchSettleGrace = 30 * time.Second
+
+// exeWatcher tracks the game's REAL lifetime through the P1-5 exe-in-use
+// probe (executor.ProbeExecutableInUse — ETXTBSY + /proc maps, the latter
+// covering Wine/Proton PEs). The Steam reaper wait can return while the game
+// keeps running: observed live on 2026-11-15 — "game exited" 3.4 s into a
+// minutes-long session, which made the post-run ingest run mid-boot and
+// report 0 changes (backlog 7.7). start() samples during the run (a clean
+// reaper track is observed as seen-then-free and costs nothing); waitDone()
+// blocks past a return that raced the boot.
+type exeWatcher struct {
+	inUse    func(string) (bool, error)
+	path     string
+	interval time.Duration
+	grace    time.Duration
+	stop     chan struct{}
+	mu       sync.Mutex
+	saw      bool // the exe was observed in use at least once
+	live     bool // the last observation was in use
+}
+
+func newExeWatcher(path string, grace time.Duration) *exeWatcher {
+	if grace <= 0 {
+		grace = DefaultLaunchSettleGrace
+	}
+	return &exeWatcher{
+		inUse:    executor.ProbeExecutableInUse,
+		path:     path,
+		interval: 2 * time.Second,
+		grace:    grace,
+		stop:     make(chan struct{}),
+	}
+}
+
+// observe samples the probe once.
+func (w *exeWatcher) observe() {
+	inUse, err := w.inUse(w.path)
+	if err != nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if inUse {
+		w.saw, w.live = true, true
+	} else {
+		w.live = false
+	}
+}
+
+// start begins background sampling until waitDone is called.
+func (w *exeWatcher) start() {
+	w.observe()
+	go func() {
+		t := time.NewTicker(w.interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-w.stop:
+				return
+			case <-t.C:
+				w.observe()
+			}
+		}
+	}()
+}
+
+// waitDone blocks until the game has really exited (and stops sampling).
+func (w *exeWatcher) waitDone(ctx context.Context) {
+	defer close(w.stop)
+	w.mu.Lock()
+	saw, live := w.saw, w.live
+	w.mu.Unlock()
+	switch {
+	case live:
+		w.waitFree(ctx)
+	case saw:
+		return // the run was tracked: already exited
+	default:
+		// The launch returned before the exe ever appeared — the observed
+		// boot race. Watch within the grace window for an appearance; a
+		// game that never started costs only the window.
+		deadline := time.Now().Add(w.grace)
+		for time.Now().Before(deadline) {
+			if ctx.Err() != nil {
+				return
+			}
+			w.observe()
+			w.mu.Lock()
+			live = w.live
+			w.mu.Unlock()
+			if live {
+				w.waitFree(ctx)
+				return
+			}
+			if !sleepCtx(ctx, w.interval) {
+				return
+			}
+		}
+	}
+}
+
+// waitFree blocks until the exe is no longer mapped by any process.
+func (w *exeWatcher) waitFree(ctx context.Context) {
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		inUse, err := w.inUse(w.path)
+		if err != nil || !inUse {
+			return
+		}
+		if !sleepCtx(ctx, w.interval) {
+			return
+		}
+	}
+}
+
+// sleepCtx waits d or until ctx fires; false when ctx fired.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
 
 // LaunchFunc runs a game and blocks until it exits (the reaper wait —
 // platform/linux.Launcher.RunSteamGame is the production implementation).
@@ -107,11 +241,22 @@ func (s *Services) LaunchInstallation(ctx context.Context, installationID, loado
 		}
 	}
 	start := time.Now()
+	// 7.7 (D46): watch the game's exe around the run — the Steam reaper can
+	// report "exited" while the game keeps running (observed: 3.4 s into a
+	// minutes-long boot), which made the post-run ingest run mid-boot.
+	var watcher *exeWatcher
+	if g != nil && g.PrimaryFile != "" {
+		watcher = newExeWatcher(filepath.Join(inst.Path, filepath.FromSlash(g.PrimaryFile)), s.LaunchSettleGrace)
+		watcher.start()
+	}
 	if err := s.Launch(ctx, appID, args); err != nil {
 		rep.LaunchWait = time.Since(start)
 		return rep, fmt.Errorf("app: launch: run: %w", err)
 	}
 	rep.LaunchWait = time.Since(start)
+	if watcher != nil {
+		watcher.waitDone(ctx)
+	}
 	rep.PostSync, err = s.SyncLoadout(ctx, loadoutID)
 	if err != nil {
 		return rep, fmt.Errorf("app: launch: post-run ingest: %w", err)
