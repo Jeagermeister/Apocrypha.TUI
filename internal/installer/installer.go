@@ -22,6 +22,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"sort"
 	"strings"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
@@ -164,25 +165,23 @@ func (g *Generic) Execute(ctx context.Context, jtx *journal.Tx, item library.Ite
 	}
 	for _, target := range g.Targets {
 		var (
-			files  []installFile
-			reason string
+			files   []installFile
+			dropped []droppedFile
 		)
 		if target.WholeArchive {
 			// NMS 5.50+ loose-file tree: preserve every path under the
-			// destination; the target's extensions are an include filter.
-			files, reason = collectInstallFiles(root, target)
-			files = filterIncludes(files, target.KnownValidFileExtensions)
+			// destination. Install is deny-list — everything the target does
+			// not discard ships, so asset mods (.dds/.pc/…) install whole
+			// instead of being silently half-installed (backlog 3.8).
+			files, dropped = collectInstallFiles(root, target)
 		} else {
 			match := findMatch(root, target)
 			if match == nil {
 				continue
 			}
-			files, reason = collectInstallFiles(match, target)
+			files, dropped = collectInstallFiles(match, target)
 		}
-		if len(files) == 0 {
-			if reason == "" {
-				reason = "matched the archive shape but found no installable files"
-			}
+		if reason := installRefusal(target, files, dropped); reason != "" {
 			return NotSupported(reason), nil
 		}
 		var newFiles []loadout.NewFile
@@ -275,10 +274,20 @@ type installFile struct {
 	node *library.TreeNode
 }
 
-// collectInstallFiles walks the matched subtree and returns files with paths
-// relative to the match (the C# DropFirst(dropDepth) rebase).
-func collectInstallFiles(match *library.TreeNode, target game.InstallTarget) ([]installFile, string) {
-	var out []installFile
+// droppedFile records one extension filtered out of an install: how many
+// files and bytes of that type never reach the game.
+type droppedFile struct {
+	ext   string
+	count int
+	bytes int64
+}
+
+// collectInstallFiles walks the matched subtree and returns the files to
+// install (paths relative to the match — the C# DropFirst(dropDepth) rebase)
+// plus every file the target's discard rules dropped. Nothing is dropped
+// silently: installRefusal turns the drop record into a refusal reason.
+func collectInstallFiles(match *library.TreeNode, target game.InstallTarget) (kept []installFile, dropped []droppedFile) {
+	dropIdx := map[string]int{}
 	var walk func(n *library.TreeNode, rel string)
 	walk = func(n *library.TreeNode, rel string) {
 		for _, c := range n.Children {
@@ -291,20 +300,24 @@ func collectInstallFiles(match *library.TreeNode, target game.InstallTarget) ([]
 					continue
 				}
 				ext := strings.ToLower(path.Ext(c.Name))
-				if containsFold(target.FileExtensionsToDiscard, ext) {
+				if containsFold(target.FileExtensionsToDiscard, ext) || target.ObsoleteFileExtensions[ext] != "" {
+					if i, ok := dropIdx[ext]; ok {
+						dropped[i].count++
+						dropped[i].bytes += c.File.Size
+					} else {
+						dropIdx[ext] = len(dropped)
+						dropped = append(dropped, droppedFile{ext: ext, count: 1, bytes: c.File.Size})
+					}
 					continue
 				}
-				out = append(out, installFile{rel: childRel, node: c})
+				kept = append(kept, installFile{rel: childRel, node: c})
 				continue // a file may be a nested archive; its children are not part of this archive
 			}
 			walk(c, childRel)
 		}
 	}
 	walk(match, "")
-	if len(out) == 0 {
-		return nil, "matched a target but found no installable files"
-	}
-	return out, ""
+	return kept, dropped
 }
 
 // hasFomod reports whether the archive contains the conventional FOMOD marker.
@@ -331,17 +344,66 @@ func hasFomod(root *library.TreeNode) bool {
 	return walk(root)
 }
 
-func filterIncludes(files []installFile, exts []string) []installFile {
-	if len(exts) == 0 {
-		return files
-	}
-	out := files[:0]
-	for _, f := range files {
-		if containsFold(exts, strings.ToLower(path.Ext(f.node.Name))) {
-			out = append(out, f)
+// installRefusal returns the NotSupported reason when the collected files
+// must not be installed, or "" to proceed. Backlog 3.8: never half-install —
+// an archive shipping an obsolete extension is refused whole, and every
+// refusal names the extensions it drops (with counts and sizes).
+func installRefusal(target game.InstallTarget, kept []installFile, dropped []droppedFile) string {
+	var obsolete []droppedFile
+	for _, d := range dropped {
+		if target.ObsoleteFileExtensions[d.ext] != "" {
+			obsolete = append(obsolete, d)
 		}
 	}
-	return out
+	if len(obsolete) > 0 {
+		notes := make([]string, 0, len(obsolete))
+		for _, d := range obsolete {
+			notes = append(notes, fmt.Sprintf("%s: %s", d.ext, target.ObsoleteFileExtensions[d.ext]))
+		}
+		if len(kept) > 0 {
+			return fmt.Sprintf("refusing to half-install: %d file(s) would install but the archive also ships %s — %s",
+				len(kept), summarizeDrops(obsolete), strings.Join(notes, "; "))
+		}
+		return fmt.Sprintf("found no installable files: dropped %s — %s",
+			summarizeDrops(dropped), strings.Join(notes, "; "))
+	}
+	if len(kept) == 0 {
+		if len(dropped) > 0 {
+			return fmt.Sprintf("found no installable files: dropped %s", summarizeDrops(dropped))
+		}
+		return "matched the archive shape but found no installable files"
+	}
+	return ""
+}
+
+// summarizeDrops renders drop records as ".lua (1 file, 30 KB), .pak (1 file, 251.4 MB)".
+func summarizeDrops(dropped []droppedFile) string {
+	ds := append([]droppedFile(nil), dropped...)
+	sort.Slice(ds, func(i, j int) bool { return ds[i].ext < ds[j].ext })
+	parts := make([]string, 0, len(ds))
+	for _, d := range ds {
+		unit := "files"
+		if d.count == 1 {
+			unit = "file"
+		}
+		parts = append(parts, fmt.Sprintf("%s (%d %s, %s)", d.ext, d.count, unit, humanBytes(d.bytes)))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// humanBytes renders a byte count for refusal text. Kept local like the
+// copies in internal/app and cmd/apocrypha (no shared util package).
+func humanBytes(n int64) string {
+	switch {
+	case n < 1024:
+		return fmt.Sprintf("%d B", n)
+	case n < 1024*1024:
+		return fmt.Sprintf("%.0f KB", float64(n)/1024)
+	case n < 1024*1024*1024:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	default:
+		return fmt.Sprintf("%.1f GB", float64(n)/(1024*1024*1024))
+	}
 }
 
 func discardedPath(rel string, discards []string) bool {

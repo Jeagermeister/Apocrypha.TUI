@@ -286,6 +286,8 @@ Implementing D11: the interactive TUI is the instance. `instance.Acquire` takes 
 
 This preserves `BetterRewardsCombined/...` exactly under `GAMEDATA/MODS`, matching the NMS loose-file layout. Other games' pattern-match targets are unchanged. Mods that only ship AMUMSS `.lua` sources (no EXML/MBIN) still need external AMUMSS compilation; the library keeps the original archive for that future tool.
 
+**Filtering (superseded by D45).** The include-filter behavior described here was replaced on 2026-11-14: whole-archive installs are deny-list (asset mods install whole) and `.pak` refuses explicitly. See **D45**.
+
 **Live verification.** Better Rewards 7.06 installed and `loadout sync 1` extracted exactly three files:
 `GAMEDATA/MODS/BetterRewardsCombined/{GLOBALS/GCGAMEPLAYGLOBALS.GLOBAL.EXML, METADATA/REALITY/TABLES/EXPEDITIONREWARDTABLE.EXML, .../REWARDTABLE.EXML}`.
 The completion toast and specific installer-refusal reason remain in place. Tests cover the NMS tree preservation/filtering.
@@ -446,3 +448,45 @@ mark still updates one.
 **Still open.** Read-only collection cleanup (needs Phase 6 collections) and
 the free-account NXM update handoff (needs a live free account — the same
 blocker as G3).
+
+### D45 — Whole-archive installs are deny-list; obsolete formats refuse explicitly *(2026-11-14, Phase 3)*
+
+**Correction from live triage (backlog 3.8).** Triaging three real custom-ship
+mods showed D38's include filter half-installs asset mods: Ships of Moar (1064)
+would install 2.5 MB of 736 `.MBIN` while silently dropping 966 `.dds` +
+240 `.pc` (1.15 GB), leaving scene/material MBINs referencing geometry that
+never lands. `.pak`-only legacy mods (gShip 1891, gFreighter 2200 — both stale
+since before the 2025 Worlds update dropped `.pak`) were refused correctly but
+with a generic reason.
+
+**Decision.** (1) `WholeArchive` installation is **deny-list**: everything
+outside `FileExtensionsToDiscard`/`SubPathsToDiscard` ships, so asset mods
+install whole; `KnownValidFileExtensions` is documentation for whole-archive
+targets (still used by `findMatch` for pattern targets). `filterIncludes` is
+removed. (2) `InstallTarget.ObsoleteFileExtensions` (ext → explanation) marks
+formats that make an archive un-installable: those files never install and
+their presence refuses the **whole** item — never half-install — with the
+explanation in the reason. (3) Every refusal names dropped extensions with file
+counts and sizes; install failures reach the UI event feed / CLI stderr **and**
+the log (PR #39 rule). NMS rule: `.pak` moves from the silent discard list to
+`ObsoleteFileExtensions` ("obsolete pre-5.50 format … rebuilt from source
+(AMUMSS + current MBINCompiler) as loose .MBIN/.EXML").
+
+**Live verification (2026-11-14, build 26540391).** Ships of Moar installed
+**1942/1942** files into a cloned throwaway loadout (diff: 1942 Added, exact);
+gShip/gFreighter refused live with byte counts and the rebuild note (screen +
+log); revert restored the game folder **byte-identically** (4948 MODS hashes +
+5 settings files verified against a pre-test snapshot). Tier-3 outcome for
+SOM: the game boots and loads the mod's loose data (the crash dump carries
+`SHUTTLE_PROC.SCENE.MBIN` with the mod's own node names `_SUBWING1_L1`/
+`_SUBWING2_L2`) but crashes in the scene/material graph — SOM's compiled MBINs
+are dated 2024-05/07 and drift from build 26540391 (the triage's format-drift
+risk). Mod verdict 1064: 🟡 → 🔴 until the author rebuilds.
+
+**Open empirical question (3.8(a) → 3.9).** Whether 5.50+ loads loose non-data
+assets (`.dds`/`.pc`) from `GAMEDATA/MODS` is not conclusively proven by this
+run (the crash is consistent with both answers; no load-miss errors appear in
+`FullLog.txt` or the dump; the community knowledge base says loose assets
+load). The code is correct under either answer — deny-list never half-installs
+— so no change hinges on it; a minimal known-good asset probe is recorded in
+backlog 3.9.

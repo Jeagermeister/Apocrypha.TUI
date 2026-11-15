@@ -98,9 +98,11 @@ type InstallTarget struct {
 	// (DestinationGamePath).
 	Destination string
 	// WholeArchive installs the archive's full file tree under Destination,
-	// preserving every relative path (NMS 5.50+ loose MBIN/EXML mods). When
-	// set, KnownValidFileExtensions acts as an include filter; the match
-	// heuristics below are skipped.
+	// preserving every relative path (NMS 5.50+ loose-file mods). The match
+	// heuristics below are skipped and installation is deny-list: everything
+	// outside FileExtensionsToDiscard/SubPathsToDiscard ships, so asset mods
+	// (.dds/.pc/…) install whole (backlog 3.8). KnownValidFileExtensions is
+	// not consulted for whole-archive targets.
 	WholeArchive bool
 	// KnownSourceFolderNames are archive folder paths that map directly to
 	// Destination (e.g. "Data", "GAMEDATA/MODS"). Matching is by normalized
@@ -116,6 +118,13 @@ type InstallTarget struct {
 	SubPathsToDiscard []string
 	// FileExtensionsToDiscard are extensions dropped on install.
 	FileExtensionsToDiscard []string
+	// ObsoleteFileExtensions maps file extensions that make an archive
+	// un-installable for this game to the explanation surfaced in the
+	// refusal (e.g. NMS ".pak" → the pre-5.50 format note). Files with these
+	// extensions never install; if the matched tree contains any, the
+	// installer refuses the whole item instead of half-installing
+	// (backlog 3.8). Keys are lowercase with the leading dot.
+	ObsoleteFileExtensions map[string]string
 }
 
 // Installation is one detected install of a game on disk (GameLocatorResult
@@ -227,13 +236,21 @@ var registry = []Game{
 		// NMS 5.50+ loads loose .MBIN/.EXML files under GAMEDATA/MODS and no
 		// longer needs .pak repacking. Only GAMEDATA/MODS is live; the root
 		// MODS/ and GAMEDATA/PCBANKS/MODS/ folders are deprecated traps.
-		// Lua/AMUMSS sources and readmes are archive material, not game files.
+		// Install is deny-list (backlog 3.8): asset mods (.dds/.pc) install
+		// whole; Lua/AMUMSS sources and readmes are archive material, not
+		// game files, and are dropped.
 		InstallTargets: []InstallTarget{{
 			Destination:              "GAMEDATA/MODS",
 			WholeArchive:             true,
 			KnownValidFileExtensions: []string{".exml", ".mbin", ".mxml"},
 			SubPathsToDiscard:        []string{"__MACOSX"},
-			FileExtensionsToDiscard:  []string{".lua", ".txt", ".md", ".png", ".jpg", ".jpeg", ".pak"},
+			FileExtensionsToDiscard:  []string{".lua", ".txt", ".md", ".png", ".jpg", ".jpeg"},
+			// .pak never installs: the format died with the 2025 Worlds
+			// update. Shipping one makes the whole mod unusable, so its
+			// presence refuses the archive (never half-install).
+			ObsoleteFileExtensions: map[string]string{
+				".pak": "obsolete pre-5.50 format: No Man's Sky dropped .pak support in the 2025 Worlds update — the mod must be rebuilt from source (AMUMSS + current MBINCompiler) as loose .MBIN/.EXML",
+			},
 		}},
 	},
 	{

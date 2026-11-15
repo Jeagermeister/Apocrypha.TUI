@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
@@ -39,6 +40,84 @@ func cliModZip(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// nmsSteamRoot builds a minimal single-app Steam root for the NMS install
+// rules (backlog 3.8 acceptance: a .pak-only legacy mod must refuse actionably).
+func nmsSteamRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	lib0 := filepath.Join(root, "lib0")
+	sapps := filepath.Join(lib0, "steamapps")
+	gameDir := filepath.Join(sapps, "common", "No Man's Sky")
+	for _, dir := range []string{filepath.Join(root, "config"), sapps, filepath.Join(gameDir, "Binaries")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vdf := "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"" + lib0 + "\"\n\t}\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "config", "libraryfolders.vdf"), []byte(vdf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	acf := "\"AppState\"\n{\n" +
+		"\t\"appid\"\t\t\"275850\"\n" +
+		"\t\"name\"\t\t\"No Man's Sky\"\n" +
+		"\t\"StateFlags\"\t\t\"4\"\n" +
+		"\t\"installdir\"\t\t\"No Man's Sky\"\n" +
+		"\t\"buildid\"\t\t\"26540391\"\n" +
+		"}\n"
+	if err := os.WriteFile(filepath.Join(sapps, "appmanifest_275850.acf"), []byte(acf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gameDir, "Binaries", "NMS.exe"), []byte("stub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestCLILegacyPakModRefusesActionably(t *testing.T) {
+	isolateXDG(t)
+	steamRoot := nmsSteamRoot(t)
+	if out, err := runVerb(t, "game", "manage", "275850", "--steam-root", steamRoot, "--no-sync", "--json"); err != nil {
+		t.Fatalf("manage: %v\n%s", err, out)
+	}
+
+	// gShip-shaped legacy archive: one .pak payload + one AMUMSS .lua source.
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range map[string][]byte{
+		"gShip/GSHIP.PAK": []byte(strings.Repeat("x", 4096)),
+		"gShip/GSHIP.LUA": []byte("script"),
+	} {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "LegacyPakMod.zip")
+	if err := os.WriteFile(src, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runVerb(t, "library", "add", src, "--name", "Legacy Pak Mod", "--json"); err != nil {
+		t.Fatalf("library add: %v\n%s", err, out)
+	}
+
+	out, err := runVerb(t, "library", "install", "1", "--loadout", "1")
+	if err == nil {
+		t.Fatalf("legacy .pak mod installed:\n%s", out)
+	}
+	msg := err.Error()
+	for _, want := range []string{"found no installable files", ".pak", "obsolete pre-5.50 format"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("refusal %q missing %q", msg, want)
+		}
+	}
 }
 
 func TestCLILibraryLifecycle(t *testing.T) {

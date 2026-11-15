@@ -733,7 +733,14 @@ func (s *Services) installLibraryItem(ctx context.Context, loadoutID, itemID int
 			ReadFile:  s.fomodReadFile,
 		}
 	}
-	return installer.Install(ctx, s.Loadouts, loadoutID, item, root, installer.ChainForGame(g, opts))
+	res, err := installer.Install(ctx, s.Loadouts, loadoutID, item, root, installer.ChainForGame(g, opts))
+	if err != nil {
+		// Failures are never invisible (PR #39 rule): the reason already
+		// reaches the UI event feed / CLI stderr, and it persists to the log.
+		s.app.Logger.Error("app: install failed", "item", itemID, "name", item.Name,
+			"loadout", loadoutID, "err", err)
+	}
+	return res, err
 }
 
 // StartNXMModDownload implements the 3.6 NXM mod flow: login + dedupe +

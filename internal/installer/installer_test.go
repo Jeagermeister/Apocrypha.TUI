@@ -417,6 +417,125 @@ func TestNMSLooseFileArchivePreservesTree(t *testing.T) {
 	}
 }
 
+// assetModTarget is a synthetic NMS-style whole-archive target (the real rule
+// is wired the same way in game.go D38).
+func assetModTarget() game.InstallTarget {
+	return game.InstallTarget{
+		Destination:              "GAMEDATA/MODS",
+		WholeArchive:             true,
+		KnownValidFileExtensions: []string{".exml", ".mbin", ".mxml"},
+		SubPathsToDiscard:        []string{"__MACOSX"},
+		FileExtensionsToDiscard:  []string{".lua", ".txt", ".md", ".png", ".jpg", ".jpeg"},
+		ObsoleteFileExtensions: map[string]string{
+			".pak": "obsolete pre-5.50 format: No Man's Sky dropped .pak support in the 2025 Worlds update",
+		},
+	}
+}
+
+func installGeneric(t *testing.T, f *fixture, item library.Item, root *library.TreeNode, targets ...game.InstallTarget) (ChainResult, error) {
+	t.Helper()
+	return Install(context.Background(), f.lo, f.load.ID, item, root,
+		[]Installer{&Generic{Targets: targets}})
+}
+
+func noLeakedGroups(t *testing.T, f *fixture) {
+	t.Helper()
+	groups, err := f.lo.Groups(context.Background(), f.load.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 {
+		t.Fatalf("groups = %+v, want only the default collection (savepoint leaked)", groups)
+	}
+}
+
+func TestWholeArchiveInstallsAssetModWhole(t *testing.T) {
+	f := newFixtureFor(t, 275850)
+	item, root := addItem(t, f, map[string][]byte{
+		"ShipsOfMoar/CUSTOMMODELS/AWING/AWING.SCENE.MBIN": []byte("scene"),
+		"ShipsOfMoar/CUSTOMMODELS/AWING/MAT_BODY.MBIN":    []byte("material"),
+		"ShipsOfMoar/TEXTURES/BODY.DDS":                   []byte("dds"),
+		"ShipsOfMoar/MODELS/BODY.PC":                      []byte("pc"),
+		"ShipsOfMoar/readme.txt":                          []byte("readme"),
+	})
+	res, err := installGeneric(t, f, item, root, assetModTarget())
+	if err != nil || !res.Supported {
+		t.Fatalf("result = %+v, err = %v", res, err)
+	}
+	files := installFiles(t, f, res.GroupID)
+	want := []string{
+		"GAMEDATA/MODS/ShipsOfMoar/CUSTOMMODELS/AWING/AWING.SCENE.MBIN",
+		"GAMEDATA/MODS/ShipsOfMoar/CUSTOMMODELS/AWING/MAT_BODY.MBIN",
+		"GAMEDATA/MODS/ShipsOfMoar/TEXTURES/BODY.DDS",
+		"GAMEDATA/MODS/ShipsOfMoar/MODELS/BODY.PC",
+	}
+	if len(files) != len(want) {
+		t.Fatalf("files = %v, want exactly %v", files, want)
+	}
+	for _, w := range want {
+		if files[w] == "" {
+			t.Fatalf("missing %s in %v", w, files)
+		}
+	}
+}
+
+func TestPakOnlyArchiveRefusesActionably(t *testing.T) {
+	f := newFixtureFor(t, 275850)
+	item, root := addItem(t, f, map[string][]byte{
+		"gShip/GSHIP.PAK": []byte(strings.Repeat("x", 4096)),
+		"gShip/GSHIP.LUA": []byte("script"),
+	})
+	_, err := installGeneric(t, f, item, root, assetModTarget())
+	if err == nil {
+		t.Fatal("expected refusal")
+	}
+	msg := err.Error()
+	for _, want := range []string{"found no installable files", ".pak", "4 KB", "obsolete pre-5.50 format"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("reason %q missing %q", msg, want)
+		}
+	}
+	noLeakedGroups(t, f)
+}
+
+func TestMixedPakAndDataRefusesWholeArchive(t *testing.T) {
+	f := newFixtureFor(t, 275850)
+	item, root := addItem(t, f, map[string][]byte{
+		"gShip/GSHIP.SCENE.MBIN": []byte("scene"),
+		"gShip/GSHIP.PAK":        []byte("pak"),
+	})
+	res, err := installGeneric(t, f, item, root, assetModTarget())
+	if err == nil || res.Supported {
+		t.Fatalf("half-install: result = %+v, err = %v", res, err)
+	}
+	msg := err.Error()
+	for _, want := range []string{"refusing to half-install", ".pak", "obsolete pre-5.50 format"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("reason %q missing %q", msg, want)
+		}
+	}
+	noLeakedGroups(t, f)
+}
+
+func TestOnlyArchiveMaterialRefusesNamingDrops(t *testing.T) {
+	f := newFixtureFor(t, 275850)
+	item, root := addItem(t, f, map[string][]byte{
+		"MyMod/readme.txt": []byte("readme"),
+		"MyMod/shot.png":   []byte("png"),
+	})
+	_, err := installGeneric(t, f, item, root, assetModTarget())
+	if err == nil {
+		t.Fatal("expected refusal")
+	}
+	msg := err.Error()
+	for _, want := range []string{"found no installable files", ".txt", ".png"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("reason %q missing %q", msg, want)
+		}
+	}
+	noLeakedGroups(t, f)
+}
+
 func TestFomodArchiveIsRefused(t *testing.T) {
 	f := newFixtureFor(t, 275850)
 	item, root := addItem(t, f, map[string][]byte{
