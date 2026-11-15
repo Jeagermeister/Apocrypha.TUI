@@ -44,6 +44,58 @@ func TestBySteamAppIDUnknown(t *testing.T) {
 	}
 }
 
+// TestCreationEngineDefsMatchSpec pins the 4.4 registry values to the cited
+// C# sites (backlog 4.4): locations, plugin/DLC manifest names, FO4's six DLC
+// in release order, the archive cap, script extenders, and the harvested
+// stop-pattern config.
+func TestCreationEngineDefsMatchSpec(t *testing.T) {
+	se := BySteamAppID(489830)
+	if se == nil {
+		t.Fatal("SkyrimSE missing")
+	}
+	if se.AppDataDir != "Skyrim Special Edition" || se.PreferencesDir != "Skyrim Special Edition" || se.PluginsFile != "Plugins.txt" {
+		t.Errorf("SkyrimSE locations = %q/%q/%q", se.AppDataDir, se.PreferencesDir, se.PluginsFile)
+	}
+	if se.DlcListFile != "" || len(se.KnownDlc) != 0 {
+		t.Errorf("SkyrimSE must ship no DLC manifest: %q %v", se.DlcListFile, se.KnownDlc)
+	}
+	if se.ScriptExtender != "skse64_loader.exe" {
+		t.Errorf("SkyrimSE extender = %q", se.ScriptExtender)
+	}
+	if se.StopPattern == nil ||
+		se.StopPattern.DataFolderName != "Data" ||
+		len(se.StopPattern.GameAliases) != 3 ||
+		se.StopPattern.GameAliases[0] != "Skyrim Special Edition" ||
+		len(se.StopPattern.StopPatterns) != 1 ||
+		se.StopPattern.StopPatterns[0] != "(^|/)skse(/|$)" ||
+		len(se.StopPattern.EngineFiles) != 2 {
+		t.Errorf("SkyrimSE stop pattern = %+v", se.StopPattern)
+	}
+
+	fo4 := BySteamAppID(377160)
+	if fo4 == nil {
+		t.Fatal("Fallout4 missing")
+	}
+	if fo4.PluginsFile != "plugins.txt" || fo4.DlcListFile != "DLCList.txt" {
+		t.Errorf("FO4 manifests = %q/%q", fo4.PluginsFile, fo4.DlcListFile)
+	}
+	want := []string{"DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm", "DLCworkshop02.esm", "DLCworkshop03.esm", "DLCNukaWorld.esm"}
+	if len(fo4.KnownDlc) != len(want) {
+		t.Fatalf("FO4 known DLC = %v", fo4.KnownDlc)
+	}
+	for i := range want {
+		if fo4.KnownDlc[i] != want[i] {
+			t.Fatalf("FO4 DLC order = %v, want release order %v", fo4.KnownDlc, want)
+		}
+	}
+	if fo4.MaxGeneralArchives != 256 {
+		t.Errorf("FO4 archive cap = %d, want 256", fo4.MaxGeneralArchives)
+	}
+	if fo4.StopPattern == nil || len(fo4.StopPattern.EngineFiles) != 5 {
+		t.Errorf("FO4 stop pattern = %+v", fo4.StopPattern)
+	}
+}
+
 func TestRegistryCopySafety(t *testing.T) {
 	r := Registry()
 	if len(r) < 6 {

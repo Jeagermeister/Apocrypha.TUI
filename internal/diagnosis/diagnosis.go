@@ -58,6 +58,10 @@ type Diagnostic struct {
 	Title  string
 	Source string
 	Detail string
+	// ID is the template identity ("{Source}: {Number}" — DiagnosticId.cs:38)
+	// for template-based entries (backlog 4.5); system emitters leave it
+	// empty.
+	ID string
 }
 
 // Filter cycles the visible severities (wireframe: all ▸ error ▸ warn ▸ info).

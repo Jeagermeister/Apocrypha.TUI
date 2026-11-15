@@ -29,6 +29,7 @@ const (
 	WarnKindCaseRemap       = "case-remap"        // extraction path remapped to on-disk dir casing
 	WarnKindCaseCollision   = "case-collision"    // both spellings of a directory exist (one inert)
 	WarnKindTree            = "tree"              // BuildTree anomaly (duplicate/case-masked input)
+	WarnKindIntrinsic       = "intrinsic"         // post-sync intrinsic file (plugins.txt/DLCList) problem
 )
 
 // DefaultMaxBackupSize is the 5 GB per-sync backup cap (spec: MAIN:39-48

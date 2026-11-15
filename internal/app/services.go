@@ -1298,6 +1298,11 @@ func (s *Services) syncLoadout(ctx context.Context, l loadout.Loadout) (*executo
 		return nil, err
 	}
 	mergeAdoption(rep, adopted, adoptionStats)
+	// Post-sync intrinsic files (4.4, D47): plugins.txt / DLCList.txt live in
+	// AppData — outside the engine's single game root — so the app layer
+	// writes them after a successful sync. Non-fatal by design: problems land
+	// in rep.Warnings (screen + JSON) and the log.
+	s.writeGameIntrinsics(ctx, l, req.Desired, rep)
 	return rep, nil
 }
 
@@ -1331,6 +1336,7 @@ func (s *Services) SwitchLoadout(ctx context.Context, loadoutID int64) (*executo
 		return nil, err
 	}
 	mergeAdoption(rep, adopted, adoptionStats)
+	s.writeGameIntrinsics(ctx, l, req.Desired, rep) // see syncLoadout
 	return rep, nil
 }
 
