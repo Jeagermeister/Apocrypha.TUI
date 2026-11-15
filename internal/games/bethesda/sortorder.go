@@ -146,3 +146,57 @@ func topoSortByPriority(n int, deps [][]int, less func(a, b int) bool) (order, c
 	// no plugin is ever dropped, nothing throws.
 	return append(order, rest...), rest
 }
+
+// ApplyCuratedOrder ports PluginSortOrderVariety.ApplyCuratedOrder:160-233
+// (and ReconcileSortOrder's append pass, which is this function with
+// curated = current): curated plugins first in curated order (entries the
+// loadout lacks are skipped), then persisted-but-unmentioned plugins in their
+// current relative order, then the remaining loadout plugins appended in
+// (class, name) order. Membership folds case; each name keeps the casing it
+// arrives with — the C# persists curated strings as given
+// (PluginSortOrderVarietyTests:37-47 keeps "ALPHA.esp" while the loadout
+// displays "Alpha.esp"). Every loadout plugin appears exactly once.
+func ApplyCuratedOrder(current, curated []string, plugins []PluginNode) []string {
+	universe := map[string]PluginNode{}
+	for _, p := range plugins {
+		universe[strings.ToLower(p.Name)] = p
+	}
+	placed := map[string]bool{}
+	out := make([]string, 0, len(plugins))
+
+	// Tier 1 — the curated lead block (:195-200).
+	for _, name := range curated {
+		key := strings.ToLower(name)
+		if _, ok := universe[key]; !ok || placed[key] {
+			continue // missing from the loadout, or a duplicate
+		}
+		placed[key] = true
+		out = append(out, name)
+	}
+	// Tier 2 — persisted but unmentioned, current relative order (:204-208).
+	for _, name := range current {
+		key := strings.ToLower(name)
+		if _, ok := universe[key]; !ok || placed[key] {
+			continue
+		}
+		placed[key] = true
+		out = append(out, name)
+	}
+	// Tier 3 — newcomers appended in (class, name) order (:211-218).
+	var rest []PluginNode
+	for key, p := range universe {
+		if !placed[key] {
+			rest = append(rest, p)
+		}
+	}
+	sort.Slice(rest, func(i, j int) bool {
+		if ci, cj := rest[i].Kind.loadClass(), rest[j].Kind.loadClass(); ci != cj {
+			return ci < cj
+		}
+		return pluginLess(rest[i], rest[j])
+	})
+	for _, p := range rest {
+		out = append(out, p.Name)
+	}
+	return out
+}

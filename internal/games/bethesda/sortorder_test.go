@@ -137,3 +137,58 @@ func TestSortDeterministicUnderPermutation(t *testing.T) {
 	ord, _ := SortPlugins(permuted, map[string]int{"c.esp": 5})
 	eq(t, names(permuted, ord), baseNames, "permutation must not change the order")
 }
+
+// TestApplyCuratedOrderGolden pins PluginSortOrderVarietyTests
+// .CuratedOrderPersistsAndReconciles (:27-68) stage by stage: the curated
+// lead block (with its arrival casing — "ALPHA.esp" persists while the
+// loadout displays "Alpha.esp"), missing curated entries skipped, the
+// unmentioned persisted plugin kept, newcomers appended in (class, name)
+// order, and ReconcileSortOrder = ApplyCuratedOrder with curated = current.
+func TestApplyCuratedOrderGolden(t *testing.T) {
+	plugins := []PluginNode{
+		node("Alpha.esp", PluginRegular),
+		node("Bravo.esp", PluginRegular),
+		node("Charlie.esm", PluginMaster),
+	}
+	got := ApplyCuratedOrder(nil,
+		[]string{"Bravo.esp", "ALPHA.esp", "NotInstalled.esp"}, plugins)
+	eq(t, got, []string{"Bravo.esp", "ALPHA.esp", "Charlie.esm"}, "curated seed")
+
+	// Two plugins install later; reconcile (curated = current) appends them
+	// in (class, name): Anna.esl (light) before Delta.esp (regular).
+	plugins = append(plugins,
+		node("Delta.esp", PluginRegular),
+		node("Anna.esl", PluginLight))
+	got = ApplyCuratedOrder(got, got, plugins)
+	eq(t, got,
+		[]string{"Bravo.esp", "ALPHA.esp", "Charlie.esm", "Anna.esl", "Delta.esp"},
+		"reconcile appends newcomers")
+
+	// Idempotent: re-running either pass changes nothing.
+	again := ApplyCuratedOrder(got, got, plugins)
+	eq(t, again, got, "reconcile must be idempotent")
+}
+
+func TestApplyCuratedOrderConverges(t *testing.T) {
+	// CuratedOrderConvergenceTests:51-83 — a curated list that covers the
+	// loadout converges to it whatever the perturbed current order is.
+	plugins := []PluginNode{
+		node("A.esp", PluginRegular),
+		node("B.esm", PluginMaster),
+		node("C.esl", PluginLight),
+	}
+	curated := []string{"C.esl", "A.esp", "B.esm"}
+	for _, current := range [][]string{
+		{"B.esm", "C.esl", "A.esp"},
+		{"A.esp", "B.esm", "C.esl"},
+		{"C.esl", "B.esm", "A.esp"},
+	} {
+		got := ApplyCuratedOrder(current, curated, plugins)
+		eq(t, got, curated, "perturbed current must converge to the curated order")
+	}
+	// Duplicates fold and every plugin appears exactly once.
+	got := ApplyCuratedOrder([]string{"A.esp", "A.esp"}, []string{"A.esp", "a.esp"}, plugins)
+	if len(got) != 3 {
+		t.Errorf("dedupe = %v, want each plugin once", got)
+	}
+}
