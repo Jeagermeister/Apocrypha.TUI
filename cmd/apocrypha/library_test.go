@@ -75,6 +75,74 @@ func nmsSteamRoot(t *testing.T) string {
 	return root
 }
 
+func TestCLILibraryInstallPrintsTriage(t *testing.T) {
+	isolateXDG(t)
+	steamRoot, _ := managedSkyrimRoot(t)
+	if out, err := runVerb(t, "game", "manage", "489830", "--steam-root", steamRoot, "--no-sync", "--json"); err != nil {
+		t.Fatalf("manage: %v\n%s", err, out)
+	}
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range map[string][]byte{
+		"Data/Test.esp": []byte("esp"),
+		"Data/A.EXML":   []byte("<!--MBINCompiler version (7.14.0.1)-->\n<Data/>"),
+	} {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "TriageMod.zip")
+	if err := os.WriteFile(src, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runVerb(t, "library", "add", src, "--name", "Triage Mod", "--json"); err != nil {
+		t.Fatalf("library add: %v\n%s", err, out)
+	}
+
+	out, err := runVerb(t, "library", "install", "1", "--loadout", "1")
+	if err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	for _, want := range []string{"triage:", "compiler headers: 7.14.0.1", "installed library item"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("install output missing %q:\n%s", want, out)
+		}
+	}
+
+	// The JSON contract gains the same report as a "triage" object (a second
+	// item — installing one item twice may create a duplicate group).
+	src2 := filepath.Join(t.TempDir(), "TriageMod2.zip")
+	if err := os.WriteFile(src2, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runVerb(t, "library", "add", src2, "--name", "Triage Mod Two", "--json"); err != nil {
+		t.Fatalf("library add 2: %v\n%s", err, out)
+	}
+	out, err = runVerb(t, "library", "install", "2", "--loadout", "1", "--json")
+	if err != nil {
+		t.Fatalf("install --json: %v\n%s", err, out)
+	}
+	var res map[string]any
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("install JSON: %v\n%s", err, out)
+	}
+	triage, ok := res["triage"].(map[string]any)
+	if !ok {
+		t.Fatalf("JSON missing triage object:\n%s", out)
+	}
+	if triage["compiler_min"] != "7.14.0.1" {
+		t.Fatalf("triage.compiler_min = %v", triage["compiler_min"])
+	}
+}
+
 func TestCLILegacyPakModRefusesActionably(t *testing.T) {
 	isolateXDG(t)
 	steamRoot := nmsSteamRoot(t)

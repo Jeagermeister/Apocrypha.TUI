@@ -168,6 +168,9 @@ type fakeActions struct {
 	fomodCfg      *fomodengine.Config
 	fomodPreset   *fomodengine.Preset
 	fomodSel      *fomodengine.Selection
+	triageLines   []string
+	triageErr     error
+	triageItem    int64
 	revertedTo    int64
 	batchIDs      []int64
 	batchKeepOld  bool
@@ -241,6 +244,11 @@ func (f *fakeActions) AddLibraryFile(_ context.Context, path string) (string, er
 func (f *fakeActions) InstallLibraryItem(_ context.Context, _, itemID int64) (string, error) {
 	f.installedItem = itemID
 	return "✓ Installed", nil
+}
+
+func (f *fakeActions) TriageLines(_ context.Context, _, itemID int64) ([]string, error) {
+	f.triageItem = itemID
+	return f.triageLines, f.triageErr
 }
 
 func (f *fakeActions) FomodConfig(context.Context, int64, int64) (*fomodengine.Config, *fomodengine.Preset, error) {

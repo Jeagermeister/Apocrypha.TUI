@@ -359,12 +359,21 @@ func (r *Root) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		r.pending, r.pendingID = pendingInstallLibrary, m.ItemID
 		r.pendingLoadoutID, r.pendingName = l.ID, m.Name
+		body := []string{
+			fmt.Sprintf("Install into %q?", l.Name),
+			"The mod is added to the loadout; apply it from the Mods screen when ready.",
+		}
+		// Pre-install triage (3.9): advisory context — warn, never block.
+		if r.actions != nil {
+			if lines, err := r.actions.TriageLines(r.ctx, l.ID, m.ItemID); err != nil {
+				body = append(body, "! triage unavailable: "+err.Error())
+			} else {
+				body = append(body, lines...)
+			}
+		}
 		r.shell.OpenDialog(shell.Spec{
 			Title: "Install " + m.Name + "?",
-			Body: []string{
-				fmt.Sprintf("Install into %q?", l.Name),
-				"The mod is added to the loadout; apply it from the Mods screen when ready.",
-			},
+			Body:  body,
 			Buttons: []shell.Button{
 				{ID: "cancel", Label: "Cancel", Default: true},
 				{ID: "install", Label: "Install"},
