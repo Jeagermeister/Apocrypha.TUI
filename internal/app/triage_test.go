@@ -35,7 +35,7 @@ func TestTriageReportsFormatsCompilerAndDrift(t *testing.T) {
 	// The triaged mod: old compiler header, pre-compiled MBIN, assets, junk.
 	item, err := svc.AddLibraryFile(ctx, makeModZip(t, map[string][]byte{
 		"OldMod/A.EXML":     []byte("<!--MBINCompiler version (6.17.0.2)-->\n<Data/>"),
-		"OldMod/scene.MBIN": []byte{0xCC, 0xCC, 0xCC, 0xCC},
+		"OldMod/scene.MBIN": {0xCC, 0xCC, 0xCC, 0xCC},
 		"OldMod/tex.dds":    []byte("dds bytes"),
 		"OldMod/readme.txt": []byte("readme"),
 	}), library.AddOptions{Name: "Old Mod"})
@@ -93,7 +93,7 @@ func TestTriageWithoutHeadersOrProvenRange(t *testing.T) {
 		t.Fatalf("create loadout: %v", err)
 	}
 	item, err := svc.AddLibraryFile(ctx, makeModZip(t, map[string][]byte{
-		"Only/scene.MBIN": []byte{0xCC},
+		"Only/scene.MBIN": {0xCC},
 	}), library.AddOptions{Name: "No Headers"})
 	if err != nil {
 		t.Fatal(err)
