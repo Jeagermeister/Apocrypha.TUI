@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,13 @@ import (
 // launchFixture boots the full app stack on isolated XDG dirs and registers
 // a synthetic SkyrimSE installation pointing at a temp game directory.
 func launchFixture(t *testing.T) (*Services, string, int64) {
+	return launchFixtureGame(t, 489830)
+}
+
+// launchFixtureGame manages a sandboxed install of the given Steam appid and
+// returns (services, game dir, installation id). XDG_* point into the temp
+// root, so AppData destinations resolve there too.
+func launchFixtureGame(t *testing.T, appid int) (*Services, string, int64) {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -48,10 +56,10 @@ func launchFixture(t *testing.T) (*Services, string, int64) {
 	if err := os.MkdirAll(gameDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	g := game.BySteamAppID(489830)
+	g := game.BySteamAppID(appid)
 	inst := game.Installation{
-		Game: g, Store: game.StoreSteam, StoreID: "489830",
-		Name: "Skyrim Special Edition", Path: gameDir, TargetOS: game.OSLinux,
+		Game: g, Store: game.StoreSteam, StoreID: strconv.Itoa(appid),
+		Name: g.DisplayName, Path: gameDir, TargetOS: game.OSLinux,
 	}
 	id, err := svc.Games.Manage(ctx, inst, g)
 	if err != nil {

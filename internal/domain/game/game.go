@@ -86,6 +86,48 @@ type Game struct {
 	// authoritative external state — switches adopt it ("game wins") and
 	// never delete or overwrite these files.
 	GameWrittenPaths []string
+	// AppDataDir / PreferencesDir are the per-user folder names for the
+	// Creation Engine locations (spec: SkyrimSE.cs:89-98, Fallout4.cs:97-105;
+	// the GOG Preferences postfix " GOG" is applied at resolution time).
+	AppDataDir     string
+	PreferencesDir string
+	// PluginsFile is the load-order file name inside AppData
+	// (spec: SkyrimSE.cs:126, Fallout4KnownPaths.PluginsFile).
+	PluginsFile string
+	// DlcListFile + KnownDlc are FO4's DLC manifest (spec:
+	// Fallout4KnownPaths.cs:20-36): the main menu walks it for DLC banners —
+	// a stray entry crashes the menu. Empty = not managed (SkyrimSE ships
+	// none).
+	DlcListFile string
+	KnownDlc    []string
+	// MaxGeneralArchives is the engine archive cap (FO4: 256 — spec:
+	// Fallout4.cs:137-141: 334 archives ⇒ main-menu access violations).
+	MaxGeneralArchives int
+	// ScriptExtender is the loader exe preferred at launch when present
+	// (spec: KnownPaths.SKSE64Loader / F4SELoader).
+	ScriptExtender string
+	// StopPattern is the harvested StopPatternInstaller config (spec:
+	// StopPatternInstaller.cs:45-105, values from SkyrimSE.cs:77-85 /
+	// Fallout4.cs:77-93).
+	StopPattern *StopPatternConfig
+}
+
+// StopPatternConfig is the harvested StopPatternInstaller configuration
+// (spec: StopPatternInstaller.cs:45-105).
+type StopPatternConfig struct {
+	DataFolderName string   // "Data"
+	GameAliases    []string // game-folder names that map to the game root
+	TopLevelDirs   []string // Data's top-level folders (CommonTopLevelFolders)
+	StopPatterns   []string // extra regexes that mark the Data root
+	EngineFiles    []string // regexes for files that belong at the game root
+}
+
+// CommonTopLevelFolders are Data's top-level folders for the stop-pattern
+// installer (spec: KnownPaths.cs:49-70 — verbatim).
+var CommonTopLevelFolders = []string{
+	"asi", "calientetools", "distantlod", "facegen", "fonts", "interface",
+	"lodsettings", "lsdata", "menus", "meshes", "music", "scripts", "shaders",
+	"sound", "strings", "textures", "tools", "trees", "video",
 }
 
 // PluginRoute is one BepInEx install rule from the harvested ecosystem schema
@@ -195,6 +237,22 @@ var registry = []Game{
 		SteamAppIDs:    []int{489830}, // spec: SkyrimSE.cs:36
 		PrimaryFile:    "SkyrimSE.exe",
 		InstallTargets: []InstallTarget{bethesdaDataTarget()},
+		// Locations (spec: SkyrimSE.cs:89-98): AppData = LocalAppData/
+		// "Skyrim Special Edition"; Preferences = MyGamesOrFallback/
+		// "Skyrim Special Edition" with a " GOG" postfix for GOG installs.
+		AppDataDir:     "Skyrim Special Edition",
+		PreferencesDir: "Skyrim Special Edition",
+		PluginsFile:    "Plugins.txt", // spec: SkyrimSE.cs:126
+		// No DLC manifest: SkyrimSE ships the interface defaults
+		// (spec: ICreationEngineGame.cs:25-30).
+		ScriptExtender: "skse64_loader.exe", // spec: KnownPaths.cs:12
+		StopPattern: &StopPatternConfig{ // spec: SkyrimSE.cs:77-85
+			DataFolderName: "Data",
+			GameAliases:    []string{"Skyrim Special Edition", "SkyrimSE", "SSE"},
+			TopLevelDirs:   CommonTopLevelFolders,
+			StopPatterns:   []string{"(^|/)skse(/|$)"},
+			EngineFiles:    []string{`skse64_loader\.exe`, `skse64_.*\.dll`},
+		},
 	},
 	{
 		ID:             "CreationEngine.Fallout4", // spec: Fallout4.cs:30
@@ -205,6 +263,30 @@ var registry = []Game{
 		SteamAppIDs:    []int{377160},  // spec: Fallout4.cs:36
 		PrimaryFile:    "Fallout4.exe", // spec: Fallout4.cs:107
 		InstallTargets: []InstallTarget{bethesdaDataTarget()},
+		AppDataDir:     "Fallout4", // spec: Fallout4.cs:97-105
+		PreferencesDir: "Fallout4",
+		PluginsFile:    "plugins.txt", // spec: Fallout4KnownPaths.cs:8
+		DlcListFile:    "DLCList.txt", // spec: Fallout4KnownPaths.cs:14
+		// The six official DLC in release order (spec: Fallout4KnownPaths.cs
+		// :20-36) — also the order of the main-menu DLC banners; a stray
+		// entry makes the menu walk a nonexistent banner texture and crash.
+		KnownDlc: []string{
+			"DLCRobot.esm", "DLCworkshop01.esm", "DLCCoast.esm",
+			"DLCworkshop02.esm", "DLCworkshop03.esm", "DLCNukaWorld.esm",
+		},
+		MaxGeneralArchives: 256,               // spec: Fallout4.cs:137-141 (334 ⇒ menu crashes)
+		ScriptExtender:     "f4se_loader.exe", // spec: KnownPaths.cs:13
+		StopPattern: &StopPatternConfig{ // spec: Fallout4.cs:77-93
+			DataFolderName: "Data",
+			GameAliases:    []string{"Fallout 4", "Fallout4", "FO4", "F4"},
+			TopLevelDirs:   CommonTopLevelFolders,
+			StopPatterns:   []string{"(^|/)f4se(/|$)"},
+			EngineFiles: []string{
+				`f4se_loader\.exe`, `f4se_.*\.dll`, // F4SE
+				`winhttp\.dll`, `xSE\ PluginPreloader\.xml`, // preloader (new)
+				`IpHlpAPI\.dll`, // preloader (old)
+			},
+		},
 	},
 	{
 		// D17: REDengine 4. Future module work: REDmod load-order variety

@@ -239,7 +239,10 @@ func TestGenericInstallsDataFolder(t *testing.T) {
 		"Data/example.esp":       []byte("esp"),
 		"readme.txt":             []byte("readme"),
 	})
-	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, ChainForGame(&f.game))
+	// Generic directly (this test is about its subtree scope — the chain for
+	// Creation Engine games now routes through StopPattern first, which has
+	// the reference's root-file semantics; see stoppattern_test.go).
+	res, err := Install(context.Background(), f.lo, f.load.ID, item, root, []Installer{&Generic{Targets: f.game.InstallTargets}})
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}

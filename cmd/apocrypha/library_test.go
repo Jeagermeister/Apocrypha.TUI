@@ -235,7 +235,9 @@ func TestCLILibraryLifecycle(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("install JSON: %v\n%s", err, out)
 	}
-	if res.GroupID == 0 || res.Installer != "generic-pattern-match" {
+	if res.GroupID == 0 || res.Installer != "bethesda-stop-pattern" {
+		// 489830 is SkyrimSE: the chain routes Creation Engine archives
+		// through the stop-pattern installer (4.4) before the generic one.
 		t.Fatalf("install result = %+v", res)
 	}
 

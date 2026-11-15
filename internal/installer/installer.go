@@ -462,6 +462,12 @@ func ChainForGame(g *game.Game, opts ...ChainOptions) []Installer {
 			chain = append(chain, opts[0].BepInEx)
 		}
 	}
+	// Creation Engine games route through the harvested stop-pattern
+	// installer (4.4 — SkyrimSE.cs:73-86, Fallout4.cs:73-94) before the flat
+	// generic fallback.
+	if g.StopPattern != nil {
+		chain = append(chain, NewStopPattern(*g.StopPattern))
+	}
 	// BepInEx-family games use the harvested install rules (5.2) before the
 	// flat generic fallback.
 	if g.Module == game.ModuleBepInEx && len(g.PluginRoutes) > 0 {
