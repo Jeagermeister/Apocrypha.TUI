@@ -81,6 +81,11 @@ type Game struct {
 	// extension filters, default flag) consumed by the plugin-router
 	// installer. Only BepInEx-family games carry them.
 	PluginRoutes []PluginRoute
+	// GameWrittenPaths are slash-relative prefixes the GAME itself writes
+	// during runs (settings, logs). D46 (backlog 7.7): their drift is
+	// authoritative external state — switches adopt it ("game wins") and
+	// never delete or overwrite these files.
+	GameWrittenPaths []string
 }
 
 // PluginRoute is one BepInEx install rule from the harvested ecosystem schema
@@ -233,6 +238,9 @@ var registry = []Game{
 		Module:      ModuleGeneric,
 		SteamAppIDs: []int{275850},
 		PrimaryFile: "Binaries/NMS.exe", // exe lives in Binaries/ (verify per D17 note)
+		// The game rewrites its settings and log during runs (D46/7.7):
+		// switches must adopt them, never delete or clobber them.
+		GameWrittenPaths: []string{"Binaries/SETTINGS", "GAMEDATA/FullLog.txt"},
 		// NMS 5.50+ loads loose .MBIN/.EXML files under GAMEDATA/MODS and no
 		// longer needs .pak repacking. Only GAMEDATA/MODS is live; the root
 		// MODS/ and GAMEDATA/PCBANKS/MODS/ folders are deprecated traps.

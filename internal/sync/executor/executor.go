@@ -124,6 +124,11 @@ type Deps struct {
 	// MainExecutable is the slash-relative path of the game's primary
 	// binary; "" disables the in-use probe.
 	MainExecutable string
+	// GameWrittenPaths are slash-relative prefixes the game itself writes
+	// during runs (settings, logs). D46 (backlog 7.7): their drift is
+	// authoritative external state — switches adopt it ("game wins") and
+	// never delete or overwrite these files.
+	GameWrittenPaths []string
 	// ProbeInUse overrides the executable-in-use detection (default:
 	// Linux O_WRONLY→EACCES probe — SynchronizerService.cs:303-326 analog).
 	ProbeInUse func(absPath string) (bool, error)
@@ -169,6 +174,7 @@ type Executor struct {
 	intrinsics     map[string]IntrinsicFile
 	loadouts       DesiredProvider
 	mainExe        string
+	gameWritten    []string
 	probe          func(string) (bool, error)
 	gc             *gcRunner
 	concurrency    int
@@ -226,6 +232,7 @@ func New(deps Deps) (*Executor, error) {
 		intrinsics:     intrinsics,
 		loadouts:       deps.Loadouts,
 		mainExe:        deps.MainExecutable,
+		gameWritten:    deps.GameWrittenPaths,
 		probe:          probe,
 		gc:             newGCRunner(deps.GCInterval, deps.GC),
 		concurrency:    concurrency,
@@ -364,13 +371,19 @@ func (e *Executor) Synchronize(ctx context.Context, req Request) (*Report, error
 		outDesired, provErr := e.loadouts(ctx, outgoing)
 		switch {
 		case provErr == nil:
-			if _, err := e.Synchronize(ctx, Request{
+			preRep, err := e.Synchronize(ctx, Request{
 				LoadoutID: outgoing, Desired: outDesired, VersionKnown: req.VersionKnown,
-			}); err != nil {
+			})
+			if err != nil {
 				return nil, fmt.Errorf("executor: sync outgoing loadout %d before switch: %w", outgoing, err)
 			}
 			rep, err := e.SwitchTo(ctx, req)
 			if rep != nil {
+				// 7.7: the outgoing pre-sync's work (its ingest runs in its
+				// own revision) must not be invisible — fold it in.
+				if preRep != nil {
+					mergeOutgoingReport(rep, preRep)
+				}
 				rep.Elapsed = time.Since(start)
 			}
 			return rep, err
@@ -472,6 +485,9 @@ func (e *Executor) SwitchTo(ctx context.Context, req Request) (*Report, error) {
 	if err := e.ProcessTree(ctx, tree); err != nil {
 		return nil, err
 	}
+	// D46 (backlog 7.7): external state wins — flip the work order for
+	// game-written paths before anything runs.
+	e.adoptExternalState(tree)
 	if err := e.checkpoint(ctx, 0.40, "switching loadout"); err != nil {
 		return nil, err
 	}
@@ -482,6 +498,68 @@ func (e *Executor) SwitchTo(ctx context.Context, req Request) (*Report, error) {
 		rep.Elapsed = time.Since(start)
 	}
 	return rep, err
+}
+
+// adoptExternalState is the D46 (backlog 7.7) "game wins" rule for switches.
+// Paths the GAME itself writes (settings, logs — declared per game as
+// GameWrittenPaths) are external state that no loadout owns: a switch must
+// never delete them or extract a stale model copy over them. The node's work
+// order flips to IngestFromDisk ("point the loadout at the disk file's
+// hash"), so the switch journals the adoption into the target loadout and
+// leaves the bytes untouched. Arbitrary external files keep the C#
+// session-isolation semantics (T/:291 SwappingLoadoutsDoesNotLeakFiles), and
+// a reified delete stays the user's explicit choice.
+func (e *Executor) adoptExternalState(t *Tree) {
+	if len(e.gameWritten) == 0 {
+		return
+	}
+	for _, n := range t.Nodes() {
+		if n.Source == rules.SourceDeleted || n.Source == rules.SourceGame {
+			continue // explicit removal or vanilla state stands
+		}
+		if !n.Disk.Exists() {
+			continue // nothing on disk to protect
+		}
+		if n.Loadout.Exists() && n.Disk.Hash == n.Loadout.Hash {
+			continue // model and disk already agree
+		}
+		if n.Actions.Has(rules.AdaptLoadout) || n.Actions.Has(rules.WriteIntrinsic) {
+			continue // intrinsic machinery owns this path
+		}
+		if !matchesPrefix(e.gameWritten, n.DiskPath) {
+			continue // not game-written state
+		}
+		n.Actions &^= rules.DoNothing | rules.BackupFile | rules.DeleteFromDisk |
+			rules.ExtractToDisk | rules.WarnOfUnableToExtract
+		n.Actions |= rules.IngestFromDisk
+	}
+}
+
+// matchesPrefix reports whether a disk path sits under one of the declared
+// prefixes (case-folded, slash-normalized).
+func matchesPrefix(prefixes []string, p string) bool {
+	p = strings.ToLower(strings.ReplaceAll(p, "\\", "/"))
+	for _, pre := range prefixes {
+		pre = strings.TrimSuffix(strings.ToLower(strings.ReplaceAll(pre, "\\", "/")), "/")
+		if pre != "" && (p == pre || strings.HasPrefix(p, pre+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeOutgoingReport folds the outgoing pre-sync's report into the switch
+// report. That sync commits its own revision (rev 12 in the live incident)
+// and its work was previously discarded — making real changes invisible.
+func mergeOutgoingReport(dst, src *Report) {
+	dst.BackedUp += src.BackedUp
+	dst.Ingested += src.Ingested
+	dst.Adapted += src.Adapted
+	dst.Reified += src.Reified
+	dst.Deleted += src.Deleted
+	dst.Extracted += src.Extracted
+	dst.IntrinsicsWritten += src.IntrinsicsWritten
+	dst.Warnings = append(dst.Warnings, src.Warnings...)
 }
 
 // ResetToVanilla strips every loadout from the installation — the
