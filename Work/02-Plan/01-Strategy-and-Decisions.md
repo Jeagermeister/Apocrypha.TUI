@@ -483,10 +483,20 @@ SOM: the game boots and loads the mod's loose data (the crash dump carries
 are dated 2024-05/07 and drift from build 26540391 (the triage's format-drift
 risk). Mod verdict 1064: 🟡 → 🔴 until the author rebuilds.
 
-**Open empirical question (3.8(a) → 3.9).** Whether 5.50+ loads loose non-data
-assets (`.dds`/`.pc`) from `GAMEDATA/MODS` is not conclusively proven by this
-run (the crash is consistent with both answers; no load-miss errors appear in
-`FullLog.txt` or the dump; the community knowledge base says loose assets
-load). The code is correct under either answer — deny-list never half-installs
-— so no change hinges on it; a minimal known-good asset probe is recorded in
-backlog 3.9.
+**Open empirical question (3.8(a) → 3.9) — RESOLVED, see addendum.** Whether
+5.50+ loads loose non-data assets (`.dds`/`.pc`) from `GAMEDATA/MODS` is not
+conclusively proven by this run (the crash is consistent with both answers; no
+load-miss errors appear in `FullLog.txt` or the dump; the community knowledge
+base says loose assets load). The code is correct under either answer —
+deny-list never half-installs — so no change hinges on it; a minimal
+known-good asset probe is recorded in backlog 3.9.
+
+**Addendum (2026-11-15) — (a) is YES.** The 3.9 probe ran on build 26540391:
+three solid-red loose `.dds` overrides (DXT1/DXT5/uncompressed — format-diverse
+on purpose) at vanilla paths documented by current Nexus mods (2894, 4392,
+4449: `TEXTURES/UI/FRONTEND/BACKGROUNDS/{STARTBG,SELECTMULTI,OPTIONSBG}.DDS`),
+deployed under `GAMEDATA/MODS` through the normal install+sync flow. The game
+rendered **red UI backgrounds and tinted menu compositing** — the engine loads
+and renders loose non-data assets from `GAMEDATA/MODS`. The deny-list design is
+confirmed: asset mods must install whole. Probe reverted byte-identically
+(4948 MODS hashes verified against the pre-probe snapshot).

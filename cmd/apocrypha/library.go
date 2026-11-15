@@ -228,6 +228,17 @@ func newLibraryInstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Pre-install triage (3.9): advisory context — warn, never block.
+			report, triErr := svc.TriageItem(ctx, l.ID, id)
+			if !jsonOutput {
+				if triErr != nil {
+					fmt.Fprintln(out, "! triage unavailable:", triErr)
+				} else {
+					for _, line := range report.Lines() {
+						fmt.Fprintln(out, line)
+					}
+				}
+			}
 			res, err := svc.InstallLibraryItem(ctx, l.ID, id)
 			if err != nil {
 				return err
@@ -247,7 +258,7 @@ func newLibraryInstallCmd() *cobra.Command {
 			if jsonOutput {
 				return renderJSON(out, map[string]any{
 					"item_id": id, "loadout_id": l.ID, "group_id": res.GroupID,
-					"installer": res.Installer, "applied": apply,
+					"installer": res.Installer, "applied": apply, "triage": report,
 				})
 			}
 			fmt.Fprintln(out, text)
