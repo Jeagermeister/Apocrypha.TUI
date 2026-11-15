@@ -581,3 +581,39 @@ remains the only online source. Local archive import stays first-class.
 conflicts, G4, collections, hardening/v1.0.0) serve every game module.
 Script-extender launch and extra store integrations serve one ecosystem
 each. The deferred items keep their backlog entries with the original scope.
+
+### D49 — Diagnostic port: runtime template shapes, deterministic emission, visible parse failures *(2026-11-15, Phase 4)*
+
+**Context.** Backlog 4.5 ports the C# diagnostics ("generator-emitted
+shapes"). The reference builds templates at COMPILE time (a Roslyn source
+generator turns `[DiagnosticTemplate]` fields into `Create*` factories and
+message-data structs). Go needs no generator, so the same contract is data +
+functions in `internal/diagnosis/template.go`. Four deviations from the
+reference record here (standing rule 5).
+
+**Deviation 1 — deterministic emission.** The C# emitters enumerate
+dictionaries in insertion order. The port sorts diagnostics by plugin name,
+so the same loadout always produces the same report.
+
+**Deviation 2 — the unclosed-brace quirk is not replicated.** The generated
+C# `Format` loop writes the text before an unclosed `{` twice (the loop's
+tail branch re-writes the whole span). No template hits this. The port keeps
+one copy: an unclosed brace and its remainder stay literal text.
+
+**Deviation 3 — parse failures are visible.** The C# master check skips a
+plugin whose header fails to parse, silently. The house rule is that a
+failure is never invisible: the port adds an info entry ("Plugin header
+unreadable") and logs the skip. The check itself still skips the plugin.
+
+**Deviation 4 — the archive-limit emitter is wired.** The C#
+`EngineLimitsEmitter` exists but no game registers it (dead code). The
+backlog asks for engine-limits diagnostics, so the port registers it in
+`Services.diagnoseGame`. Its semantics (plugin-owned archive counting,
+Buffout 4 mitigation) are ported as written.
+
+**Verified.** The placeholder engine pins the generated `Format` semantics;
+harness-format goldens pin the four templates; a cross-check script compared
+all eight transcribed literals against `Diagnostics.cs` (8/8 byte-accurate
+modulo trailing spaces, which the port normalizes); emitter semantics tests
+and Services wiring tests cover the three emitters. Full suite +
+golangci-lint green.
