@@ -79,6 +79,7 @@ type diagnosticJSON struct {
 	Title    string `json:"title"`
 	Source   string `json:"source"`
 	Detail   string `json:"detail,omitempty"`
+	ID       string `json:"id,omitempty"`
 }
 
 type diagnosticsReportJSON struct {
@@ -100,7 +101,7 @@ func diagnosticsToJSON(rep diagnosis.Report) diagnosticsReportJSON {
 	}
 	for _, d := range rep.Entries {
 		out.Entries = append(out.Entries, diagnosticJSON{
-			Severity: d.Severity.String(), Title: d.Title, Source: d.Source, Detail: d.Detail,
+			Severity: d.Severity.String(), Title: d.Title, Source: d.Source, Detail: d.Detail, ID: d.ID,
 		})
 	}
 	return out

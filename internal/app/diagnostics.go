@@ -6,8 +6,10 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/diagnosis"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/bethesda"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/platform/linux"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 )
@@ -35,8 +38,237 @@ func (s *Services) Diagnose(ctx context.Context, installationID, loadoutID int64
 	out = append(out, s.diagnoseProtocol(ctx)...)
 	out = append(out, s.diagnoseProtontricks()...)
 	out = append(out, s.diagnoseDownloads()...)
+	out = append(out, s.diagnoseGame(ctx, installationID, loadoutID)...)
 	diagnosis.Sort(out)
 	return diagnosis.Report{Entries: out, GeneratedAt: started, Duration: time.Since(started)}
+}
+
+// diagnoseGame runs the Creation Engine emitters (backlog 4.5): missing and
+// disabled masters, the save-breaking load-order change, and the engine
+// archive limit. The emitters are pure (internal/games/bethesda/emitters.go);
+// this gathers their facts. A broken check becomes an error entry, never a
+// broken report (the Diagnose contract).
+func (s *Services) diagnoseGame(ctx context.Context, installationID, loadoutID int64) []diagnosis.Diagnostic {
+	const src = "games"
+	if loadoutID == 0 {
+		return nil
+	}
+	inst, g, err := s.installationGame(ctx, installationID)
+	if err != nil {
+		return []diagnosis.Diagnostic{gameDiagErr(src, "Game diagnostics unavailable",
+			"The installation lookup failed:\n  "+err.Error())}
+	}
+	if g.PluginsFile == "" {
+		return nil // not a Creation Engine game — no plugin diagnostics
+	}
+	desired, err := s.DesiredProvider()(ctx, loadoutID)
+	if err != nil {
+		return []diagnosis.Diagnostic{gameDiagErr(src, "Game diagnostics unavailable",
+			"The loadout's desired files could not be listed:\n  "+err.Error())}
+	}
+
+	var out []diagnosis.Diagnostic
+	facts, warns := s.gamePluginFacts(ctx, inst, loadoutID, desired)
+	out = append(out, warns...)
+
+	if ds, err := bethesda.DiagnoseMasters(facts); err != nil {
+		out = append(out, gameDiagErr(src, "Master check failed", err.Error()))
+	} else {
+		out = append(out, ds...)
+	}
+	if ds, err := s.diagnoseSaveBreaking(ctx, loadoutID, inst, g); err != nil {
+		out = append(out, gameDiagErr(src, "Save check failed", err.Error()))
+	} else {
+		out = append(out, ds...)
+	}
+	stems, archives := gameArchiveFacts(desired)
+	if ds, err := bethesda.DiagnoseArchives(stems, archives, g.MaxGeneralArchives,
+		s.gameBuffoutState(ctx, inst, desired)); err != nil {
+		out = append(out, gameDiagErr(src, "Archive-limit check failed", err.Error()))
+	} else {
+		out = append(out, ds...)
+	}
+	return out
+}
+
+// gameDiagErr builds the "broken check" error entry.
+func gameDiagErr(src, title, detail string) diagnosis.Diagnostic {
+	return diagnosis.Diagnostic{Severity: diagnosis.Error, Source: src, Title: title, Detail: detail}
+}
+
+// gamePluginFacts gathers the loadout's Data/-level plugins (every item, with
+// the deployed winners marked) and parses each deployed header for its master
+// references. An unreadable header becomes an info entry — never silent.
+func (s *Services) gamePluginFacts(ctx context.Context, inst game.InstallationRecord, loadoutID int64, desired []executor.DesiredFile) ([]bethesda.PluginFact, []diagnosis.Diagnostic) {
+	byName := map[string]int{}
+	var facts []bethesda.PluginFact
+	add := func(name, group string) int {
+		key := strings.ToLower(name)
+		if i, ok := byName[key]; ok {
+			if facts[i].Group == "" {
+				facts[i].Group = group
+			}
+			return i
+		}
+		byName[key] = len(facts)
+		facts = append(facts, bethesda.PluginFact{Name: name, Group: group})
+		return len(facts) - 1
+	}
+
+	var warns []diagnosis.Diagnostic
+	// Every loadout item file at Data/<plugin> (the C# pluginsInLoadout,
+	// MissingMasterEmitter.cs:46-58) — enabled or not.
+	groups, err := s.Loadouts.Groups(ctx, loadoutID)
+	if err != nil {
+		warns = append(warns, gameDiagErr("games", "Loadout items unavailable", err.Error()))
+	}
+	for _, grp := range groups {
+		items, err := s.Loadouts.Items(ctx, grp.ID)
+		if err != nil {
+			continue
+		}
+		for _, it := range items {
+			files, err := s.Loadouts.ItemFiles(ctx, it.ID)
+			if err != nil {
+				continue
+			}
+			for _, f := range files {
+				if name, ok := bethesda.PluginEntryName(f.TargetPath); ok {
+					add(name, grp.Name)
+				}
+			}
+		}
+	}
+
+	// Deployed winners (the sync-tree view): parse their headers.
+	for _, f := range desired {
+		name, ok := bethesda.PluginEntryName(f.Path)
+		if !ok || f.Deleted {
+			continue
+		}
+		i := add(name, "")
+		facts[i].Deployed = true
+		r, err := s.pluginContent(ctx, inst, f)
+		if err != nil {
+			warns = append(warns, diagnosis.Diagnostic{Severity: diagnosis.Info, Source: "games",
+				Title:  "Plugin header unreadable: " + name,
+				Detail: "No content for " + f.Path + ":\n  " + err.Error() + "\n\nThe master check skipped this plugin."})
+			continue
+		}
+		hdr, err := bethesda.ParsePluginHeader(name, r)
+		_ = r.Close()
+		if err != nil {
+			warns = append(warns, diagnosis.Diagnostic{Severity: diagnosis.Info, Source: "games",
+				Title:  "Plugin header unreadable: " + name,
+				Detail: err.Error() + "\n\nThe master check skipped this plugin."})
+			continue
+		}
+		masters := make([]string, 0, len(hdr.Masters))
+		for _, m := range hdr.Masters {
+			masters = append(masters, m.Name)
+		}
+		facts[i].Masters = masters
+	}
+	return facts, warns
+}
+
+// diagnoseSaveBreaking reports the appear/disappear plugin change against
+// the saves on disk (SaveBreakingChangeEmitter.cs:37-73). The diff supplies
+// the change sets: Added/Removed only — a content change keeps the position.
+func (s *Services) diagnoseSaveBreaking(ctx context.Context, loadoutID int64, inst game.InstallationRecord, g *game.Game) ([]diagnosis.Diagnostic, error) {
+	saves := countSaves(gameSavesPath(inst, g))
+	if saves == 0 {
+		return nil, nil // no saves to break
+	}
+	diff, err := s.DiffLoadout(ctx, loadoutID)
+	if err != nil {
+		return nil, err
+	}
+	var added, removed []string
+	for _, e := range diff {
+		name, ok := bethesda.PluginEntryName(e.Path)
+		if !ok {
+			continue
+		}
+		switch e.Change {
+		case executor.ChangeAdded:
+			added = append(added, name)
+		case executor.ChangeRemoved:
+			removed = append(removed, name)
+		}
+	}
+	return bethesda.DiagnoseSaveBreaking(added, removed, saves)
+}
+
+// gameSavesPath resolves the game's saves directory (Preferences/Saves,
+// SaveBreakingChangeEmitter.cs:28) through the Proton-aware resolver.
+func gameSavesPath(inst game.InstallationRecord, g *game.Game) string {
+	home, _ := os.UserHomeDir()
+	gog := strings.EqualFold(string(inst.Store), "gog") // detection yields Steam only today
+	return filepath.Join(bethesda.PreferencesLocation("", home, inst.ProtonPrefix, g.PreferencesDir, gog), "Saves")
+}
+
+// countSaves counts save files (non-recursive). A missing or unreadable
+// folder counts as 0 — the check must never break the report
+// (SaveBreakingChangeEmitter.cs:96-103).
+func countSaves(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() {
+			n++
+		}
+	}
+	return n
+}
+
+// gameArchiveFacts collects the deployed Data/-level plugin stems and archive
+// names (EngineLimitsEmitter.cs:67-83 — the same winning-file view
+// PluginsFile writes from, so the count matches what the engine loads).
+func gameArchiveFacts(desired []executor.DesiredFile) (stems, archives []string) {
+	for _, f := range desired {
+		if f.Deleted {
+			continue
+		}
+		if name, ok := bethesda.PluginEntryName(f.Path); ok {
+			stems = append(stems, strings.TrimSuffix(name, path.Ext(name)))
+			continue
+		}
+		i := strings.LastIndexByte(f.Path, '/')
+		if i < 0 || !strings.EqualFold(f.Path[:i], "Data") {
+			continue
+		}
+		switch strings.ToLower(path.Ext(f.Path)) {
+		case ".bsa", ".ba2":
+			archives = append(archives, path.Base(f.Path))
+		}
+	}
+	return stems, archives
+}
+
+// gameBuffoutState reads the deployed Buffout 4 config
+// (EngineLimitsEmitter.cs:123-158: an unreadable config counts as absent).
+func (s *Services) gameBuffoutState(ctx context.Context, inst game.InstallationRecord, desired []executor.DesiredFile) bethesda.BuffoutState {
+	const buffoutPath = "Data/F4SE/Plugins/Buffout4/config.toml"
+	for _, f := range desired {
+		if f.Deleted || !strings.EqualFold(f.Path, buffoutPath) {
+			continue
+		}
+		r, err := s.pluginContent(ctx, inst, f)
+		if err != nil {
+			return bethesda.BuffoutState{}
+		}
+		content, err := io.ReadAll(r)
+		_ = r.Close()
+		if err != nil {
+			return bethesda.BuffoutState{}
+		}
+		return bethesda.ParseBuffoutConfig(string(content))
+	}
+	return bethesda.BuffoutState{}
 }
 
 // diagnoseStorage checks the data/config locations and free space.
