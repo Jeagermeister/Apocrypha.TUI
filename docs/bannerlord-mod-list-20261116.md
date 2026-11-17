@@ -136,11 +136,19 @@ archives for the new builds are in the Vortex downloads cache.
 Do not run Steam's "Verify integrity" on Bannerlord. It deletes the mod
 files from `Modules`, because Steam did not install them.
 
-## What was not checked
+## Run status
 
-- The game version is 1.5.7 (build 125802). The arena mod and the
-  frameworks now target it. The run after this update is not tested yet.
+Checked in game on 2026-11-17 after the update. Team tournaments work
+again. The trade, recruitment and arena screens are stable through long
+sessions. Tournament hosting works with free costs.
+
+Note: the UIExtenderEx "Game Prefabs" submodule is disabled since
+2026-11-17. Its tutorial screen code crashed the trade screen. Re-enable
+it after a UIExtenderEx update that fixes the code generator.
+
+Still not checked:
+
 - The six gameplay mods still target game 1.3.15 to 1.4.6. They can
-  misbehave in quiet ways on game 1.5.7. Test the ones that matter.
-- Redux is a new module id (`ArenaOverhaulRedux`). Arena Overhaul state in
-  old saves does not carry over. Expect fresh in-progress arena data.
+  misbehave in quiet ways on game 1.5.7. Watch the ones that matter.
+- Redux is a new module id (`ArenaOverhaulRedux`). Arena Overhaul state
+  in old saves does not carry over.
