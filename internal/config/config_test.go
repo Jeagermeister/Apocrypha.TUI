@@ -267,6 +267,27 @@ func TestDataDirOverride(t *testing.T) {
 	}
 }
 
+func TestFullGameBackupSetting(t *testing.T) {
+	root := setHome(t)
+	dir := filepath.Join(root, "cfg", AppName)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("full_game_backup = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Settings.FullGameBackup {
+		t.Error("full_game_backup = true did not load")
+	}
+	if DefaultSettings().FullGameBackup {
+		t.Error("full_game_backup must default to false")
+	}
+}
+
 func quoteTOML(s string) string { return "\"" + strings.ReplaceAll(s, "\\", "\\\\") + "\"" }
 
 func TestSlogLevelMapping(t *testing.T) {

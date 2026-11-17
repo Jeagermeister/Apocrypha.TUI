@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
@@ -49,6 +50,44 @@ func installedTargets(t *testing.T, svc *Services, loadoutID, itemID int64) map[
 		}
 	}
 	return out
+}
+
+// TestFomodPrefixFallsBackToModuleRoots — a FOMOD selection on a
+// module-folder game installs under the module destination ("Modules"), not
+// flat at the game root.
+func TestFomodPrefixFallsBackToModuleRoots(t *testing.T) {
+	ctx := context.Background()
+	svc, _, instID := launchFixtureGame(t, 261550)
+	l, err := svc.Loadouts.Create(ctx, instID, "Bannerlord FOMOD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := makeModZip(t, map[string][]byte{
+		"fomod/ModuleConfig.xml": []byte(presetFomodXML),
+		"a.esp":                  []byte("a"),
+		"b.esp":                  []byte("b"),
+	})
+	item, err := svc.AddLibraryFile(ctx, src, library.AddOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := svc.FomodConfig(ctx, item.ID, l.ID)
+	if err != nil || cfg == nil {
+		t.Fatalf("fomod config = %v/%v", cfg, err)
+	}
+	sel := cfg.DefaultSelection()
+	if _, err := svc.InstallLibraryItemWithFomod(ctx, l.ID, item.ID, &sel); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	targets := installedTargets(t, svc, l.ID, item.ID)
+	if !targets["Modules/A.esp"] {
+		t.Fatalf("install = %v, want the selection under Modules/", targets)
+	}
+	for p := range targets {
+		if !strings.HasPrefix(p, "Modules/") {
+			t.Fatalf("target %s escaped the Modules prefix", p)
+		}
+	}
 }
 
 // TestFomodPresetSaveAndReinstall — a wizard install records its choices; a

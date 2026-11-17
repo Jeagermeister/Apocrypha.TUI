@@ -36,6 +36,11 @@ type Settings struct {
 	// (spec: NEXUSMODS_APP_USE_SYSTEM_EXTRACTOR, Analysis 02 §2).
 	UseSystemExtractor bool `toml:"use_system_extractor"`
 
+	// FullGameBackup turns the per-game backup ignore lists off (the C#
+	// BannerlordSettings.DoFullGameBackup analog): base modules and
+	// runtime-generated files back up like any other file. Default: false.
+	FullGameBackup bool `toml:"full_game_backup"`
+
 	// RegisterProtocolHandlers allows the app to (re)register nxm:// and
 	// ror2mm:// xdg handlers. Registration only ever happens on explicit user
 	// action in the TUI or via the associate verb (Plan D11). Default: false.
