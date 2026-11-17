@@ -57,6 +57,13 @@ because the gameplay mods depend on them.
 10. `BetterBanditsPlus`. It has no dependencies.
 11. `WPS_AttributePerLevel`. It has no dependencies.
 
+Apocrypha enforces this order at the game start. It pins the sorted
+module list through the game's `_MODULES_` argument. The game then loads
+the modules in this order, even when the launcher shows another one.
+Its diagnostics also flag a missing dependency, a dependency that is too
+old and an incompatible pair. They also flag one module id that both a
+Workshop item and a Nexus mod provide.
+
 ## Settings to review in MCM
 
 Open `Options` then `Mod Options` in game. No settings file exists yet, so
