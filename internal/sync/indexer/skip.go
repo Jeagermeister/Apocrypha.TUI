@@ -85,3 +85,37 @@ func ModuleIgnoredBackup(m game.Module) SkipRule {
 		return SkipNone()
 	}
 }
+
+// PathListIgnoredBackup is the explicit-list IsIgnoredBackupPath analog
+// (spec: BannerlordLoadoutSynchronizer.cs:98-125): a ForceBackupFiles file
+// name wins over the ignore list, which matches a path or a folder prefix.
+// The match is case-insensitive like the other path rules in this package.
+func PathListIgnoredBackup(ignore, force []string) SkipRule {
+	return func(rel string) bool {
+		rel = strings.Trim(path.Clean(rel), "/")
+		for _, f := range force {
+			if strings.EqualFold(f, path.Base(rel)) {
+				return false
+			}
+		}
+		lower := strings.ToLower(rel)
+		for _, p := range ignore {
+			p = strings.ToLower(strings.Trim(path.Clean(p), "/"))
+			if p == "" {
+				continue
+			}
+			if lower == p || strings.HasPrefix(lower, p+"/") {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// GameIgnoredBackup composes a game's explicit lists with its module-family
+// rule into the executor's IsIgnored input (services.go).
+func GameIgnoredBackup(g *game.Game) SkipRule {
+	family := ModuleIgnoredBackup(g.Module)
+	list := PathListIgnoredBackup(g.IgnoredBackupPaths, g.ForceBackupFiles)
+	return func(rel string) bool { return list(rel) || family(rel) }
+}
