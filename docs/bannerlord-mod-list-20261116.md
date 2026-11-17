@@ -75,15 +75,16 @@ Values changed on 2026-11-17 (in the settings JSON, not the MCM screen):
   tournament gold per round.
 - Team tournaments are on. They crashed the old 1.4.5 build on game 1.5.7.
   The Redux 1.5.7 build fixes that.
-- Tournament hosting has no affiliation limit and no per-town cooldown.
-  One tournament per town at a time is a mod rule, not a setting.
+- Tournament hosting is free. It has no affiliation limit and no per-town
+  cooldown. One tournament per town at a time is a mod rule, not a setting.
 - New Redux features run on their defaults. Tournament injuries are on.
   The yearly Grand Tournament and kingdom tournaments are on.
 
-Warning: the MCM sliders for these values cap at 2500. Do not touch those
-sliders. A save from the mod options screen can clamp 25000 back to 2500.
-Change values in the settings JSON instead:
-`Configs/ModSettings/Global/Arena Overhaul Redux/ArenaOverhaulRedux_v1.json`
+Warning: the MCM sliders for these values cap at 2500, and the hosting
+gold slider floors at 500. Do not touch those sliders. A save from the
+mod options screen can clamp 25000 back to 2500. Change values in the
+settings JSON instead:
+`Configs/ModSettings/Global/Arena Overhaul Redux/ArenaOverhaulRedux.json`
 under the Proton prefix.
 
 Garrison Drills (7 settings):
