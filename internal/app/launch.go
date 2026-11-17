@@ -76,6 +76,14 @@ func (w *exeWatcher) observe() {
 	}
 }
 
+// sawExe reports whether the exe was observed in use at least once. It locks,
+// so callers outside the sample loop read a consistent value.
+func (w *exeWatcher) sawExe() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.saw
+}
+
 // start begins background sampling until waitDone is called.
 func (w *exeWatcher) start() {
 	w.observe()
