@@ -1,4 +1,4 @@
-# Bannerlord mod list (2026-11-16)
+# Bannerlord mod list (2026-11-16, updated 2026-11-17)
 
 This is the working mod list for Mount & Blade II: Bannerlord on the Steam
 install on this machine. It covers the mod set, the load order and the
@@ -10,10 +10,10 @@ files with Steam Workshop items.
 | Module directory | Mod | Version |
 |---|---|---|
 | `Bannerlord.Harmony` | Harmony | v2.4.2.225 |
-| `Bannerlord.ButterLib` | ButterLib | v2.11.0 |
-| `Bannerlord.UIExtenderEx` | UIExtenderEx | v2.13.2 |
-| `Bannerlord.MBOptionScreen` | Mod Configuration Menu v5 | v5.12.1 |
-| `ArenaOverhaul` | Arena Overhaul | v1.5.9 |
+| `Bannerlord.ButterLib` | ButterLib | v2.12.0 |
+| `Bannerlord.UIExtenderEx` | UIExtenderEx | v3.0.3 |
+| `Bannerlord.MBOptionScreen` | Mod Configuration Menu v5 | v5.13.1 |
+| `ArenaOverhaulRedux` | Arena Overhaul Redux | v1.5.7.0 |
 | `GarrisonDrills` | Garrison Drills | v1.2.0 |
 | `IndustrialRevolution` | Industrial Revolution | v1.1.2 |
 | `DynaCulture` | DynaCulture | v1.7.2 |
@@ -25,20 +25,20 @@ Versions come from each `SubModule.xml`. Two download names disagree with
 their manifest. VillageFarming shows 1.0.5 in the file name but 1.0.3 in
 the manifest. Dynaculture shows 1.7.3 in the file name but 1.7.2 in the
 manifest. The manifests give these Nexus mod ids: Harmony 2006, ButterLib
-2018, UIExtenderEx 2102 and Arena Overhaul 3477.
+2018, UIExtenderEx 2102 and Arena Overhaul Redux 11459.
+
+Redux replaced the old Arena Overhaul (3477). That upload stopped at game
+1.2.x builds.
 
 ## Steam Workshop set
 
-| Item | Note |
-|---|---|
-| Harmony | Same module id as the Nexus Harmony |
-| Ben's Armory | |
-| Ottoman Empire Weaponry | |
-| KoH Armoury | |
-| Age of Woe | Needs the War Sails DLC |
+All Workshop items were unsubscribed on 2026-11-17. The
+`workshop/content/261550` directory is empty and the launcher lists only
+the Nexus set. The rule below stays for the future.
 
-Do not enable the Workshop "Harmony" together with the Nexus Harmony. Two
-modules with one id conflict at load time. Keep the Workshop copy disabled.
+Do not enable a Workshop copy of a mod next to its Nexus copy. Two modules
+with one id conflict at load time. The Workshop "Harmony" caused exactly
+this on 2026-11-16.
 
 ## Load order
 
@@ -49,7 +49,7 @@ because the gameplay mods depend on them.
 2. `Bannerlord.ButterLib`. It needs Harmony.
 3. `Bannerlord.UIExtenderEx`. It needs Harmony.
 4. `Bannerlord.MBOptionScreen`. It needs Harmony, ButterLib and UIExtenderEx.
-5. `ArenaOverhaul`. It needs all four frameworks.
+5. `ArenaOverhaulRedux`. It needs Harmony, ButterLib and UIExtenderEx.
 6. `GarrisonDrills`. It needs Mod Configuration Menu.
 7. `IndustrialRevolution`. It needs Harmony and Mod Configuration Menu.
 8. `DynaCulture`. It needs Harmony.
@@ -66,8 +66,21 @@ Workshop item and a Nexus mod provide.
 
 ## Settings to review in MCM
 
-Open `Options` then `Mod Options` in game. No settings file exists yet, so
-both mods run on their defaults today.
+Open `Options` then `Mod Options` in game.
+
+Values changed on 2026-11-17 (in the settings JSON, not the MCM screen):
+
+- All 19 gold reward values of Arena Overhaul Redux are 25000. These are
+  the five valor tiers of each practice mode, each champion prize and the
+  tournament gold per round.
+- Team tournaments are on. They crashed the old 1.4.5 build on game 1.5.7.
+  The Redux 1.5.7 build fixes that.
+
+Warning: the MCM sliders for these values cap at 2500. Do not touch those
+sliders. A save from the mod options screen can clamp 25000 back to 2500.
+Change values in the settings JSON instead:
+`Configs/ModSettings/Global/Arena Overhaul Redux/ArenaOverhaulRedux_v1.json`
+under the Proton prefix.
 
 Garrison Drills (7 settings):
 
@@ -109,13 +122,19 @@ copied there on 2026-11-16 from the Vortex staging directory at
 game on the external drive at `/mnt/17b46faa-…/SteamLibrary` holds a
 different mod set and is not in use.
 
+On 2026-11-17 the framework stack and the arena mod moved to the game
+1.5.7 builds. The four old module directories are in
+`~/.local/share/apocrypha-backups/bannerlord-20261117-modules`. The Nexus
+archives for the new builds are in the Vortex downloads cache.
+
 Do not run Steam's "Verify integrity" on Bannerlord. It deletes the mod
 files from `Modules`, because Steam did not install them.
 
 ## What was not checked
 
-- The game was not started, so the load order and the MCM settings are not
-  confirmed in game yet.
-- The exact game version is unknown. The mod files target game 1.3.15 to
-  1.4.6.
-- Save compatibility was not checked. The current saves predate the mods.
+- The game version is 1.5.7 (build 125802). The arena mod and the
+  frameworks now target it. The run after this update is not tested yet.
+- The six gameplay mods still target game 1.3.15 to 1.4.6. They can
+  misbehave in quiet ways on game 1.5.7. Test the ones that matter.
+- Redux is a new module id (`ArenaOverhaulRedux`). Arena Overhaul state in
+  old saves does not carry over. Expect fresh in-progress arena data.
