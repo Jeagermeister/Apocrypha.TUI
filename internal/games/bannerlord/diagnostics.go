@@ -4,6 +4,7 @@
 package bannerlord
 
 import (
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,11 @@ const (
 type Candidate struct {
 	Module *Module
 	Origin string
+	// Binaries are the base names of the module's DLL files. Mods name
+	// their game target in the DLL name (ArenaOverhaul.1.4.5.dll,
+	// Bannerlord.MBOptionScreen.v1.5.5.dll), so these names feed the
+	// game-target check. Empty means no check is possible.
+	Binaries []string
 }
 
 // Diagnostic templates (the C# BannerlordDiagnosticEmitter message family).
@@ -70,6 +76,13 @@ var (
 		Summary:  "Two modules share the id {Id}.",
 		Details:  "One copy comes from {First} and one from {Second}. Keep only one copy.",
 	}
+	templateGameTarget = diagnosis.Template{
+		ID:       "Apocrypha.Games.MountAndBlade2Bannerlord: 7",
+		Title:    "Mod built for another game version",
+		Severity: diagnosis.Warn,
+		Summary:  "{Mod} was built for game {Targets}, not for {Game}.",
+		Details:  "Game {Game} is installed and the mod ships binaries for {Targets}. Expect crashes or missing features. Install a build for {Game}, or disable the mod.",
+	}
 )
 
 func createMissing(mod, dependency, required string) diagnosis.MessageData {
@@ -112,6 +125,64 @@ func createDuplicate(id, first, second string) diagnosis.MessageData {
 	}
 }
 
+func createGameTarget(mod, targets, game string) diagnosis.MessageData {
+	return diagnosis.MessageData{
+		"Mod": diagnosis.Text(mod), "Targets": diagnosis.Text(targets),
+		"Game": diagnosis.Text(game),
+	}
+}
+
+// gameTargetPattern catches the game version in a binary name: the name ends
+// with ".<version>.dll" or ".v<version>.dll" (ArenaOverhaul.1.4.5.dll,
+// ArenaOverhaulRedux.v1.5.7.dll, Bannerlord.ButterLib.Implementation.1.5.1.dll).
+// One number group (MCMv5.dll, 0Harmony.dll) is not a version.
+var gameTargetPattern = regexp.MustCompile(`(?i)\.v?(\d+\.\d+(?:\.\d+){0,2})\.dll$`)
+
+// buildTargets returns the game versions the module's binary names target,
+// sorted and without duplicates. Empty means the names carry no version.
+func buildTargets(names []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, n := range names {
+		m := gameTargetPattern.FindStringSubmatch(n)
+		if m == nil || seen[m[1]] {
+			continue
+		}
+		seen[m[1]] = true
+		out = append(out, m[1])
+	}
+	sort.Strings(out)
+	return out
+}
+
+// coversGame reports whether any target serves the installed game version. A
+// per-version loader (ButterLib, MCM) ships one DLL per game version and the
+// closest one serves its whole minor line: the 1.5.1 implementation serves
+// game 1.5.7. So the match is on major and minor, not on the exact version.
+// ok is false when the game version or the targets are unknown, and the check
+// must then be skipped.
+func coversGame(targets []string, gameVersion string) (covered bool, ok bool) {
+	gp, _, gOK := parseVersion(gameVersion)
+	if !gOK || len(gp) < 2 || len(targets) == 0 {
+		return false, false
+	}
+	for _, t := range targets {
+		tp, _, tOK := parseVersion(t)
+		if tOK && len(tp) >= 2 && tp[0] == gp[0] && tp[1] == gp[1] {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// modLabel names a module in a message: its display name, else its id.
+func modLabel(m *Module) string {
+	if m.Name != "" {
+		return m.Name
+	}
+	return m.ID
+}
+
 // edge is one (first before second) load-order constraint.
 type edge struct{ first, second string }
 
@@ -145,7 +216,11 @@ func constraintEdges(m *Module) []edge {
 // Version checks cover DependedModules minimums only. The metadata version
 // ranges are not compared: base modules report marketing versions (Native
 // "v1.5.7") that do not follow the vv1.4.5.* scheme.
-func Diagnose(candidates []Candidate, order []string) ([]diagnosis.Diagnostic, error) {
+//
+// gameVersion is the installed game version ("1.5.7", from Version.xml). It
+// feeds the game-target check: a mod whose binaries target another game
+// version is flagged. Empty skips that check.
+func Diagnose(candidates []Candidate, order []string, gameVersion string) ([]diagnosis.Diagnostic, error) {
 	present := map[string]Candidate{}
 	byID := map[string][]Candidate{}
 	for _, c := range candidates {
@@ -239,6 +314,23 @@ func Diagnose(candidates []Candidate, order []string) ([]diagnosis.Diagnostic, e
 			}
 			seenPair[key] = true
 			if err := emit(templateIncompatible, createIncompatible(id, other)); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	// Game targets: a mod built for another game version. The binary names
+	// carry the target (ArenaOverhaul.1.4.5.dll). Base modules name no
+	// version and stay quiet.
+	if gameVersion != "" {
+		for _, id := range ids {
+			c := present[id]
+			targets := buildTargets(c.Binaries)
+			if covered, known := coversGame(targets, gameVersion); !known || covered {
+				continue
+			}
+			if err := emit(templateGameTarget, createGameTarget(
+				modLabel(c.Module), strings.Join(targets, ", "), gameVersion)); err != nil {
 				return nil, err
 			}
 		}

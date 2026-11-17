@@ -32,7 +32,7 @@ func TestDiagnoseMissingDependency(t *testing.T) {
 				<DependedModule Id="MissingLib" DependentVersion="v1.2.0"/>
 				<DependedModule Id="OptionalLib" Optional="true"/>
 			</DependedModules></Module>`),
-	}, nil)
+	}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestDiagnoseDependencyTooOld(t *testing.T) {
 		cand(t, OriginLoadout, `<Module><Id value="GameMod"/><Name value="Game Mod"/>
 			<DependedModules><DependedModule Id="Lib" DependentVersion="v2.0.0"/></DependedModules></Module>`),
 		cand(t, OriginLoadout, `<Module><Id value="Lib"/><Name value="Lib"/><Version value="v1.9.0"/></Module>`),
-	}, nil)
+	}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestDiagnoseWorkshopSatisfiesDependency(t *testing.T) {
 		cand(t, OriginLoadout, `<Module><Id value="GameMod"/>
 			<DependedModules><DependedModule Id="Bannerlord.Harmony"/></DependedModules></Module>`),
 		cand(t, OriginWorkshop, `<Module><Id value="Bannerlord.Harmony"/></Module>`),
-	}, nil)
+	}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestDiagnoseDuplicateID(t *testing.T) {
 	ds, err := Diagnose([]Candidate{
 		cand(t, OriginLoadout, `<Module><Id value="Bannerlord.Harmony"/></Module>`),
 		cand(t, OriginWorkshop, `<Module><Id value="Bannerlord.Harmony"/></Module>`),
-	}, nil)
+	}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestDiagnoseIncompatible(t *testing.T) {
 		cand(t, OriginLoadout, `<Module><Id value="Alpha"/>
 			<IncompatibleModules><Module Id="Beta"/></IncompatibleModules></Module>`),
 		cand(t, OriginLoadout, `<Module><Id value="Beta"/></Module>`),
-	}, nil)
+	}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestDiagnoseCycle(t *testing.T) {
 			<DependedModules><DependedModule Id="A"/></DependedModules></Module>`),
 		cand(t, OriginLoadout, `<Module><Id value="X"/>
 			<DependedModules><DependedModule Id="A"/></DependedModules></Module>`),
-	}, nil)
+	}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestDiagnoseOrderViolation(t *testing.T) {
 			<DependedModules><DependedModule Id="Lib"/></DependedModules></Module>`),
 		cand(t, OriginLoadout, `<Module><Id value="Lib"/></Module>`),
 	}
-	ds, err := Diagnose(cands, []string{"GameMod", "Lib"})
+	ds, err := Diagnose(cands, []string{"GameMod", "Lib"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestDiagnoseOrderViolation(t *testing.T) {
 		t.Fatalf("detail = %q", ds[0].Detail)
 	}
 	// The sorted order is clean.
-	ds, err = Diagnose(cands, []string{"Lib", "GameMod"})
+	ds, err = Diagnose(cands, []string{"Lib", "GameMod"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestDiagnoseHealthySet(t *testing.T) {
 				<DependedModule Id="Bannerlord.ButterLib" DependentVersion="v2.9.18"/>
 				<DependedModule Id="Native" DependentVersion="vv1.4.5"/>
 			</DependedModules></Module>`),
-	}, []string{"Bannerlord.Harmony", "Bannerlord.ButterLib", "Native", "ArenaOverhaul"})
+	}, []string{"Bannerlord.Harmony", "Bannerlord.ButterLib", "Native", "ArenaOverhaul"}, "1.5.7")
 	if err != nil {
 		t.Fatal(err)
 	}

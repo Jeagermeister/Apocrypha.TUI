@@ -27,8 +27,9 @@ const sortOrderVarietyBannerlord = "bannerlord-modules"
 
 // bannerlordModule is one enabled module of a loadout.
 type bannerlordModule struct {
-	Dir    string // the Modules/<dir> directory name
-	Module *bannerlord.Module
+	Dir      string // the Modules/<dir> directory name
+	Module   *bannerlord.Module
+	Binaries []string // base names of the module's DLL files
 }
 
 // bannerlordModules parses the enabled module manifests of a loadout from
@@ -40,6 +41,16 @@ func (s *Services) bannerlordModules(ctx context.Context, loadoutID int64) ([]ba
 		return nil, err
 	}
 	winners := map[string]executor.DesiredFile{}
+	bins := map[string][]string{}
+	for _, d := range desired {
+		if d.Deleted {
+			continue
+		}
+		if dir, ok := moduleDirOf(d.Path); ok &&
+			strings.HasSuffix(strings.ToLower(path.Base(d.Path)), ".dll") {
+			bins[dir] = append(bins[dir], path.Base(d.Path))
+		}
+	}
 	for _, d := range desired {
 		dir, ok := manifestModuleDir(d.Path)
 		if !ok || d.Deleted || d.Hash == "" {
@@ -67,23 +78,36 @@ func (s *Services) bannerlordModules(ctx context.Context, loadoutID int64) ([]ba
 		if err != nil {
 			return nil, fmt.Errorf("app: %s: %w", d.Path, err)
 		}
-		out = append(out, bannerlordModule{Dir: dir, Module: mod})
+		names := append([]string(nil), bins[dir]...)
+		sort.Strings(names)
+		out = append(out, bannerlordModule{Dir: dir, Module: mod, Binaries: names})
 	}
 	return out, nil
 }
 
-// manifestModuleDir splits "Modules/<dir>/SubModule.xml" into its module
-// directory name. Paths outside that shape are not manifests.
-func manifestModuleDir(p string) (string, bool) {
+// moduleDirOf splits "Modules/<dir>/<rest>" into its module directory name.
+// Paths outside that shape belong to no module.
+func moduleDirOf(p string) (string, bool) {
 	parts := strings.Split(path.Clean(p), "/")
-	if len(parts) != 3 || parts[0] != "Modules" ||
-		!strings.EqualFold(parts[2], "SubModule.xml") {
+	if len(parts) < 3 || parts[0] != "Modules" {
 		return "", false
 	}
 	if parts[1] == "" || parts[1] == "." || parts[1] == ".." {
 		return "", false
 	}
 	return parts[1], true
+}
+
+// manifestModuleDir splits "Modules/<dir>/SubModule.xml" into its module
+// directory name. Only a manifest at the module root counts.
+func manifestModuleDir(p string) (string, bool) {
+	clean := path.Clean(p)
+	dir, ok := moduleDirOf(clean)
+	if !ok || strings.Count(clean, "/") != 2 ||
+		!strings.EqualFold(path.Base(clean), "SubModule.xml") {
+		return "", false
+	}
+	return dir, true
 }
 
 // readBlob reads one CAS blob whole.
@@ -178,7 +202,11 @@ func (s *Services) bannerlordCandidates(ctx context.Context, inst game.Installat
 			if err != nil {
 				continue // a broken third-party manifest is not our content
 			}
-			out = append(out, bannerlord.Candidate{Module: mod, Origin: origin})
+			out = append(out, bannerlord.Candidate{
+				Module:   mod,
+				Origin:   origin,
+				Binaries: dirBinaries(filepath.Join(root, e.Name())),
+			})
 		}
 	}
 	scanDir(filepath.Join(inst.Path, "Modules"), bannerlord.OriginGameDir)
@@ -190,6 +218,34 @@ func (s *Services) bannerlordCandidates(ctx context.Context, inst game.Installat
 		return nil, nil, err
 	}
 	return out, order, nil
+}
+
+// dirBinaries lists the base names of the DLL files under a module directory.
+// A missing directory yields nothing.
+func dirBinaries(root string) []string {
+	var out []string
+	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil // keep walking; a broken subtree lists what it can
+		}
+		if strings.HasSuffix(strings.ToLower(d.Name()), ".dll") {
+			out = append(out, d.Name())
+		}
+		return nil
+	})
+	sort.Strings(out)
+	return out
+}
+
+// bannerlordGameVersion reads the installed game version from the game's own
+// bin/Win64_Shipping_Client/Version.xml. "" when the file is absent.
+func bannerlordGameVersion(gamePath string) string {
+	data, err := os.ReadFile(filepath.Join(gamePath,
+		"bin", "Win64_Shipping_Client", "Version.xml"))
+	if err != nil {
+		return ""
+	}
+	return bannerlord.ParseGameVersion(data)
 }
 
 // bannerlordWorkshopDir derives the Steam Workshop content directory from

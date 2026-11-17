@@ -6,8 +6,10 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/diagnosis"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
 )
@@ -261,5 +263,52 @@ func TestBannerlordDiagnosticsSeeFolderAndWorkshop(t *testing.T) {
 	}
 	if order {
 		t.Fatalf("the auto-sort order must satisfy the rules: %v", ids)
+	}
+}
+
+// TestBannerlordGameTargetDiagnostic — a mod whose DLL names target another
+// game version is flagged (the 2026-11 team tournament crash: a 1.4.5 build
+// on game 1.5.7). The game version comes from the game's Version.xml.
+func TestBannerlordGameTargetDiagnostic(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _ := launchFixtureGame(t, 261550)
+	root := t.TempDir()
+	gameDir := filepath.Join(root, "steamapps", "common", "Mount & Blade II Bannerlord")
+	writeGameFile(t, gameDir, "bin/Win64_Shipping_Client/Version.xml",
+		"<Version><Singleplayer Value=\"v1.5.7\"/></Version>")
+	writeGameFile(t, gameDir, "Modules/OldMod/SubModule.xml",
+		`<Module><Id value="OldMod"/><Name value="Old Mod"/></Module>`)
+	writeGameFile(t, gameDir, "Modules/OldMod/bin/OldMod.1.4.5.dll", "dll")
+	writeGameFile(t, gameDir, "Modules/NewMod/SubModule.xml",
+		`<Module><Id value="NewMod"/><Name value="New Mod"/></Module>`)
+	writeGameFile(t, gameDir, "Modules/NewMod/bin/NewMod.v1.5.7.dll", "dll")
+
+	g := game.BySteamAppID(261550)
+	instID, err := svc.Games.Manage(ctx, game.Installation{
+		Game: g, Store: game.StoreSteam, StoreID: "261550", Name: g.DisplayName,
+		Path: gameDir, TargetOS: game.OSLinux,
+	}, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := svc.Loadouts.Create(ctx, instID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := svc.Diagnose(ctx, instID, l.ID)
+	var target *diagnosis.Diagnostic
+	for i := range rep.Entries {
+		if rep.Entries[i].ID == "Apocrypha.Games.MountAndBlade2Bannerlord: 7" {
+			target = &rep.Entries[i]
+		}
+	}
+	if target == nil {
+		t.Fatalf("the game-target check did not fire: %+v", rep.Entries)
+	}
+	if !strings.Contains(target.Title, "Old Mod") || !strings.Contains(target.Detail, "1.4.5") {
+		t.Fatalf("entry must name the mod and its target: %q / %q", target.Title, target.Detail)
+	}
+	if strings.Contains(target.Title, "New Mod") {
+		t.Fatalf("the 1.5.7 build must stay quiet: %q", target.Title)
 	}
 }

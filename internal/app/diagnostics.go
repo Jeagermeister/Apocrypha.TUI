@@ -112,7 +112,7 @@ func (s *Services) diagnoseBannerlord(ctx context.Context, inst game.Installatio
 		return []diagnosis.Diagnostic{gameDiagErr(src, "Module manifests unreadable",
 			"The module manifests could not be read:\n  "+err.Error())}
 	}
-	ds, err := bannerlord.Diagnose(cands, order)
+	ds, err := bannerlord.Diagnose(cands, order, bannerlordGameVersion(inst.Path))
 	if err != nil {
 		return []diagnosis.Diagnostic{gameDiagErr(src, "Module check failed", err.Error())}
 	}
