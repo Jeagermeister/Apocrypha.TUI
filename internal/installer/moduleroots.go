@@ -4,19 +4,15 @@
 package installer
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
-	"encoding/xml"
-	"errors"
 	"fmt"
 	"path"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/library"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/loadout"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/bannerlord"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/store/journal"
 )
 
@@ -130,11 +126,14 @@ func (m *ModuleRoots) rootModuleName(ctx context.Context, root *library.TreeNode
 	if readErr != nil {
 		return "", "", fmt.Errorf("installer: read %s: %w", m.Config.Manifest, readErr)
 	}
-	id, parseErr := parseModuleID(data)
+	mod, parseErr := bannerlord.Parse(data)
 	if parseErr != nil {
 		return "", fmt.Sprintf("%s at the archive root: %v", m.Config.Manifest, parseErr), nil
 	}
-	return id, "", nil
+	if mod.ID == "." || mod.ID == ".." || strings.ContainsAny(mod.ID, `/\`) {
+		return "", fmt.Sprintf("<Id> %q is not a usable module directory name", mod.ID), nil
+	}
+	return mod.ID, "", nil
 }
 
 // findModuleRoots returns the folders that hold Manifest at their root. The
@@ -177,54 +176,4 @@ func manifestNode(n *library.TreeNode, manifest string) *library.TreeNode {
 // hasManifest reports whether n's direct children include the module marker.
 func hasManifest(n *library.TreeNode, manifest string) bool {
 	return manifestNode(n, manifest) != nil
-}
-
-// parseModuleID extracts the module <Id value="…"/> from a SubModule.xml
-// document and checks it names one folder. The decode mirrors the
-// fomod/parse.go decodeXML pattern (kept local like humanBytes): hand-written
-// manifests are UTF-8, Windows editors emit UTF-16 with a BOM.
-func parseModuleID(data []byte) (string, error) {
-	data, err := decodeManifestXML(data)
-	if err != nil {
-		return "", err
-	}
-	var doc struct {
-		ID struct {
-			Value string `xml:"value,attr"`
-		} `xml:"Id"`
-	}
-	if err := xml.Unmarshal(data, &doc); err != nil {
-		return "", fmt.Errorf("parse error: %w", err)
-	}
-	id := strings.TrimSpace(doc.ID.Value)
-	switch {
-	case id == "":
-		return "", errors.New("has no <Id value=…/> — repack the mod with a named module folder")
-	case id == "." || id == ".." || strings.ContainsAny(id, `/\`):
-		return "", fmt.Errorf("<Id> %q is not a usable folder name", id)
-	}
-	return id, nil
-}
-
-// decodeManifestXML normalizes manifest text: UTF-8 with or without a BOM,
-// or UTF-16 with a BOM in either byte order.
-func decodeManifestXML(data []byte) ([]byte, error) {
-	switch {
-	case len(data) >= 2 && data[0] == 0xFF && data[1] == 0xFE:
-		return decodeUTF16Manifest(data[2:], binary.LittleEndian)
-	case len(data) >= 2 && data[0] == 0xFE && data[1] == 0xFF:
-		return decodeUTF16Manifest(data[2:], binary.BigEndian)
-	}
-	return bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF}), nil
-}
-
-func decodeUTF16Manifest(data []byte, order binary.ByteOrder) ([]byte, error) {
-	if len(data)%2 != 0 {
-		return nil, errors.New("parse error: odd-length UTF-16")
-	}
-	u := make([]uint16, len(data)/2)
-	for i := range u {
-		u[i] = order.Uint16(data[i*2:])
-	}
-	return []byte(string(utf16.Decode(u))), nil
 }

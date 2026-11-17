@@ -254,37 +254,17 @@ func TestModuleRootsRootManifestUsesModuleID(t *testing.T) {
 	}
 }
 
-// TestParseModuleID pins the manifest <Id> parse across encodings and the
-// unusable-name refusals.
-func TestParseModuleID(t *testing.T) {
-	cases := []struct {
-		name    string
-		data    []byte
-		want    string
-		wantErr string
-	}{
-		{"utf-8", []byte(`<Module><Id value="Mod"/></Module>`), "Mod", ""},
-		{"utf-8 bom", append([]byte{0xEF, 0xBB, 0xBF}, []byte(`<Module><Id value="Mod"/></Module>`)...), "Mod", ""},
-		{"utf-16le bom", utf16LE(`<Module><Id value="Mod"/></Module>`), "Mod", ""},
-		{"missing id", []byte(`<Module><Name value="X"/></Module>`), "", "no <Id"},
-		{"slash id", []byte(`<Module><Id value="a/b"/></Module>`), "", "not a usable folder name"},
-		{"not xml", []byte("garbage"), "", "parse error"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, err := parseModuleID(c.data)
-			if c.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
-					t.Fatalf("parseModuleID error = %v, want it to contain %q", err, c.wantErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("parseModuleID: %v", err)
-			}
-			if got != c.want {
-				t.Fatalf("parseModuleID = %q, want %q", got, c.want)
-			}
-		})
+// TestModuleRootsRootManifestBadID — a root manifest without a usable <Id>
+// refuses with the manifest error, instead of installing a nameless module.
+func TestModuleRootsRootManifestBadID(t *testing.T) {
+	f := newFixtureFor(t, 261550)
+	item, root := addItem(t, f, map[string][]byte{
+		"SubModule.xml": utf16LE(`<?xml version="1.0"?><Module><Name value="X"/></Module>`),
+		"bin/x.dll":     []byte("dll"),
+	})
+	_, err := Install(context.Background(), f.lo, f.load.ID, item, root,
+		ChainForGame(&f.game, ChainOptions{ReadFile: casReadFile(f)}))
+	if err == nil || !strings.Contains(err.Error(), "at the archive root") {
+		t.Fatalf("error = %v, want the root-manifest refusal", err)
 	}
 }
