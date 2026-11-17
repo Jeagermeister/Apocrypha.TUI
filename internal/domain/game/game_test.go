@@ -114,6 +114,65 @@ func TestRegistryCopySafety(t *testing.T) {
 	}
 }
 
+// TestRegistryCopyInstallTargets pins the deep copy of the InstallTarget
+// scalar and map fields, ModuleRoots and the backup lists (Registry() once
+// dropped WholeArchive and ObsoleteFileExtensions).
+func TestRegistryCopyInstallTargets(t *testing.T) {
+	r := Registry()
+	idx := -1
+	for i := range r {
+		if r[i].ID == "HelloGames.NoMansSky" {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatal("NoMansSky missing")
+	}
+	it := &r[idx].InstallTargets[0]
+	if !it.WholeArchive || it.ObsoleteFileExtensions[".pak"] == "" {
+		t.Fatalf("Registry() dropped NMS install-target fields: %+v", *it)
+	}
+	it.WholeArchive = false
+	it.ObsoleteFileExtensions[".pak"] = "mutated"
+	it.SubPathsToDiscard[0] = "mutated"
+
+	for i := range r {
+		if r[i].ID == "TaleWorlds.Bannerlord" {
+			r[i].ModuleRoots.Manifest = "mutated"
+			r[i].IgnoredBackupPaths[0] = "mutated"
+			r[i].ForceBackupFiles[0] = "mutated"
+		}
+	}
+
+	nms := BySteamAppID(275850)
+	if nms == nil {
+		t.Fatal("NoMansSky missing")
+	}
+	got := nms.InstallTargets[0]
+	if !got.WholeArchive || got.ObsoleteFileExtensions[".pak"] == "mutated" || got.SubPathsToDiscard[0] == "mutated" {
+		t.Errorf("InstallTarget fields aliased into the package registry: %+v", got)
+	}
+	if bl := BySteamAppID(261550); bl == nil || bl.ModuleRoots == nil || bl.ModuleRoots.Manifest != "SubModule.xml" ||
+		bl.IgnoredBackupPaths[0] == "mutated" || bl.ForceBackupFiles[0] == "mutated" {
+		t.Errorf("Bannerlord fields aliased into the package registry: %+v", bl)
+	}
+}
+
+// TestBannerlordModuleRoots pins the module-folder install config (spec:
+// BannerlordModInstaller.cs — SubModule.xml roots under Modules).
+func TestBannerlordModuleRoots(t *testing.T) {
+	g := BySteamAppID(261550)
+	if g == nil {
+		t.Fatal("Bannerlord missing")
+	}
+	if g.ModuleRoots == nil || g.ModuleRoots.Manifest != "SubModule.xml" || g.ModuleRoots.Destination != "Modules" {
+		t.Fatalf("Bannerlord module roots = %+v", g.ModuleRoots)
+	}
+	if len(g.InstallTargets) != 0 {
+		t.Errorf("Bannerlord must not use generic install targets: %+v", g.InstallTargets)
+	}
+}
+
 // TestSchemaRegistry — the harvested BepInEx family (5.2): namespaced IDs,
 // Nexus domains, install rules, and no duplicate Steam app ids.
 func TestSchemaRegistry(t *testing.T) {

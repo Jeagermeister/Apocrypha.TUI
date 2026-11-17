@@ -17,7 +17,10 @@
 // unrecognized installs instead of hiding them.
 package game
 
-import "strings"
+import (
+	"maps"
+	"strings"
+)
 
 // Store identifies a digital storefront (spec: GameStore — Analysis 04 §2).
 // Only Steam is in scope for v0.1; GOG/EGS are explicitly out (D10, Plan 02 §6).
@@ -110,6 +113,19 @@ type Game struct {
 	// StopPatternInstaller.cs:45-105, values from SkyrimSE.cs:77-85 /
 	// Fallout4.cs:77-93).
 	StopPattern *StopPatternConfig
+	// ModuleRoots is the module-folder install config for games whose mods
+	// are folders rooted at a manifest file (Bannerlord's SubModule.xml).
+	// When set, the module-root installer runs before the generic fallback.
+	ModuleRoots *ModuleRootConfig
+	// IgnoredBackupPaths are slash-relative paths or folder prefixes the
+	// backup never ingests (spec: BannerlordLoadoutSynchronizer.cs:45-75):
+	// base modules and runtime-generated files restore from the store or
+	// reappear on the next run. Match is case-insensitive.
+	IgnoredBackupPaths []string
+	// ForceBackupFiles are file names that stay backed up even under an
+	// IgnoredBackupPaths prefix (spec: ForceBackupList :79-82 — base-module
+	// manifests feed diagnostics).
+	ForceBackupFiles []string
 }
 
 // StopPatternConfig is the harvested StopPatternInstaller configuration
@@ -120,6 +136,17 @@ type StopPatternConfig struct {
 	TopLevelDirs   []string // Data's top-level folders (CommonTopLevelFolders)
 	StopPatterns   []string // extra regexes that mark the Data root
 	EngineFiles    []string // regexes for files that belong at the game root
+}
+
+// ModuleRootConfig drives the module-root installer: each mod is a folder
+// that holds Manifest at its root and installs under Destination/<folder>
+// (spec: BannerlordModInstaller.cs:45-65,179-204 — SubModule.xml search).
+type ModuleRootConfig struct {
+	// Manifest is the module marker file name (Bannerlord: "SubModule.xml").
+	Manifest string
+	// Destination is the game-root-relative folder that holds the modules
+	// (Bannerlord: "Modules").
+	Destination string
 }
 
 // CommonTopLevelFolders are Data's top-level folders for the stop-pattern
@@ -356,7 +383,30 @@ var registry = []Game{
 		NexusGameID: 3174, // verified: nexusmods.com/games/mountandblade2bannerlord tile
 		Module:      ModuleGeneric,
 		SteamAppIDs: []int{261550},                                                     // spec: NMA dev docs 0004-MountAndBlade2Bannerlord
-		PrimaryFile: "bin/Win64_Shipping_Client/TaleWorlds.MountAndBlade.Launcher.exe", // verify per D17 note
+		PrimaryFile: "bin/Win64_Shipping_Client/TaleWorlds.MountAndBlade.Launcher.exe", // check per D17 note
+		// Mods are module folders under Modules/, each rooted at a
+		// SubModule.xml (spec: BannerlordModInstaller.cs:179-204). Workshop
+		// mods live outside the game folder and stay Steam's to manage.
+		ModuleRoots: &ModuleRootConfig{
+			Manifest:    "SubModule.xml",
+			Destination: "Modules",
+		},
+		// Backup skips the base modules and runtime-generated files (spec:
+		// BannerlordLoadoutSynchronizer.cs:54-75,19-22); NavalDLC is the War
+		// Sails module (checked on the 2026-11-16 install). Manifests stay
+		// backed up for diagnostics (spec: ForceBackupList :79-82).
+		IgnoredBackupPaths: []string{
+			"Modules/Native", "Modules/SandBoxCore", "Modules/SandBox",
+			"Modules/StoryMode", "Modules/CustomBattle", "Modules/BirthAndDeath",
+			"Modules/Multiplayer", "Modules/NavalDLC",
+			"XmlSchemas", "Sounds", "Shaders", "music", "Icons", "GUI",
+			"DigitalCompanion", "Data", "bin/CrashUploader.Publish",
+			"bin/Win64_Shipping_Client/imgui.ini",
+			"bin/Win64_Shipping_Client/steam_appid.txt",
+			"bin/Gaming.Desktop.x64_Shipping_Client/imgui.ini",
+			"bin/Gaming.Desktop.x64_Shipping_Client/steam_appid.txt",
+		},
+		ForceBackupFiles: []string{"SubModule.xml"},
 	},
 	{
 		// D17: Unity → BepInEx family. Confirmed member of the r2mm
@@ -420,27 +470,35 @@ func Registry() []Game {
 		ids := make([]int, len(out[i].SteamAppIDs))
 		copy(ids, out[i].SteamAppIDs)
 		out[i].SteamAppIDs = ids
+		// Value-copy first so scalar fields survive, then clone each
+		// slice/map so callers cannot alias into the package registry.
 		targets := make([]InstallTarget, len(out[i].InstallTargets))
 		for j, t := range out[i].InstallTargets {
-			targets[j] = InstallTarget{
-				Destination:              t.Destination,
-				KnownSourceFolderNames:   append([]string(nil), t.KnownSourceFolderNames...),
-				Names:                    append([]string(nil), t.Names...),
-				KnownValidFileExtensions: append([]string(nil), t.KnownValidFileExtensions...),
-				SubPathsToDiscard:        append([]string(nil), t.SubPathsToDiscard...),
-				FileExtensionsToDiscard:  append([]string(nil), t.FileExtensionsToDiscard...),
+			c := t
+			c.KnownSourceFolderNames = append([]string(nil), t.KnownSourceFolderNames...)
+			c.Names = append([]string(nil), t.Names...)
+			c.KnownValidFileExtensions = append([]string(nil), t.KnownValidFileExtensions...)
+			c.SubPathsToDiscard = append([]string(nil), t.SubPathsToDiscard...)
+			c.FileExtensionsToDiscard = append([]string(nil), t.FileExtensionsToDiscard...)
+			if t.ObsoleteFileExtensions != nil {
+				c.ObsoleteFileExtensions = maps.Clone(t.ObsoleteFileExtensions)
 			}
+			targets[j] = c
 		}
 		out[i].InstallTargets = targets
+		out[i].IgnoredBackupPaths = append([]string(nil), out[i].IgnoredBackupPaths...)
+		out[i].ForceBackupFiles = append([]string(nil), out[i].ForceBackupFiles...)
 		routes := make([]PluginRoute, len(out[i].PluginRoutes))
 		for j, r := range out[i].PluginRoutes {
-			routes[j] = PluginRoute{
-				Route:      r.Route,
-				Extensions: append([]string(nil), r.Extensions...),
-				Default:    r.Default,
-			}
+			c := r
+			c.Extensions = append([]string(nil), r.Extensions...)
+			routes[j] = c
 		}
 		out[i].PluginRoutes = routes
+		if out[i].ModuleRoots != nil {
+			mr := *out[i].ModuleRoots
+			out[i].ModuleRoots = &mr
+		}
 	}
 	return out
 }
