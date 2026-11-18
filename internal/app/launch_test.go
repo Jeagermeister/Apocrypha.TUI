@@ -96,7 +96,7 @@ func TestExeWatcherSurvivesReaperBootRace(t *testing.T) {
 	}
 	w.start()
 	w.waitDone(context.Background())
-	if !w.saw {
+	if !w.sawExe() {
 		t.Fatal("watcher never saw the exe — the boot race was not tracked")
 	}
 	// The contract: waitDone must not return before the exe's run finished —
@@ -120,7 +120,7 @@ func TestExeWatcherCleanExitIsFree(t *testing.T) {
 	time.Sleep(10 * time.Millisecond) // let the ticker observe the run
 	start := time.Now()
 	w.waitDone(context.Background())
-	if !w.saw {
+	if !w.sawExe() {
 		t.Fatal("watcher never saw the exe")
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {

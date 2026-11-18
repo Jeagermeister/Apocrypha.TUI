@@ -17,6 +17,7 @@ import (
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/diagnosis"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/bannerlord"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/bethesda"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/platform/linux"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
@@ -58,6 +59,10 @@ func (s *Services) diagnoseGame(ctx context.Context, installationID, loadoutID i
 		return []diagnosis.Diagnostic{gameDiagErr(src, "Game diagnostics unavailable",
 			"The installation lookup failed:\n  "+err.Error())}
 	}
+	if g.ModuleRoots != nil {
+		// Module-folder game: the module dependency emitters.
+		return s.diagnoseBannerlord(ctx, inst, loadoutID)
+	}
 	if g.PluginsFile == "" {
 		return nil // not a Creation Engine game — no plugin diagnostics
 	}
@@ -94,6 +99,24 @@ func (s *Services) diagnoseGame(ctx context.Context, installationID, loadoutID i
 // gameDiagErr builds the "broken check" error entry.
 func gameDiagErr(src, title, detail string) diagnosis.Diagnostic {
 	return diagnosis.Diagnostic{Severity: diagnosis.Error, Source: src, Title: title, Detail: detail}
+}
+
+// diagnoseBannerlord runs the module dependency emitters over the loadout,
+// the game folder and the Steam Workshop content (spec:
+// BannerlordDiagnosticEmitter.cs). A broken check becomes an error entry,
+// never a broken report.
+func (s *Services) diagnoseBannerlord(ctx context.Context, inst game.InstallationRecord, loadoutID int64) []diagnosis.Diagnostic {
+	const src = "games"
+	cands, order, err := s.bannerlordCandidates(ctx, inst, loadoutID)
+	if err != nil {
+		return []diagnosis.Diagnostic{gameDiagErr(src, "Module manifests unreadable",
+			"The module manifests could not be read:\n  "+err.Error())}
+	}
+	ds, err := bannerlord.Diagnose(cands, order, bannerlordGameVersion(inst.Path))
+	if err != nil {
+		return []diagnosis.Diagnostic{gameDiagErr(src, "Module check failed", err.Error())}
+	}
+	return ds
 }
 
 // gamePluginFacts gathers the loadout's Data/-level plugins (every item, with

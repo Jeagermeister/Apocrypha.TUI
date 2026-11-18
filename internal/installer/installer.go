@@ -441,19 +441,23 @@ func containsFold(list []string, want string) bool {
 
 // ChainOptions configures optional installers. Fomod is nil unless the caller
 // has a CAS-backed config reader and wants FOMOD support in the chain.
+// ReadFile reads one library file's content from CAS (the same contract as
+// Fomod.ReadFile) and feeds the module-root installer's manifest parse.
 type ChainOptions struct {
-	Fomod   *Fomod
-	BepInEx *BepInExLoader
+	Fomod    *Fomod
+	BepInEx  *BepInExLoader
+	ReadFile func(context.Context, library.File) ([]byte, error)
 }
 
 // ChainForGame builds the installer chain from the registry targets. FOMOD is
 // deliberately opt-in: the TUI only enables it once the wizard has a selection
 // (or the caller explicitly requests defaults).
 func ChainForGame(g *game.Game, opts ...ChainOptions) []Installer {
-	if g == nil || len(g.InstallTargets) == 0 {
+	if g == nil || (len(g.InstallTargets) == 0 && g.ModuleRoots == nil) {
 		return nil
 	}
 	var chain []Installer
+	var read func(context.Context, library.File) ([]byte, error)
 	if len(opts) > 0 {
 		if opts[0].Fomod != nil {
 			chain = append(chain, opts[0].Fomod)
@@ -461,6 +465,7 @@ func ChainForGame(g *game.Game, opts ...ChainOptions) []Installer {
 		if opts[0].BepInEx != nil {
 			chain = append(chain, opts[0].BepInEx)
 		}
+		read = opts[0].ReadFile
 	}
 	// Creation Engine games route through the harvested stop-pattern
 	// installer (4.4 — SkyrimSE.cs:73-86, Fallout4.cs:73-94) before the flat
@@ -473,5 +478,13 @@ func ChainForGame(g *game.Game, opts ...ChainOptions) []Installer {
 	if g.Module == game.ModuleBepInEx && len(g.PluginRoutes) > 0 {
 		chain = append(chain, &BepInExPlugin{Routes: g.PluginRoutes})
 	}
-	return append(chain, &Generic{Targets: g.InstallTargets})
+	// Module-folder games (Bannerlord) install through their manifest-rooted
+	// folders (spec: BannerlordModInstaller.cs) before the generic fallback.
+	if g.ModuleRoots != nil {
+		chain = append(chain, &ModuleRoots{Config: *g.ModuleRoots, ReadFile: read})
+	}
+	if len(g.InstallTargets) > 0 {
+		chain = append(chain, &Generic{Targets: g.InstallTargets})
+	}
+	return chain
 }

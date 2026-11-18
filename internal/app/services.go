@@ -484,6 +484,12 @@ func (s *Services) ExecutorFor(ctx context.Context, installationID int64) (*exec
 	if ex, ok := s.executors[inst.ID]; ok {
 		return ex, nil
 	}
+	// FullGameBackup turns the ignore lists off (the C# DoFullGameBackup
+	// analog — BannerlordLoadoutSynchronizer.cs:94).
+	isIgnored := indexer.GameIgnoredBackup(g)
+	if s.app.Config.Settings.FullGameBackup {
+		isIgnored = indexer.SkipNone()
+	}
 	deps := executor.Deps{
 		InstallationID:   inst.ID,
 		Root:             inst.Path,
@@ -493,7 +499,7 @@ func (s *Services) ExecutorFor(ctx context.Context, installationID int64) (*exec
 		SyncState:        s.SyncState,
 		Overrides:        loadout.NewOverrideStore(s.Loadouts),
 		IndexSkip:        indexer.ModuleIndexFilter(g.Module),
-		IsIgnored:        indexer.ModuleIgnoredBackup(g.Module),
+		IsIgnored:        isIgnored,
 		Loadouts:         s.DesiredProvider(),
 		MainExecutable:   g.PrimaryFile,
 		GameWrittenPaths: g.GameWrittenPaths,
@@ -723,14 +729,18 @@ func (s *Services) installLibraryItem(ctx context.Context, loadoutID, itemID int
 	unlock := s.lockInstallation(l.InstallationID)
 	defer unlock()
 
-	opts := installer.ChainOptions{}
+	opts := installer.ChainOptions{ReadFile: s.fomodReadFile}
 	if g.Module == game.ModuleBepInEx {
 		opts.BepInEx = &installer.BepInExLoader{}
 	}
 	if useFomod || hasPreset {
 		prefix := ""
-		if len(g.InstallTargets) > 0 {
+		switch {
+		case len(g.InstallTargets) > 0:
 			prefix = g.InstallTargets[0].Destination
+		case g.ModuleRoots != nil:
+			// Module-folder games: a FOMOD selection lands under Modules/.
+			prefix = g.ModuleRoots.Destination
 		}
 		opts.Fomod = &installer.Fomod{
 			Prefix:    prefix,

@@ -290,6 +290,69 @@ func TestSkipRules(t *testing.T) {
 	}
 }
 
+// TestPathListIgnoredBackup pins the explicit-list rules (spec:
+// BannerlordLoadoutSynchronizer.cs:98-125): base folders and runtime files
+// skip backup, forced file names always win.
+func TestPathListIgnoredBackup(t *testing.T) {
+	rule := PathListIgnoredBackup(
+		[]string{"Modules/Native", "bin/Win64_Shipping_Client/imgui.ini"},
+		[]string{"SubModule.xml"},
+	)
+	cases := []struct {
+		rel  string
+		want bool
+	}{
+		{"Modules/Native/SubModule.xml", false},              // forced name wins
+		{"Modules/Native/spnpccharacters/bandits.xml", true}, // base module content
+		{"Modules/NativeExtra/x.xml", false},                 // prefix boundary
+		{"bin/Win64_Shipping_Client/imgui.ini", true},        // runtime file
+		{"Modules/GarrisonDrills/bin/GarrisonDrills.dll", false},
+		{"Modules/GarrisonDrills/SubModule.xml", false},
+	}
+	for _, c := range cases {
+		if got := rule(c.rel); got != c.want {
+			t.Errorf("PathListIgnoredBackup(%q) = %v, want %v", c.rel, got, c.want)
+		}
+	}
+}
+
+// TestGameIgnoredBackupBannerlord pins the Bannerlord registry lists and the
+// module-family composition.
+func TestGameIgnoredBackupBannerlord(t *testing.T) {
+	bl := game.BySteamAppID(261550)
+	if bl == nil {
+		t.Fatal("Bannerlord missing")
+	}
+	rule := GameIgnoredBackup(bl)
+	for _, p := range []string{
+		"Modules/Native/ModuleData/spcultures.xml",
+		"Modules/NavalDLC/ModuleData/x.xml",
+		"music/main.ogg",
+		"bin/Gaming.Desktop.x64_Shipping_Client/steam_appid.txt",
+	} {
+		if !rule(p) {
+			t.Errorf("GameIgnoredBackup(%q) = false, want true", p)
+		}
+	}
+	for _, p := range []string{
+		"Modules/Native/SubModule.xml",
+		"Modules/ArenaOverhaul/SubModule.xml",
+		"Modules/ArenaOverhaul/bin/ArenaOverhaul.dll",
+	} {
+		if rule(p) {
+			t.Errorf("GameIgnoredBackup(%q) = true, want false", p)
+		}
+	}
+	// The family rule still composes (Creation Engine archives).
+	se := game.BySteamAppID(489830)
+	if se == nil {
+		t.Fatal("SkyrimSE missing")
+	}
+	if !GameIgnoredBackup(se)("Data/archive.bsa") {
+		t.Error("Bethesda family rule lost in the composition")
+	}
+}
+
 func TestGBPerSec(t *testing.T) {
 	// decimal gigabytes (1e9) — disk-throughput convention, matches D6's
 	// "multi-GB/s" phrasing

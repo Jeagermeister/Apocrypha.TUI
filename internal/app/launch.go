@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/domain/game"
+	"github.com/Jeagermeister/Apocrypha.TUI/internal/games/bannerlord"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/platform/linux"
 	"github.com/Jeagermeister/Apocrypha.TUI/internal/sync/executor"
 )
@@ -74,6 +75,14 @@ func (w *exeWatcher) observe() {
 	} else {
 		w.live = false
 	}
+}
+
+// sawExe reports whether the exe was observed in use at least once. It locks,
+// so callers outside the sample loop read a consistent value.
+func (w *exeWatcher) sawExe() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.saw
 }
 
 // start begins background sampling until waitDone is called.
@@ -248,6 +257,17 @@ func (s *Services) LaunchInstallation(ctx context.Context, installationID, loado
 	if g != nil && g.PrimaryFile != "" {
 		watcher = newExeWatcher(filepath.Join(inst.Path, filepath.FromSlash(g.PrimaryFile)), s.LaunchSettleGrace)
 		watcher.start()
+	}
+	// Bannerlord pins its enabled modules per run (spec:
+	// BannerlordRunGameTool.cs:76-89): append /singleplayer and the
+	// _MODULES_ selector to the caller's arguments.
+	if g != nil && g.ID == "TaleWorlds.Bannerlord" {
+		order, orderErr := s.bannerlordLoadOrder(ctx, loadoutID)
+		if orderErr != nil {
+			rep.Notes = append(rep.Notes, "module load order not built: "+orderErr.Error())
+		} else {
+			args = append(append([]string(nil), args...), bannerlord.LaunchArgs(order)...)
+		}
 	}
 	if err := s.Launch(ctx, appID, args); err != nil {
 		rep.LaunchWait = time.Since(start)
