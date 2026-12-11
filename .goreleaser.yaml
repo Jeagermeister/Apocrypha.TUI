@@ -123,7 +123,7 @@ changelog:
   disable: true
 
 release:
-  gitea:
+  github:
     owner: Jeagermeister
     name: Apocrypha.TUI
   draft: true
@@ -131,9 +131,5 @@ release:
 
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot"
-
-gitea_urls:
-  api: https://gitea-opi6.tail328f9a.ts.net/api/v1
-  download: https://gitea-opi6.tail328f9a.ts.net
 
 dist: dist

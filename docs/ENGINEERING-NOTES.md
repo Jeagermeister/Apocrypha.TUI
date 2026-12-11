@@ -70,7 +70,7 @@ notes. Never regenerate a golden just to make a failing test pass; explain the d
   exclusive variants (see `internal/installer/README.md`).
 - The game-exe-in-use guard scans `/proc/*/maps` because Wine/Proton PEs don't trip
   `ETXTBSY` (see `internal/sync/README.md`).
-- `update --check` reads a private Gitea release feed; it needs `APOCRYPHA_RELEASE_TOKEN`.
+- `update --check` reads the public GitHub release feed. `APOCRYPHA_RELEASE_TOKEN` is optional; it raises the rate limit.
 
 ## Forge and CI
 

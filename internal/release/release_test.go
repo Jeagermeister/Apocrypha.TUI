@@ -12,9 +12,10 @@ import (
 )
 
 func TestLatestParsesRelease(t *testing.T) {
-	var gotAuth string
+	var gotAuth, gotVersion string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
+		gotVersion = r.Header.Get("X-GitHub-Api-Version")
 		if r.URL.Path != "/repos/o/r/releases/latest" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
@@ -46,24 +47,43 @@ func TestLatestParsesRelease(t *testing.T) {
 	if gotAuth != "token secret" {
 		t.Fatalf("Authorization = %q, want token secret", gotAuth)
 	}
+	if gotVersion == "" {
+		t.Fatal("X-GitHub-Api-Version header is missing")
+	}
+}
+
+func TestDefaultAPIBaseIsPublicGitHub(t *testing.T) {
+	t.Setenv("APOCRYPHA_RELEASE_API", "")
+	t.Setenv("APOCRYPHA_RELEASE_TOKEN", "")
+	c := NewClient()
+	if c.BaseURL != "https://api.github.com/repos/Jeagermeister/Apocrypha.TUI" || c.Token != "" {
+		t.Fatalf("client = %+v, want the public GitHub feed with no token", c)
+	}
 }
 
 func TestLatestAuthAndMissing(t *testing.T) {
 	for _, tc := range []struct {
-		status int
-		want   error
+		status    int
+		want      error
+		remaining string
 	}{
-		{http.StatusForbidden, ErrAuthRequired},
-		{http.StatusUnauthorized, ErrAuthRequired},
-		{http.StatusNotFound, ErrNoReleases},
+		{http.StatusForbidden, ErrAuthRequired, ""},
+		{http.StatusForbidden, ErrAuthRequired, "12"},
+		{http.StatusForbidden, ErrRateLimited, "0"},
+		{http.StatusTooManyRequests, ErrRateLimited, ""},
+		{http.StatusUnauthorized, ErrAuthRequired, ""},
+		{http.StatusNotFound, ErrNoReleases, ""},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if tc.remaining != "" {
+				w.Header().Set("X-RateLimit-Remaining", tc.remaining)
+			}
 			w.WriteHeader(tc.status)
 		}))
 		c := &Client{BaseURL: srv.URL, HTTP: srv.Client()}
 		_, err := c.Latest(context.Background())
 		if !errors.Is(err, tc.want) {
-			t.Errorf("status %d: err = %v, want %v", tc.status, err, tc.want)
+			t.Errorf("status %d (remaining %q): err = %v, want %v", tc.status, tc.remaining, err, tc.want)
 		}
 		srv.Close()
 	}
