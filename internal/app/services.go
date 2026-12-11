@@ -92,7 +92,7 @@ type Services struct {
 // gcMinAge is the fresh-blob grace passed to CAS.GC. Backups are ingested
 // before the apply's journal transaction commits, so they are briefly
 // unreferenced; a second installation's GC must never collect them in that
-// window (P1-1, Work/05-AI-Review-2026-10-17.md). One hour is comfortably
+// window (P1-1 in Work/06-Review-Triage-2026-10-17.md). One hour is comfortably
 // longer than any apply on a real game.
 const gcMinAge = time.Hour
 

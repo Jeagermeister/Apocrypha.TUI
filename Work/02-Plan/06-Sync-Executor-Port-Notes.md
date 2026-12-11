@@ -5,7 +5,7 @@ Status 2026-10-02 night: **1.2 shipped** (`8b55e1a`), **1.3 shipped** (`56430d9`
 `internal/store/syncstate`, fingerprint golden regenerated; store tests land with the
 executor). This doc is the distilled design for `internal/sync/executor` +
 `internal/sync/scenarios_test.go` — everything below was derived from the C# reference
-this session; cites are to `/home/sirjeager/Source/Apocrypha`.
+this session; cites are to [Apocrypha](https://github.com/Jeagermeister/Apocrypha).
 
 ## C# spec map (ALoadoutSynchronizer.cs = MAIN)
 

@@ -2,7 +2,7 @@
 
 > **Status (2026-09-27, Go-rewrite revision):** largely **superseded** — the Go app replaces the verb/SyncFile/TCP-render-proxy machinery with cobra debug verbs + flock/unix-socket handoff (Plan D11). Retained as (a) the inventory of user-facing operations the Go app must cover and (b) documentation of protocol-link behavior that must be preserved 1:1.
 
-> Source: `/home/sirjeager/Source/Apocrypha`. Paths relative to repo root.
+> Source: [Apocrypha](https://github.com/Jeagermeister/Apocrypha). Paths relative to repo root.
 > Bottom line up front: **no standalone CLI exe exists** — the CLI is a verb system embedded in the main app process, reachable three ways: in-process (`as-main <verb>`), second-process → loopback-TCP proxy, and OS protocol links (`nxm://`, `ror2mm://`). ~55–65% of TUI plumbing exists; the command/business side is near-complete, the interactive-rendering side near-absent.
 
 ## 1. Verb framework (lives in `Sdk`, not `App.Cli`)

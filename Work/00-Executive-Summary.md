@@ -1,8 +1,8 @@
 # Apocrypha → Go TUI Rewrite: Executive Summary
 
 **Date:** 2026-09-27 (Revision 2 — supersedes the C#-rehost plan of the same date)
-**Reference implementation:** `/home/sirjeager/Source/Apocrypha` (.NET 9 / Avalonia, branch `linux-fork`)
-**Target:** `/home/sirjeager/Source/Apocrypha.TUI` — a **pure Go** terminal mod manager, GPL-3.0-only
+**Reference implementation:** [Apocrypha](https://github.com/Jeagermeister/Apocrypha) (.NET 9 / Avalonia, branch `linux-fork`)
+**Target:** this repository — a **pure Go** terminal mod manager, GPL-3.0-only
 **Method:** 7 parallel deep-dive analyses of the C# repo (in [`01-Analysis/`](01-Analysis/)), ecosystem verification (Sep 2026), then a full plan rewrite around the user's two decisions:
 
 > **Decision 1 (D1):** Pure Go rewrite — no C# runtime, no hybrid daemon.

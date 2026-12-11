@@ -1,7 +1,6 @@
 # Review triage — 2026-10-17
 
-Source: [`05-AI-Review-2026-10-17.md`](05-AI-Review-2026-10-17.md) (independent
-review of `main@f27ec4e`). This file tracks what was verified, fixed, deferred,
+Source: an independent review of `main` on 2026-10-17. This file tracks what was verified, fixed, deferred,
 or sent back to the owner for a decision.
 
 Branch for the first slice: `fix/1.8-concurrency-lifecycle`.

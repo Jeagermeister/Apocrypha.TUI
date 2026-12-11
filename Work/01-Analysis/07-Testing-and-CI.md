@@ -2,7 +2,7 @@
 
 > **Status (2026-09-27, Go-rewrite revision):** the C# suites are **not inherited** — this document now defines (a) the scenario catalogs to port as Go golden tests (synchronizer, FOMOD, resolver, reg-patch), (b) the CI disciplines to re-earn (schema fingerprints, "tests actually ran" guards, network-lane separation), and (c) the known gaps NOT to repeat (no perf baseline, stubbed hash service).
 
-> Source: `/home/sirjeager/Source/Apocrypha`. Paths relative to repo root.
+> Source: [Apocrypha](https://github.com/Jeagermeister/Apocrypha). Paths relative to repo root.
 
 ## 1. Tests
 

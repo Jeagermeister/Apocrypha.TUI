@@ -17,7 +17,7 @@ per parser change that touches the byte layout.
   file 662320. This is the C#'s own test mod.
 - Plugin in the archive: `Honeystrand Grove is an Actual Grove.esp`
 - Golden: `tests/Games/Apocrypha.Games.TestFramework/LibraryArchiveInstallerTests.CanReadPluginData_name=NAME_modId=Honeystrand Grove is an Actual Grove.verified.md`
-  in `/home/sirjeager/Source/Apocrypha` (the C# checkout).
+  in [Apocrypha](https://github.com/Jeagermeister/Apocrypha) (the C# checkout).
 
 The golden table pins five master references in this exact order, all of
 ModType `Master`:
