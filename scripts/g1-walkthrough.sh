@@ -60,7 +60,7 @@ BIN="${APOCRYPHA_BIN:-bin/apocrypha}"
 
 SESSION="docs/g1-session-$(date +%Y%m%d-%H%M%S)-${APPID}.md"
 mkdir -p docs
-TMP="$(mktemp -d /tmp/opencode/g1-XXXXXX 2>/dev/null || mktemp -d)"
+TMP="$(mktemp -d -t g1-XXXXXX)"
 
 # isolated XDG — but NOT XDG_RUNTIME_DIR: steam:// handoff needs the real
 # session bus/xdg-open.

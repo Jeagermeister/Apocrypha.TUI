@@ -9,12 +9,8 @@
 
 ### Tooling
 
-- Installed the **`tui-design` skill** ([pageton/tui-design-skill](https://github.com/pageton/tui-design-skill), MIT) globally for OpenCode:
-  `~/.config/opencode/skills/tui-design/` + `/tui-design` slash command. Source checkout kept at
-  `/home/sirjeager/Source/tui-design-skill` (update via `git pull` + re-copy).
-  - The second candidate link (`podo/design-agent-skills`) is only a catalogue stub redirecting to
-    `gfargo/tui-design-skill`; the pageton pack supersedes it and has native OpenCode install docs.
-- Skill guidance applied: keyboard-first with visible hints, one visible focus at all times,
+- Design reference: [pageton/tui-design-skill](https://github.com/pageton/tui-design-skill) (MIT).
+- Guidance applied: keyboard-first with visible hints, one visible focus at all times,
   monochrome base + restrained color (status only), spacing scale, minimum-size gate (80×24),
   designed empty/loading states, the two-modal-primitive rule from Plan 02 §4.
 

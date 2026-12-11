@@ -2,7 +2,7 @@
 
 > **Status (2026-09-27, Go-rewrite revision):** this is the **protocol & platform spec** for the Go rewrite — OAuth constants/flows, API shapes, rate-limit semantics, xdg registration guards, Steam depotcache recognition. GraphQL query documents and the ecosystem-schema JSON are harvested verbatim; C# code is not reused.
 
-> Source: `/home/sirjeager/Source/Apocrypha`. Paths relative to repo root.
+> Source: [Apocrypha](https://github.com/Jeagermeister/Apocrypha). Paths relative to repo root.
 > All networking is headless-capable, wired into DI by `App/Services.cs AddApp (:59-111)`.
 
 ## 1. Nexus integration

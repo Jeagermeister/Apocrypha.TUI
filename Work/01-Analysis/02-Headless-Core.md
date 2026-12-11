@@ -2,7 +2,7 @@
 
 > **Status (2026-09-27, Go-rewrite revision):** this is the **behavioral spec for the Go core** (store/sync/library/downloads/collections/jobs) — the synchronizer rules table and guards documented here are ported exhaustively (Plan D8). C# code is not reused.
 
-> Source: `/home/sirjeager/Source/Apocrypha`. Paths relative to repo root.
+> Source: [Apocrypha](https://github.com/Jeagermeister/Apocrypha). Paths relative to repo root.
 > Focus: loadouts/synchronizer, library & install pipeline, downloads, collections, GC, jobs — and their UI-independence.
 
 ## Layer map (where business logic lives)

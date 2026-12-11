@@ -2,7 +2,7 @@
 
 > **Status (2026-09-27, Go-rewrite revision):** this is the **per-game behavior spec** for the Go rewrite — FOMOD engine contract (§3.3), Bethesda/BepInEx/SMAPI specifics, Proton/winhttp handling, depotcache recognition (§6). Game scope is waved per Plan D9; C# code is not reused (fixtures are harvested).
 
-> Source: `/home/sirjeager/Source/Apocrypha`. Paths relative to repo root.
+> Source: [Apocrypha](https://github.com/Jeagermeister/Apocrypha). Paths relative to repo root.
 
 ## 1. The game module system
 

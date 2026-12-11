@@ -66,7 +66,7 @@ regression.
 ## After the run
 
 - Commit the session artifact.
-- Update `Work/05-AI-Review-2026-10-17.md` / `Work/06-Review-Triage-2026-10-17.md`
+- Update `Work/06-Review-Triage-2026-10-17.md`
   status for P1-5/P1-6.
 - If the launch step passed, the 1.7 exit criterion and the keystone's launch
   half are finally verified in the record.
