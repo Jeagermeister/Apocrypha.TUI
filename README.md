@@ -1,123 +1,126 @@
 # Apocrypha.TUI
 
-A **pure-Go, terminal-native mod manager** — a clean-break rewrite of [Apocrypha](https://github.com/Jeagermeister/Apocrypha) (Linux-first, .NET/Avalonia) built on Bubble Tea v2, carrying over its defining ideas: git-like loadouts with revisions/diff/revert, a 3-way-merge synchronizer that never blind-overwrites your game folder, content-addressed file storage, and first-class **Nexus Mods** integration with Proton-aware launching. Thunderstore and mod.io source integrations are deferred for now (D41); local archives remain importable.
+Apocrypha.TUI is a mod manager for PC games on Linux. It runs in a terminal and ships as one static binary. Each set of mods is a loadout with a full revision history, much like a git branch. The tool changes the game directory only through a 3-way merge, so it keeps the files that the game or the user changed. It is a spec-driven Go port of the C# [Apocrypha](https://github.com/Jeagermeister/Apocrypha) mod manager.
 
-**Status: Phase 2 (TUI shell) in progress — Phase 1 (headless core) complete, with the synchronizer keystone proven live on real games. G1 fully passed 2026-10-17: the launch half was re-verified on No Man's Sky with an instrumented **152 s tracked session** — see [`docs/g1-session-20261017-204150-275850.md`](docs/g1-session-20261017-204150-275850.md).** Design gate 2.0 closed 2026-10-02 (interactive mockup + 20 frozen wireframe docs under [`Work/03-Design/`](Work/03-Design/)). Shipped so far, on top of the Phase 0 foundations (`config`, `store/db` SQLite+WAL migrations with fingerprint guard, `store/journal` revisions/diff/revert, `store/cas` sha256+zstd blobs with refcount GC, `jobs`, `extract` golden-gated against the harvested corpus): **1.1** `games/detect` (Steam VDF/ACF parsing, Proton prefixes, depotcache) + `platform/linux` (steam:// launch, reaper-wait) — live-verified against 19 real installs; **1.2** `sync/indexer` (parallel sha256 walk, incremental by size+mtime — 3.77 GB/s cold on a real 4.8 GB game dir, 50 ms warm); **1.3** `sync/rules` (the full 206-row C# ActionMapping table, mechanically transcribed with a ported generator proving fidelity); **1.4+1.5** `sync/executor` + a 15-scenario golden suite (3-way merge, swap fast-path without vanilla round-trip, crash-marker recovery, reified deletes, case canonicalization, backup caps with delete-downgrade, vanished-files and exe-in-use failsafes); **1.6** the loadout domain + the `apocrypha` CLI (`game list`/`manage`, `loadout create/clone/sync/switch/reset/revert/revisions/diff`, `launch`, global `--json` contract); **1.7** launch integration (`steam://run` + reaper-tracked exit, post-run ingest) — its baseline-adoption first-sync path fixed in **1.7d** so the report carries the real cold index. Everything race-clean. **Phase 2 so far: the TUI shell (`ui/shell`, theme, virtualized table/tree), the 2.8 design enhancement (Direction B default, seven palettes, shape-C rail, truecolor/ANSI-256/ANSI-16/NO_COLOR fallbacks, frozen 80/118/140 goldens), the FOMOD engine + wizard (UTF-16 ModuleConfig, folder/file instructions, defaults/conditional flags, persisted preset choices replayed on reinstall/update, real Faster Scanning config parsed), the Home → Games → Game → Mods → Apply → Library screens, the Revisions screen (journal list/diff/revert, F4 from Mods) and the Settings screen (data-driven editor with live look switching), the palette's pending-apply diff preview, the F5 health-check diagnostics screen (storage, CAS, journal, Proton/BepInEx, Nexus and handler checks), a schema-driven registry of **210 BepInEx games** harvested from the ecosystem schema with per-game plugin install rules, the first-run welcome note, the release-feed update checker (`update --check`, skip-version) and `uninstall`, the jobs bridge (ctrl+J), single-instance flock+socket handoff, desktop/icon integration, `apocrypha version`/`update --check`, and an independent review (triage in `Work/06-Review-Triage-2026-10-17.md`). Library v1 is live: `apocrypha library add/list/show/install/delete`, streamed CAS ingest, and the generic pattern-match installer. **v0.1.0 is tagged and released** (GoReleaser tar.gz + sha256 checksums + `.deb`/`.rpm`/Arch packages, explicit `associate-nxm`/`associate-ror2mm`). Phase 3 has started: Nexus OAuth2/PKCE, the rotating SQLite session store, API-key mode, the TUI login overlay (URL/open/copy, paste callback, session-expired re-prompt, logout), the NXM parser/router with hardened xdg registration + single-instance handoff, and the Nexus REST client (both premium and free-NXM download lanes, cached metadata, rate-budget display), the resumable download engine + Downloads screen, and the NXM mod download→library flow (both tiers, source metadata, update badges), plus the premium/API-key mod-update workflow (replace-in-all-loadouts, keep-old) are in place; the **premium NMS browser handoff → download → install → apply → launch** path is live-verified (mod warning observed); P1-5's Proton exe-in-use probe is live-verified (2026-10-19); the **free-account NXM lane** still needs a live free-tier account (the owner's session is premium).** The plan of record lives under [`Work/`](Work/); the keystone gate artifact is [`docs/g1-session-20261017-123528-264710.md`](docs/g1-session-20261017-123528-264710.md).
+## What it does
 
-- **Language/runtime:** Go (≥1.27.1, `CGO_ENABLED=0`, single static binary), Linux-first
-- **Data:** clean break — own SQLite+journal store and CAS file store; no compatibility with existing Apocrypha datastores
-- **License:** GPL-3.0-only (developed as a spec-driven port of the GPL Apocrypha codebase; provenance retained)
+- **Loadouts with history.** Each change to a loadout is a revision in a journal. You can list, diff and revert revisions. A revert adds a new revision, so the history stays linear.
+- **Safe sync to the game directory.** A 3-way merge compares the loadout, the last applied state and the disk. It does not overwrite a file blindly. It refuses to change files while the game runs, also under Proton.
+- **Content-addressed store.** Each mod file is stored one time under its sha256 hash and compressed with zstd. Reference counts control the garbage collection.
+- **Mod sources.** Nexus Mods: OAuth or API key login, `nxm://` browser links, resumable downloads and mod updates. Local archives: zip, 7z, rar and tar.
+- **Installers.** A FOMOD wizard remembers your choices. BepInEx rules cover 210 games. Bethesda plugin load order and a generic installer are also included.
+- **Steam and Proton.** It finds Steam games and their Proton prefixes. It starts a game through Steam, waits for the game to exit, then records the files that the game changed.
+- **One static binary.** Pure Go with `CGO_ENABLED=0`, SQLite in WAL mode, a Bubble Tea v2 TUI and a CLI. The global `--json` flag gives JSON output for scripts.
 
-## Quick start (development)
+## Status
 
-```sh
-make build            # -> bin/apocrypha
-make install          # binary + `apocrypha-launch` + .desktop entry + hicolor icons
-make update           # git pull --ff-only + rebuild + reinstall
-make uninstall        # remove all of it
-apocrypha             # launch the interactive TUI (in a terminal)
-apocrypha status      # run from anywhere once ~/.local/bin is on PATH
-apocrypha version     # version, Go/platform, source checkout, install prefix
-apocrypha update      # same as `make update`, from the installed command
-apocrypha update --check   # up to date, or N commits behind upstream
-make ci               # every CI gate, same order and linter pin as CI
-make hooks            # once per clone: enable the repo's git hooks
-make snapshot         # GoReleaser: dist/ tar.gz + checksums + .deb/.rpm/Arch
-```
+Apocrypha.TUI is in development and is not at v1.0. The core works, and live tests on real Steam games under Proton passed. [`docs/STATUS.md`](docs/STATUS.md) has the details and the evidence.
 
-`apocrypha update` re-runs `git pull --ff-only` + `make install` from the checkout the build came from (the path is embedded at build time), so you can update an installed dev build **without uninstalling**. Packaged/archive builds check the project release feed instead and report the matching asset for this install (`.deb`/`.rpm`/Arch/tar.gz by distro and arch):
-
-```sh
-apocrypha update --check        # public GitHub feed; APOCRYPHA_RELEASE_TOKEN is optional
-apocrypha update --skip v0.2.0   # silence one tag
-apocrypha update --unskip        # restore reminders
-```
-
-In-place download/replace for packaged builds lands in **7.5**. `apocrypha uninstall [--yes] [--keep-config]` removes the app's data (datastore, CAS blobs, archives), and by default also config/logs/caches — game folders and the binary itself are never touched. It refuses to delete a directory that does not contain an Apocrypha datastore.
-
-### Themes and terminal color
-
-The look is configurable in `~/.config/apocrypha-tui/config.toml`:
-
-```toml
-palette = "mod console"   # dark|mod console|dracula|nord|tokyo night|monokai|light
-density = "standard"      # compact|standard|heavy
-border_style = "heavy"    # rounded|heavy|ascii|none
-layout_shape = "B"        # A|B|C (C adds the sidebar rail at >=110 columns)
-```
-
-`NO_COLOR=1` disables color while keeping borders, CAPS and selection. Color is
-auto-detected from `COLORTERM`/`TERM`; set `APOCRYPHA_COLOR=truecolor|ansi256|ansi16|none`
-to override a misreporting terminal. `apocrypha status` prints the resolved
-profile and look.
+- **Works today:** Steam detection, loadouts, revisions, sync and game start. Also the local library, FOMOD, BepInEx, Nexus login, downloads, mod updates, the TUI screens and release packages.
+- **Not done:** plugin sort order and conflicts, Nexus collections and the Steam depot-cache check. Also an AppImage, in-place self-update and the v1.0 performance and robustness work. The Nexus free-account download path has no live test yet. Mod updates for free accounts are not connected yet.
+- **Deferred:** Thunderstore and mod.io sources (decision D41), and SKSE/F4SE script-extender start (decision D48).
+- **Data:** it does not read the datastore of the C# Apocrypha. Add each game again.
 
 ## Install a release build
 
-Each release publishes a static binary archive for **linux/amd64** and **linux/arm64**, sha256 checksums, and native packages. The archive layout mirrors a package install; no root is needed for the default per-user prefix:
+Release builds are on the [GitHub releases page](https://github.com/Jeagermeister/Apocrypha.TUI/releases). Each release has archives for `linux/amd64` and `linux/arm64`, a `checksums.txt` file with sha256 sums, and `.deb`, `.rpm` and Arch packages.
+
+To install an archive for your user only, with no root access:
+
+1. Download `apocrypha_<version>_linux_<arch>.tar.gz` and `checksums.txt`.
+2. Run `sha256sum --ignore-missing -c checksums.txt`.
+3. Run `tar -xzf apocrypha_<version>_linux_<arch>.tar.gz`.
+4. Run `./install.sh` from the directory with the extracted files.
+   The script installs to `~/.local`. For a system-wide install, run `PREFIX=/usr sudo -E ./install.sh`.
+
+To install a package, use your package manager:
 
 ```sh
-tar -xzf apocrypha_0.1.0_linux_amd64.tar.gz
-cd apocrypha_0.1.0_linux_amd64
-./install.sh                     # ~/.local/bin, desktop entry, hicolor icons
-# PREFIX=/usr sudo -E ./install.sh   # system-wide alternative
-
-# or use the native package:
-sudo apt install ./apocrypha_0.1.0_linux_amd64.deb
-sudo dnf install ./apocrypha_0.1.0_linux_amd64.rpm
-sudo pacman -U ./apocrypha_0.1.0_linux_amd64.pkg.tar.zst
-
-apocrypha associate-nxm          # explicit: make nxm:// links open Apocrypha
-# Thunderstore ror2mm delegation is deferred with its source integration (D41)
+sudo apt install ./apocrypha*.deb
+sudo dnf install ./apocrypha*.rpm
+sudo pacman -U ./apocrypha*.pkg.tar.zst
 ```
 
-Protocol association is always **explicit** — installing the app never silently changes your default handlers. The full xdg registration guards live in `apocrypha associate-nxm`.
+The install does not change your default URL handlers. To open Nexus "Mod Manager Download" links in Apocrypha, run `apocrypha associate-nxm`.
 
-### Firefox note
+### Firefox and nxm:// links
 
-Chrome/Chromium hand `nxm://` to `xdg-open` directly. Native **Firefox** additionally gates external schemes through `network.protocol-handler.*` preferences and may show an “open with” chooser on first use. After `apocrypha associate-nxm`, run:
+Chrome and Chromium send `nxm://` links to `xdg-open`. Firefox uses its own `network.protocol-handler.*` preferences and can ask you on first use. After `apocrypha associate-nxm`, run `setup-firefox-nxm.sh` one time and restart Firefox. The script is in the release archive and in `scripts/` in the repository. It adds three preferences to `user.js` in the default profile. Flatpak and Snap builds of Firefox can need the same preferences in their own profile.
+
+## Build from source
+
+You need Go 1.27.1 or later (see `go.mod`), `git` and `make`.
 
 ```sh
-scripts/setup-firefox-nxm.sh   # from the checkout; idempotent
+make build        # build bin/apocrypha; the version comes from git describe
+make install      # install the binary, apocrypha-launch, desktop entry and icons to ~/.local
+make uninstall    # remove the files that make install added
+make test         # go test -count=1 ./...
+make race         # the tests with the race detector
+make lint         # golangci-lint (install v2.15.0 first)
+make ci           # all CI checks in CI order: build, vet, gofmt, tests, race, lint
+make hooks        # one time for each clone: link the git hooks from .githooks/
+make snapshot     # GoReleaser snapshot build in dist/ (needs goreleaser v2.18.3)
 ```
 
-and restart Firefox. The script adds a marked block to the default profile’s `user.js`:
+To install to a different place, set `PREFIX`, for example `make install PREFIX=/opt/apocrypha`.
 
-```js
-user_pref("network.protocol-handler.external.nxm", true);
-user_pref("network.protocol-handler.expose.nxm", true);
-user_pref("network.protocol-handler.warn-external.nxm", false);
+```sh
+apocrypha                # open the TUI (needs a terminal)
+apocrypha --help         # list the CLI commands
+apocrypha status         # show the paths, the look, the datastore and the managed games
+apocrypha diagnostics    # run the health checks
+apocrypha version        # show the version, Go version, platform and source checkout
 ```
 
-Flatpak/Snap Firefox builds may need the same prefs inside their sandboxed profile and host portal access.
+In the TUI, press F1 for help, ctrl+P for the command palette and q to quit. The desktop entry runs `apocrypha-launch`. This script opens a terminal with the window class `Apocrypha`, so GNOME, KDE and XFCE show the Apocrypha icon.
 
-`make install` also registers a freedesktop desktop entry (`apocrypha.desktop`) and the **hicolor icon set (16–512 px + `@2` HiDPI)**, so Apocrypha appears in the **GNOME / KDE / XFCE** launcher and dock with its own icon. The entry runs `apocrypha-launch`, which opens a terminal with the window class/app-id `Apocrypha` (matching the entry's `StartupWMClass`), so the dock groups the window under Apocrypha instead of the terminal emulator. The bare entry starts the interactive TUI.
+## Update and uninstall
 
-The end goal remains a real **installable app** — packaged artifacts (AppImage / `.deb`) with the same desktop entry and protocol-handler registration, installable in one command — tracked in plan tasks **2.7** and **7.3**. The point is that you never fish around in the repo or run `go run ./...` to start it.
+`apocrypha update` works in two ways:
 
-## Work package
+- **Build from a checkout.** `make` writes the checkout path into the binary. `apocrypha update` runs `git pull --ff-only` and `make install` in that checkout. With `--check`, it only shows how many commits the checkout is behind.
+- **Release build.** `apocrypha update` reads the latest release from the public GitHub release feed. It shows the asset for your CPU and your install type: archive, `.deb`, `.rpm` or Arch. It does not install the asset yet (plan task 7.5).
+
+```sh
+apocrypha update --check          # check only
+apocrypha update --skip v0.2.0    # stop the reminder for this release tag
+apocrypha update --unskip         # start the reminders again
+```
+
+`APOCRYPHA_RELEASE_TOKEN` is optional. It raises the API rate limit and gives access to a private feed. For the feed of a fork, set `APOCRYPHA_RELEASE_API` to the API URL of that repository.
+
+`make uninstall` removes the program files. `apocrypha uninstall --yes` removes the data directory (datastore, CAS blobs and archives), the configuration, the logs and the caches. With `--keep-config`, it removes only the data directory. It does not touch game directories. It refuses a data directory that has no Apocrypha datastore and no CAS store.
+
+## Configuration
+
+The look is set in `~/.config/apocrypha-tui/config.toml`, or in `$XDG_CONFIG_HOME/apocrypha-tui/` if that variable is set. The Settings screen in the TUI changes the same values and applies them at once. These values are the defaults:
+
+```toml
+palette = "mod console"   # dark | mod console | dracula | nord | tokyo night | monokai | light
+density = "standard"      # compact | standard | heavy
+border_style = "heavy"    # rounded | heavy | ascii | none
+layout_shape = "B"        # A | B | C (A and C add a sidebar at 110 columns or more)
+```
+
+The color depth comes from `COLORTERM` and `TERM`. If your terminal reports the wrong depth, set `APOCRYPHA_COLOR` to `truecolor`, `ansi256`, `ansi16` or `none`. `NO_COLOR=1` turns off all color. `apocrypha status` shows the active look and color profile.
+
+## Documentation
 
 | Document | Contents |
 |---|---|
-| [`Work/00-Executive-Summary.md`](Work/00-Executive-Summary.md) | The whole story in one page: decisions, verified Go ecosystem, architecture, phases, top risks |
-| **Analysis — functional specification** (deep-dives of the C# reference implementation, file-path-cited) | |
-| [`Work/01-Analysis/01-Architecture-and-Composition.md`](Work/01-Analysis/01-Architecture-and-Composition.md) | Reference architecture: solution layers, startup flow, DI, event-sourced data model |
-| [`Work/01-Analysis/02-Headless-Core.md`](Work/01-Analysis/02-Headless-Core.md) | Loadouts/synchronizer rules, library & install pipeline, downloads, collections, GC, jobs — the behavioral spec for the Go core |
-| [`Work/01-Analysis/03-GUI-Feature-Inventory.md`](Work/01-Analysis/03-GUI-Feature-Inventory.md) | Feature parity checklist: 19 pages, 20 interactive flows, settings inventory, drop/defer/keep lists |
-| [`Work/01-Analysis/04-Game-Modules-and-Installers.md`](Work/01-Analysis/04-Game-Modules-and-Installers.md) | Game module system, FOMOD contract & engine internals, Bethesda/BepInEx/SMAPI specifics, detection/launch/Proton |
-| [`Work/01-Analysis/05-Networking-and-Platform.md`](Work/01-Analysis/05-Networking-and-Platform.md) | Nexus OAuth/API protocol constants, Thunderstore resolver semantics, mod.io quirks, Steam/GOG, Linux platform behaviors (xdg, depotcache recognition) |
-| [`Work/01-Analysis/06-CLI-and-IPC.md`](Work/01-Analysis/06-CLI-and-IPC.md) | Reference CLI verb inventory & single-instance design (superseded in Go by flock+unix-socket; verbs live on as behavior spec) |
-| [`Work/01-Analysis/07-Testing-and-CI.md`](Work/01-Analysis/07-Testing-and-CI.md) | The reference test culture to re-earn: scenario snapshots, schema guards, CI disciplines, known gaps |
-| **Plan — the action plan** | |
-| [`Work/02-Plan/01-Strategy-and-Decisions.md`](Work/02-Plan/01-Strategy-and-Decisions.md) | Decision records D1–D13 (pure Go, GPL, Bubble Tea v2, SQLite+journal, CAS, archives, sync port strategy, game waves, sources, process model, packaging) + asset harvest list |
-| [`Work/02-Plan/02-Target-Architecture.md`](Work/02-Plan/02-Target-Architecture.md) | Go repo layout, data model sketch, synchronizer design, screen map, protocol/single-instance design |
-| [`Work/02-Plan/03-Roadmap-and-Phases.md`](Work/02-Plan/03-Roadmap-and-Phases.md) | Phases 0–7 with gates G0–G6 and milestones (v0.1 MVP → v1.0) |
-| [`Work/02-Plan/04-Risks.md`](Work/02-Plan/04-Risks.md) | Risk register R1–R14 with mitigations |
-| [`Work/02-Plan/05-Backlog.md`](Work/02-Plan/05-Backlog.md) | Task-level working backlog with spec citations (living document) |
+| [`docs/STATUS.md`](docs/STATUS.md) | Status by phase, live test evidence, open and deferred work, plan documents |
+| [`docs/ENGINEERING-NOTES.md`](docs/ENGINEERING-NOTES.md) | Code map, commands, rules and traps that affect many parts |
+| [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | How a change moves from idea to merge: branch, checks, pull request, CI |
+| [`internal/sync/README.md`](internal/sync/README.md) | Synchronizer pipeline, scenario suite and the exe-in-use guard |
+| [`internal/store/README.md`](internal/store/README.md) | Migrations, journal and CAS |
+| [`internal/installer/README.md`](internal/installer/README.md) | Installer chain, FOMOD and the BepInEx rules |
+| [`internal/ui/README.md`](internal/ui/README.md) | TUI structure and design system |
+| [`Work/00-Executive-Summary.md`](Work/00-Executive-Summary.md) | The plan in one page |
+| [`Work/02-Plan/01-Strategy-and-Decisions.md`](Work/02-Plan/01-Strategy-and-Decisions.md) | Decision records D1 to D49 |
+| [`Work/02-Plan/05-Backlog.md`](Work/02-Plan/05-Backlog.md) | Task backlog; the phase sections are the source of truth for progress |
+| [`Work/03-Design/wireframes/`](Work/03-Design/wireframes/) | Screen specifications |
 
-## Approach in one line
+## Lineage and license
 
-**Port the behavior, not the code** — every Go subsystem is built spec-first against the file-path-cited analysis of the C# reference, with test fixtures and protocol documents harvested directly from it, and the dangerous parts (synchronizer, FOMOD) covered by scenario suites ported *before* their implementations.
-
-## Lineage & license
-
-GPL-3.0-only. Spec-driven port of [Apocrypha](https://github.com/Jeagermeister/Apocrypha), itself a hard fork of the archived [Nexus Mods App](https://github.com/Nexus-Mods/NexusMods.App). Not affiliated with or endorsed by Nexus Mods / Black Tree Gaming Ltd.
+GPL-3.0-only. Apocrypha.TUI is a spec-driven port of [Apocrypha](https://github.com/Jeagermeister/Apocrypha), a hard fork of the archived [Nexus Mods App](https://github.com/Nexus-Mods/NexusMods.App). The repository has no C# source code. [`NOTICE.md`](NOTICE.md) and [`LICENSES/HARVESTED.md`](LICENSES/HARVESTED.md) list the provenance of the harvested test data and assets. This project is not affiliated with or endorsed by Nexus Mods or Black Tree Gaming Ltd.

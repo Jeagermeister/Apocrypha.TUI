@@ -79,12 +79,11 @@ nfpms:
     package_name: apocrypha
     vendor: Apocrypha.TUI contributors
     homepage: https://github.com/Jeagermeister/Apocrypha.TUI
-    maintainer: Jeagermeister <Jeagermeister@users.noreply.github.com>
+    maintainer: Jeagermeister <46685568+Jeagermeister@users.noreply.github.com>
     description: |-
       Terminal-native mod manager for Linux: git-like loadouts with revisions,
       diff and revert, a 3-way-merge synchronizer, content-addressed storage,
-      and Nexus Mods / Thunderstore / mod.io integration with Proton-aware
-      launching.
+      Nexus Mods and local archives, and Proton-aware launching.
     license: GPL-3.0-only
     mtime: "{{ .CommitDate }}"
     section: games
