@@ -6,9 +6,10 @@
 // checker). It deliberately does not install anything: downloading and
 // replacing the binary lands with the 7.5 self-updater.
 //
-// The release host is the project Gitea instance; its API is private, so a
-// token is required (APOCRYPHA_RELEASE_TOKEN). Both the API base and the token
-// are env-overridable for forks/tests.
+// The release host is the project GitHub repository. Its release feed is
+// public. A token (APOCRYPHA_RELEASE_TOKEN) is optional: it raises the API rate
+// limit and opens a private feed. Both the API base and the token are
+// env-overridable for forks/tests, and a Gitea repo API base also works.
 package release
 
 import (
@@ -25,11 +26,14 @@ import (
 	"time"
 )
 
-// DefaultAPIBase is the Gitea "repo API" base (releases live under it).
-const DefaultAPIBase = "https://gitea-opi6.tail328f9a.ts.net/api/v1/repos/Jeagermeister/Apocrypha.TUI"
+// DefaultAPIBase is the GitHub "repo API" base (releases live under it).
+const DefaultAPIBase = "https://api.github.com/repos/Jeagermeister/Apocrypha.TUI"
 
-// ErrAuthRequired reports a private release feed without a token.
-var ErrAuthRequired = errors.New("release feed requires a token — set APOCRYPHA_RELEASE_TOKEN")
+// ErrAuthRequired reports a release feed that refused the request.
+var ErrAuthRequired = errors.New("release feed refused the request — if the feed is private, set APOCRYPHA_RELEASE_TOKEN")
+
+// ErrRateLimited reports that the API rate limit is used up for now.
+var ErrRateLimited = errors.New("release feed rate limit reached — try again later, or set APOCRYPHA_RELEASE_TOKEN for a higher limit")
 
 // ErrNoReleases reports a repository with no published release.
 var ErrNoReleases = errors.New("no published releases")
@@ -71,8 +75,9 @@ func NewClient() *Client {
 	}
 }
 
-// Latest fetches the newest release. 401/403 map to ErrAuthRequired, 404 to
-// ErrNoReleases so callers can print actionable guidance.
+// Latest fetches the newest release. A 429, or a 403 with no requests left,
+// maps to ErrRateLimited. Other 401/403 map to ErrAuthRequired, and 404 to
+// ErrNoReleases, so callers can print actionable guidance.
 func (c *Client) Latest(ctx context.Context) (*Release, error) {
 	client := c.HTTP
 	if client == nil {
@@ -82,7 +87,8 @@ func (c *Client) Latest(ctx context.Context) (*Release, error) {
 	if err != nil {
 		return nil, fmt.Errorf("release: build request: %w", err)
 	}
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	if c.Token != "" {
 		req.Header.Set("Authorization", "token "+c.Token)
 	}
@@ -93,7 +99,15 @@ func (c *Client) Latest(ctx context.Context) (*Release, error) {
 	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusOK:
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusTooManyRequests:
+		return nil, ErrRateLimited
+	case http.StatusForbidden:
+		// GitHub reports a used-up rate limit as 403 with x-ratelimit-remaining: 0.
+		if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+			return nil, ErrRateLimited
+		}
+		return nil, ErrAuthRequired
+	case http.StatusUnauthorized:
 		return nil, ErrAuthRequired
 	case http.StatusNotFound:
 		return nil, ErrNoReleases

@@ -28,7 +28,7 @@ make snapshot         # GoReleaser: dist/ tar.gz + checksums + .deb/.rpm/Arch
 `apocrypha update` re-runs `git pull --ff-only` + `make install` from the checkout the build came from (the path is embedded at build time), so you can update an installed dev build **without uninstalling**. Packaged/archive builds check the project release feed instead and report the matching asset for this install (`.deb`/`.rpm`/Arch/tar.gz by distro and arch):
 
 ```sh
-APOCRYPHA_RELEASE_TOKEN=… apocrypha update --check   # private feed: token required
+apocrypha update --check        # public GitHub feed; APOCRYPHA_RELEASE_TOKEN is optional
 apocrypha update --skip v0.2.0   # silence one tag
 apocrypha update --unskip        # restore reminders
 ```

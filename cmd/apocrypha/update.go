@@ -37,7 +37,8 @@ func newUpdateCmd() *cobra.Command {
 			"only report whether the checkout is behind its upstream.\n\n" +
 			"For packaged/archive releases: check the project's release feed and\n" +
 			"report the matching asset for this install (5.4 checks; in-place\n" +
-			"self-update lands in 7.5). Private feeds need APOCRYPHA_RELEASE_TOKEN.\n\n" +
+			"self-update lands in 7.5). The feed is public; APOCRYPHA_RELEASE_TOKEN\n" +
+			"raises the API rate limit and opens a private feed.\n\n" +
 			"--skip vX.Y.Z silences one release tag; --unskip clears it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
